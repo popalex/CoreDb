@@ -21,7 +21,7 @@ class SQLParser:
         sql = sql.strip()
         command = sql.split()[0].lower()
         if command == "create":
-            return self._parse_create_table(sql)
+            return self._parse_create(sql)
         elif command == "insert":
             return self._parse_insert(sql)
         elif command == "select":
@@ -33,6 +33,18 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(command)
 
+    def _parse_create(self, sql):
+        match = re.match(r"create (\w+) (\w+)", sql, re.IGNORECASE)
+        if not match:
+            raise InvalidSQLStatementError("Invalid CREATE statement")
+        command = match.group(1).lower()
+        if command == "table":
+            return self._parse_create_table(sql)
+        elif command == "index":
+            return self._parse_create_index(sql)
+        else:
+            raise UnsupportedSQLOperationError(f"CREATE {command}")
+
     def _parse_create_table(self, sql):
         match = re.match(r"create table (\w+) \((.+)\)", sql, re.IGNORECASE)
         if not match:
@@ -40,6 +52,20 @@ class SQLParser:
         table = match.group(1)
         columns = [self._parse_column(col.strip()) for col in match.group(2).split(",")]
         return ("create_table", table, columns)
+
+    def _parse_create_index(self, sql):
+        """Parse CREATE INDEX statement.
+        Supports syntax: CREATE INDEX ON table_name (column_name)
+        """
+        # Match the pattern: CREATE INDEX ON table_name (column_name)
+        match = re.match(r"create\s+index\s+on\s+(\w+)\s*\((\w+)\)", sql, re.IGNORECASE)
+        if not match:
+            raise InvalidSQLStatementError("Invalid CREATE INDEX statement. Expected: CREATE INDEX ON table_name (column_name)")
+        
+        table_name = match.group(1)
+        column_name = match.group(2)
+        
+        return ("create_index", table_name, column_name)
 
     def _parse_column(self, column):
         match = re.match(r"(\w+) (\w+)", column, re.IGNORECASE)
@@ -61,40 +87,67 @@ class SQLParser:
         return (name, type_map[type_str])
 
     def _parse_insert(self, sql):
+        # Normalize whitespace
+        sql = re.sub(r'\s+', ' ', sql).strip()
+
+        # Handle INSERT INTO table VALUES (val1, val2, ...)
+        match = re.match(r"insert into (\w+) values \((.+)\)", sql, re.IGNORECASE)
+        if match:
+            table = match.group(1)
+            values = [val.strip() for val in match.group(2).split(",")]
+            return ("insert", table, None, values)
+
+        # Handle INSERT INTO table (col1, col2) VALUES (val1, val2)
         match = re.match(r"insert into (\w+) \((.+)\) values \((.+)\)", sql, re.IGNORECASE)
         if match:
             table = match.group(1)
             columns = [col.strip() for col in match.group(2).split(",")]
             values = [val.strip() for val in match.group(3).split(",")]
             return ("insert", table, columns, values)
-        
-        match = re.match(r"insert into (\w+) values \((.+)\)", sql, re.IGNORECASE)
-        if match:
-            table = match.group(1)
-            values = [val.strip() for val in match.group(2).split(",")]
-            return ("insert", table, None, values)
-        
+
         raise InvalidSQLStatementError("Invalid INSERT statement")
 
+
     def _parse_select(self, sql):
-        match = re.match(r"select (.+) from (\w+)( where (.+))?", sql, re.IGNORECASE)
+        # Normalize whitespace
+        sql = re.sub(r'\s+', ' ', sql).strip()
+
+        match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid SELECT statement")
+        
         columns = [col.strip() for col in match.group(1).split(",")]
         table = match.group(2)
-        where_clause = match.group(4)
+        where_clause = match.group(3)
         return ("select", table, columns, where_clause)
 
     def _parse_update(self, sql):
+
+        # Normalize whitespace
+        sql = re.sub(r'\s+', ' ', sql).strip()
+
         match = re.match(r"update (\w+) set (.+?)( where (.+))?$", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid UPDATE statement")
+        
         table = match.group(1)
-        set_clause = [clause.strip() for clause in match.group(2).split(",")]
+        set_clause = match.group(2)
         where_clause = match.group(4)
-        return ("update", table, set_clause, where_clause)
+
+        # Convert `set_clause` to a dictionary
+        set_dict = {
+            col.strip(): val.strip().strip("'")
+            for col, val in (item.split('=') for item in set_clause.split(','))
+        }
+
+        return ("update", table, set_dict, where_clause)
+
+
 
     def _parse_delete(self, sql):
+        # Normalize whitespace
+        sql = re.sub(r'\s+', ' ', sql).strip()
+        
         match = re.match(r"delete from (\w+)( where (.+))?", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DELETE statement")

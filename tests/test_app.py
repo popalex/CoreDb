@@ -1,6 +1,6 @@
 import pytest
 from coredb.database import Database
-from coredb.sql_parser import SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
+from coredb.sql_parser import SQLParser, SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
 import os
 
 DB_NAME = 'test_database.db'
@@ -53,10 +53,30 @@ def test_insert_and_load_from_file(db):
     result = new_db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
 
+def test_select_parsing():
+    parser = SQLParser()
+    result = parser.parse("SELECT id, name FROM users WHERE email='john@example.com'")
+    assert result == ("select", "users", ["id", "name"], "email='john@example.com'")
+
+def test_create_index_parsing():
+    parser = SQLParser()
+    result = parser.parse("CREATE INDEX ON users (email)")
+    assert result == ("create_index", "users", "email")
+    
+    # Test invalid syntax
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("CREATE INDEX users (email)")  # Missing ON
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("CREATE INDEX ON users email")  # Missing parentheses
+
 def test_invalid_sql(db):
     with pytest.raises(InvalidSQLStatementError):
         db.execute("UPDATE TEST")
-        
+
+def test_invalid_create(db):
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("create table_type_that_does_not_exist")
+
 def test_invalid_update(db):
     with pytest.raises(InvalidSQLStatementError):
         db.execute("UPDATE invalid_table SET email='john.doe@example.com' WHERE name='John Doe'")
