@@ -169,4 +169,6 @@ cython_debug/
 
 # main and test databases
 database.json
+database.db
 test_database.json
+test_database.db

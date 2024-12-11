@@ -1,4 +1,5 @@
 import json
+import msgpack
 from .sql_parser import InvalidSQLStatementError, SQLParser
 
 class Database:
@@ -11,14 +12,21 @@ class Database:
 
     def _load(self):
         try:
-            with open(self.filename, 'r') as file:
-                self.tables = json.load(file)
+            # MessagePack format
+            with open(self.filename, 'rb') as file:
+                self.tables = msgpack.unpack(file, raw=False)
+            # JSON format
+            # with open(self.filename, 'r') as file:
+            #     self.tables = json.load(file)
         except FileNotFoundError:
             self.tables = {}
 
     def _save(self):
-        with open(self.filename, 'w') as file:
-            json.dump(self.tables, file)
+        with open(self.filename, 'wb') as file:
+            msgpack.pack(self.tables, file)
+        # JSON format
+        # with open(self.filename, 'w') as file:
+        #     json.dump(self.tables, file)
 
     def execute(self, query):
         command, *args = self.parser.parse(query)

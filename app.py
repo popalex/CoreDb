@@ -1,7 +1,7 @@
 from coredb.database import Database
 
 # Initialize the database with a file
-db = Database('database.json')
+db = Database('database.db')
 
 # Example usage
 db.execute("CREATE TABLE users (id int, name str, email str)")

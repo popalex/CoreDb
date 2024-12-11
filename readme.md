@@ -4,7 +4,9 @@
 
 CoreDb is a simple in-memory database implemented in Python. It supports basic SQL operations such as `CREATE TABLE`, `INSERT`, `SELECT`, `UPDATE`, and `DELETE`. 
 
-The database is backed by a JSON file for persistence.
+~~The database is backed by a JSON file for persistence.~~
+
+The database is backed by MessagePack.
 
 ## Features
 
@@ -58,7 +60,7 @@ Here's an example of how to use CoreDb:
 from coredb.database import Database
 
 # Initialize the database with a file
-db = Database('database.json')
+db = Database('database.db')
 
 # Create a table
 db.execute("CREATE TABLE users (id int, name str, email str)")

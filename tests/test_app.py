@@ -3,12 +3,14 @@ from coredb.database import Database
 from coredb.sql_parser import SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
 import os
 
+DB_NAME = 'test_database.db'
+
 @pytest.fixture
 def db():
     # Initialize the database with a file
-    if os.path.exists('test_database.json'):
-        os.remove('test_database.json')
-    db = Database('test_database.json')
+    if os.path.exists(DB_NAME):
+        os.remove(DB_NAME)
+    db = Database(DB_NAME)
     db.execute("CREATE TABLE users (id int, name str, email str)")
     return db
 
@@ -38,6 +40,18 @@ def test_delete(db):
     assert result == []
     result = db.execute("SELECT * FROM users")
     assert result == [(2, 'Jane Doe', 'jane@example.com')]
+
+def test_insert_and_load_from_file(db):
+    # Insert test data
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    
+    # Create new db instance pointing to same file
+    new_db = Database(DB_NAME)
+    
+    # Query data from new instance
+    result = new_db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
 
 def test_invalid_sql(db):
     with pytest.raises(InvalidSQLStatementError):
