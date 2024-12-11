@@ -76,18 +76,19 @@ class SQLParser:
         return ("drop_table", table, None)
     
     def _parse_drop_index(self, sql):
-        match = re.match(r"drop\s+index\s+on\s+(\w+)", sql, re.IGNORECASE)
+        match = re.match(r"drop index on (\w+) \((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP INDEX statement")
         index = match.group(1)
-        return ("drop_index", index, None)
+        column_name = match.group(2)
+        return ("drop_index", index, column_name)
 
     def _parse_create_index(self, sql):
         """Parse CREATE INDEX statement.
         Supports syntax: CREATE INDEX ON table_name (column_name)
         """
         # Match the pattern: CREATE INDEX ON table_name (column_name)
-        match = re.match(r"create\s+index\s+on\s+(\w+)\s*\((\w+)\)", sql, re.IGNORECASE)
+        match = re.match(r"create index on (\w+) \((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE INDEX statement. Expected: CREATE INDEX ON table_name (column_name)")
         

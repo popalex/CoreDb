@@ -138,6 +138,6 @@ def test_drop_table(parser):
     assert result == ("drop_table", "users", None)
 
 def test_drop_index(parser):
-    sql = "DROP INDEX ON users"
+    sql = "DROP INDEX ON users (email)"
     result = parser.parse(sql)
-    assert result == ("drop_index", "users", None)
+    assert result == ("drop_index", "users", "email")

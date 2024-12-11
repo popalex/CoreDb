@@ -43,6 +43,9 @@ class Database:
         
     def tables(self):
         return list(self._tables.keys())
+    
+    def indexes(self, table_name):
+        return list(self._indexes.get(table_name, {}).keys())
 
     def execute(self, query):
         parsed = self._parser.parse(query)
