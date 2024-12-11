@@ -30,6 +30,8 @@ class SQLParser:
             return self._parse_update(sql)
         elif command == "delete":
             return self._parse_delete(sql)
+        elif command == "drop":
+            return self._parse_drop(sql)
         else:
             raise UnsupportedSQLOperationError(command)
 
@@ -45,6 +47,19 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
+    def _parse_drop(self, sql):
+        match = re.match(r"drop (\w+) (\w+)", sql, re.IGNORECASE)
+        if not match:
+            raise InvalidSQLStatementError("Invalid DROP statement.")
+
+        command = match.group(1).lower()
+        if command == "table":
+            return self._parse_drop_table(sql)
+        elif command == "index":
+            return self._parse_drop_index(sql)
+        else:
+            raise UnsupportedSQLOperationError(f"CREATE {command}")
+
     def _parse_create_table(self, sql):
         match = re.match(r"create table (\w+) \((.+)\)", sql, re.IGNORECASE)
         if not match:
@@ -52,6 +67,20 @@ class SQLParser:
         table = match.group(1)
         columns = [self._parse_column(col.strip()) for col in match.group(2).split(",")]
         return ("create_table", table, columns)
+    
+    def _parse_drop_table(self, sql):
+        match = re.match(r"drop table (\w+)", sql, re.IGNORECASE)
+        if not match:
+            raise InvalidSQLStatementError("Invalid DROP TABLE statement")
+        table = match.group(1)
+        return ("drop_table", table, None)
+    
+    def _parse_drop_index(self, sql):
+        match = re.match(r"drop\s+index\s+on\s+(\w+)", sql, re.IGNORECASE)
+        if not match:
+            raise InvalidSQLStatementError("Invalid DROP INDEX statement")
+        index = match.group(1)
+        return ("drop_index", index, None)
 
     def _parse_create_index(self, sql):
         """Parse CREATE INDEX statement.
@@ -147,7 +176,7 @@ class SQLParser:
     def _parse_delete(self, sql):
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
-        
+
         match = re.match(r"delete from (\w+)( where (.+))?", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DELETE statement")

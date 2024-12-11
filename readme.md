@@ -18,7 +18,7 @@ The database is backed by MessagePack.
 
 ## TODO:
 
-- [ ] Indexing: Implement indexing to improve the performance of SELECT queries.
+- [X] Indexing: Implement indexing to improve the performance of SELECT queries.
 
 - [ ] Transactions: Add support for transactions to ensure atomicity, consistency, isolation, and durability (ACID properties).
 

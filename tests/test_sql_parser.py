@@ -104,7 +104,7 @@ def test_parse_delete(parser):
 
 def test_invalid_command(parser):
     with pytest.raises(UnsupportedSQLOperationError):
-        parser.parse("DROP TABLE users")
+        parser.parse("DROP TABLES users")
 
     with pytest.raises(UnsupportedSQLOperationError):
         parser.parse("ALTER TABLE users ADD COLUMN age int")
@@ -131,3 +131,13 @@ def test_edge_cases(parser):
     # Missing components
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("SELECT")
+
+def test_drop_table(parser):
+    sql = "DROP TABLE users"
+    result = parser.parse(sql)
+    assert result == ("drop_table", "users", None)
+
+def test_drop_index(parser):
+    sql = "DROP INDEX ON users"
+    result = parser.parse(sql)
+    assert result == ("drop_index", "users", None)

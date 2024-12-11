@@ -15,7 +15,7 @@ def db():
     return db
 
 def test_create_table(db):
-    assert "users" in db.tables
+    assert "users" in db.tables()
 
 def test_insert_and_select(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
@@ -52,6 +52,19 @@ def test_insert_and_load_from_file(db):
     # Query data from new instance
     result = new_db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
+
+# def test_create_index(db):
+#     db.execute("CREATE INDEX ON users (email)")
+#     assert db.indexes["users"] == ["email"]
+
+# def test_drop_table(db):
+#     db.execute("DROP TABLE users")
+#     assert "users" not in db.tables
+
+# def test_drop_index(db):
+#     db.execute("CREATE INDEX ON users (email)")
+#     db.execute("DROP INDEX ON users (email)")
+#     assert db.indexes["users"] == []
 
 def test_select_parsing():
     parser = SQLParser()
@@ -95,4 +108,4 @@ def test_invalid_delete(db):
 
 def test_unsupported_sql_operation(db):
     with pytest.raises(UnsupportedSQLOperationError):
-        db.execute("DROP TABLE users")
+        db.execute("DROP TABLES users")

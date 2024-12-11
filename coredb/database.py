@@ -5,10 +5,10 @@ from .sql_parser import InvalidSQLStatementError, SQLParser
 
 class Database:
     def __init__(self, filename):
-        self.filename = filename
-        self.tables = {}
-        self.indexes = {}
-        self.parser = SQLParser()
+        self._filename = filename
+        self._tables = {}
+        self._indexes = {}
+        self._parser = SQLParser()
         # Load or initialize the database file
         self._load()
 
@@ -19,14 +19,14 @@ class Database:
             #     self.tables = json.load(file)
 
             # MessagePack format
-            with open(self.filename, 'rb') as file:
+            with open(self._filename, 'rb') as file:
                 data = msgpack.unpack(file, raw=False)
-                self.tables = data.get('tables', {})
-                self.indexes = data.get('indexes', {})
+                self._tables = data.get('tables', {})
+                self._indexes = data.get('indexes', {})
 
         except FileNotFoundError:
-            self.tables = {}
-            self.indexes = {}
+            self._tables = {}
+            self._indexes = {}
 
     def _save(self):
         # JSON format
@@ -34,15 +34,18 @@ class Database:
         #     json.dump(self.tables, file)
 
         # MessagePack format
-        with open(self.filename, 'wb') as file:
+        with open(self._filename, 'wb') as file:
             data = {
-                'tables': self.tables,
-                'indexes': self.indexes
+                'tables': self._tables,
+                'indexes': self._indexes
             }
             msgpack.pack(data, file)
         
+    def tables(self):
+        return list(self._tables.keys())
+
     def execute(self, query):
-        parsed = self.parser.parse(query)
+        parsed = self._parser.parse(query)
         if not parsed:
             raise InvalidSQLStatementError("Failed to parse SQL query")
         
@@ -60,67 +63,70 @@ class Database:
             return self.create_table(*args)
         elif command == "create_index":
             return self.create_index(*args)
+        elif command == "drop_table":
+            return self.drop_table(*args)
+        elif command == "drop_index":
+            return self.drop_index(*args)
         else:
             raise InvalidSQLStatementError("Unsupported SQL command")
 
     def create_table(self, table, columns):
-        if table in self.tables:
+        if table in self._tables:
             raise InvalidSQLStatementError(f"Table {table} already exists")
         
-        self.tables[table] = {
+        self._tables[table] = {
             'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
             'rows': []
         }
         self._save()
-        return True
 
     def create_index(self, table_name, column_name):
         """Create an index on the specified column of the table"""
-        if table_name not in self.tables:
+        if table_name not in self._tables:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
         # Initialize index structure for the table if it doesn't exist
-        if table_name not in self.indexes:
-            self.indexes[table_name] = {}
+        if table_name not in self._indexes:
+            self._indexes[table_name] = {}
 
         # Create the index
         index = defaultdict(list)
-        for i, row in enumerate(self.tables[table_name]['rows']):
+        for i, row in enumerate(self._tables[table_name]['rows']):
             value = row.get(column_name)
             index[value].append(i)
 
         # Store the index
-        self.indexes[table_name][column_name] = dict(index)
+        self._indexes[table_name][column_name] = dict(index)
         self._save()
 
     def _update_index(self, table_name, row_index, row):
         """Update all indexes for a table after a row modification"""
-        if table_name in self.indexes:
-            for column_name in self.indexes[table_name]:
+        if table_name in self._indexes:
+            for column_name in self._indexes[table_name]:
                 # Remove old index entries
                 value = row.get(column_name)
-                if value in self.indexes[table_name][column_name]:
-                    self.indexes[table_name][column_name][value] = [
-                        i for i in self.indexes[table_name][column_name][value] 
+                if value in self._indexes[table_name][column_name]:
+                    self._indexes[table_name][column_name][value] = [
+                        i for i in self._indexes[table_name][column_name][value] 
                         if i != row_index
                     ]
                 
                 # Add new index entry
-                if value not in self.indexes[table_name][column_name]:
-                    self.indexes[table_name][column_name][value] = []
-                self.indexes[table_name][column_name][value].append(row_index)
+                if value not in self._indexes[table_name][column_name]:
+                    self._indexes[table_name][column_name][value] = []
+                self._indexes[table_name][column_name][value].append(row_index)
 
 
     def insert(self, table, columns, values):
-        if table not in self.tables:
+        if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         # If no columns specified, use all table columns in order
         if columns is None:
-            columns = [col['name'] for col in self.tables[table]['columns']]
+            columns = [col['name'] for col in self._tables[table]['columns']]
 
         # Get column types from table definition
-        column_types = {col['name']: col['type'] for col in self.tables[table]['columns']}
+        column_types = {col['name']: col['type'] for col in self._tables[table]['columns']}
         
         # Process values based on column types
         processed_values = []
@@ -137,26 +143,25 @@ class Database:
         row = dict(zip(columns, processed_values))
         
         # Add the row
-        row_index = len(self.tables[table]['rows'])
-        self.tables[table]['rows'].append(row)
+        row_index = len(self._tables[table]['rows'])
+        self._tables[table]['rows'].append(row)
         
         # Update indexes if they exist
-        if table in self.indexes:
+        if table in self._indexes:
             self._update_index(table, row_index, row)
         
         self._save()
-        return True
     
     def select(self, table, columns=None, where=None):
-        if table not in self.tables:
+        if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         # If no columns specified or '*', use all columns
         if columns is None or (len(columns) == 1 and columns[0] == '*'):
-            columns = [col['name'] for col in self.tables[table]['columns']]
+            columns = [col['name'] for col in self._tables[table]['columns']]
 
         result = []
-        rows = self.tables[table]['rows']
+        rows = self._tables[table]['rows']
 
         # Filter rows based on where clause if provided
         if where:
@@ -165,8 +170,8 @@ class Database:
             value = value.strip().strip("'\"")  # Remove quotes
 
             # Use index if available
-            if table in self.indexes and field in self.indexes[table]:
-                row_indices = self.indexes[table][field].get(value, [])
+            if table in self._indexes and field in self._indexes[table]:
+                row_indices = self._indexes[table][field].get(value, [])
                 filtered_rows = [rows[i] for i in row_indices]
             else:
                 # Fallback to full table scan
@@ -181,25 +186,24 @@ class Database:
         return result
     
     def update(self, table, set_clause, where_clause):
-        if table not in self.tables:
+        if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         # Handle WHERE clause if present
-        rows_to_update = self.tables[table]['rows']
+        rows_to_update = self._tables[table]['rows']
         if where_clause:
             where_col, where_val = map(str.strip, where_clause.split('='))
             where_val = where_val.strip("'")
-            rows_to_update = [row for row in self.tables[table]['rows'] if row.get(where_col) == where_val]
+            rows_to_update = [row for row in self._tables[table]['rows'] if row.get(where_col) == where_val]
 
         # Update rows
         for row in rows_to_update:
             row.update(set_clause)
 
         self._save()
-        return True
 
     def delete(self, table, where):
-        if table not in self.tables:
+        if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         field, value = where.split('=')
@@ -207,24 +211,40 @@ class Database:
         value = value.strip().strip("'")
 
         # Use index for finding rows if available
-        if table in self.indexes and field in self.indexes[table]:
-            row_indices = self.indexes[table][field].get(value, [])
+        if table in self._indexes and field in self._indexes[table]:
+            row_indices = self._indexes[table][field].get(value, [])
             # Remove rows in reverse order to maintain correct indices
             for idx in sorted(row_indices, reverse=True):
-                self.tables[table]['rows'].pop(idx)
+                self._tables[table]['rows'].pop(idx)
             # Rebuild indexes after deletion
-            for column in self.indexes[table]:
+            for column in self._indexes[table]:
                 self.create_index(table, column)
         else:
             # Fallback to full table scan
-            self.tables[table]['rows'] = [
-                row for row in self.tables[table]['rows']
+            self._tables[table]['rows'] = [
+                row for row in self._tables[table]['rows']
                 if str(row.get(field)) != value
             ]
             # Rebuild indexes after deletion
-            if table in self.indexes:
-                for column in self.indexes[table]:
+            if table in self._indexes:
+                for column in self._indexes[table]:
                     self.create_index(table, column)
 
         self._save()
-        return True
+    
+    def drop_table(self, table, _):
+        if table not in self._tables:
+            raise InvalidSQLStatementError(f"Table {table} does not exist")
+
+        del self._tables[table]
+        self._save()
+    
+    def drop_index(self, table_name, column_name):
+        if table_name not in self._tables:
+            raise InvalidSQLStatementError(f"Table {table_name} does not exist")
+
+        if table_name in self._indexes and column_name in self._indexes[table_name]:
+            del self._indexes[table_name][column_name]
+            self._save()
+        else:
+            raise InvalidSQLStatementError(f"Index on column {column_name} in table {table_name} does not exist")
