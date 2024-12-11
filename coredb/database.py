@@ -39,7 +39,10 @@ class Database:
         if table in self.tables:
             raise InvalidSQLStatementError(f"Table {table} already exists")
         self.tables[table] = {
-            'columns': [col[0] for col in columns],
+            # 'columns': [col[0] for col in columns],
+
+            # Store type name instead of type object
+            'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
             'rows': []
         }
         self._save()
@@ -47,67 +50,81 @@ class Database:
     def insert(self, table, columns, values):
         if table not in self.tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
-
+    
         if columns is None:
-            columns = self.tables[table]['columns']
+            columns = [col['name'] for col in self.tables[table]['columns']]
         else:
-            columns = [col for col in columns if col in self.tables[table]['columns']]
-
+            # Verify columns exist in table
+            table_columns = {col['name'] for col in self.tables[table]['columns']}
+            columns = [col for col in columns if col in table_columns]
+    
         if len(columns) != len(values):
             raise InvalidSQLStatementError("Number of columns and values do not match")
-
-        # Strip quotes from values and convert id to integer
-        values = [int(val.strip().strip("'")) if col == 'id' else val.strip().strip("'") for col, val in zip(columns, values)]
-
-        row = {col: val for col, val in zip(columns, values)}
+    
+        # Get column types from table definition
+        column_types = {col['name']: col['type'] for col in self.tables[table]['columns']}
+        
+        # Convert values based on column types
+        processed_values = []
+        for col, val in zip(columns, values):
+            val = val.strip().strip("'")
+            if column_types[col] == 'int':
+                processed_values.append(int(val))
+            else:
+                processed_values.append(val)
+    
+        row = dict(zip(columns, processed_values))
         print(f"Inserting row: {row}")  # Debug print
         self.tables[table]['rows'].append(row)
         self._save()
-
-    def select(self, table, columns, where_clause):
+    
+    def select(self, table, columns=None, where=None):
         if table not in self.tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
-
-        if columns == ["*"]:
-            columns = self.tables[table]['columns']
-
+    
+        # If no columns specified, select all columns
+        if columns is None or columns == ['*']:
+            columns = [col['name'] for col in self.tables[table]['columns']]
+    
         result = []
-        for row in self.tables[table]['rows']:
-            if where_clause:
-                column, value = where_clause.split('=')
-                column = column.strip()
-                value = value.strip().strip("'")
-                print(f"Checking row: {row}, column: {column}, value: {value}")  # Debug print
-                if row.get(column) == value:
-                    result.append(tuple(row[col] for col in columns))
-            else:
-                result.append(tuple(row[col] for col in columns))
-
-        print(f"Select result: {result}")  # Debug print
+        rows = self.tables[table]['rows']
+    
+        # Filter rows based on where clause if provided
+        if where:
+            field, value = where.split('=')
+            field = field.strip()
+            value = value.strip().strip("'")  # Remove quotes from string values
+            filtered_rows = [row for row in rows if str(row.get(field)) == value]
+        else:
+            filtered_rows = rows
+    
+        # Create result tuples with selected columns
+        for row in filtered_rows:
+            result.append(tuple(row.get(col) for col in columns))
+    
         return result
     
     def update(self, table, set_clause, where_clause):
         if table not in self.tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        set_dict = {}
-        for clause in set_clause:
-            column, value = clause.split('=')
-            column = column.strip()
-            value = value.strip().strip("'")
-            set_dict[column] = value
+        # Convert set_clause to dictionary comprehension
+        updates = {col.strip(): val.strip().strip("'") 
+                for col, val in (item.split('=') for item in set_clause)}
 
-        for row in self.tables[table]['rows']:
-            if where_clause:
-                column, value = where_clause.split('=')
-                column = column.strip()
-                value = value.strip().strip("'")
-                if row.get(column) == value:
-                    for set_col, set_val in set_dict.items():
-                        row[set_col] = set_val
-            else:
-                for set_col, set_val in set_dict.items():
-                    row[set_col] = set_val
+        # Handle where clause more elegantly
+        if where_clause:
+            where_col, where_val = [x.strip() for x in where_clause.split('=')]
+            where_val = where_val.strip("'")
+            
+            # Update matching rows using dictionary update method
+            for row in self.tables[table]['rows']:
+                if row.get(where_col) == where_val:
+                    row.update(updates)
+        else:
+            # Update all rows if no where clause
+            for row in self.tables[table]['rows']:
+                row.update(updates)
 
         self._save()
 

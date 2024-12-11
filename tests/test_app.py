@@ -17,20 +17,27 @@ def test_create_table(db):
 
 def test_insert_and_select(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
     result = db.execute("SELECT * FROM users WHERE name='John Doe'")
     assert result == [(1, 'John Doe', 'john@example.com')]
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'),(2, 'Jane Doe', 'jane@example.com')]
 
 def test_update(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
     db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'")
     result = db.execute("SELECT * FROM users WHERE name='John Doe'")
     assert result == [(1, 'John Doe', 'john.doe@example.com')]
 
 def test_delete(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
     db.execute("DELETE FROM users WHERE name='John Doe'")
     result = db.execute("SELECT * FROM users WHERE name='John Doe'")
     assert result == []
+    result = db.execute("SELECT * FROM users")
+    assert result == [(2, 'Jane Doe', 'jane@example.com')]
 
 def test_invalid_sql(db):
     with pytest.raises(InvalidSQLStatementError):
