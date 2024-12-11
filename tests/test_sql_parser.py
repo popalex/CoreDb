@@ -14,12 +14,24 @@ def test_parse_create_table(parser):
         [("id", int), ("name", str), ("email", str)]
     )
 
+    sql = "CREATE TABLE users(id int, name str, email str)"
+    result = parser.parse(sql)
+    assert result == (
+        "create_table",
+        "users",
+        [("id", int), ("name", str), ("email", str)]
+    )
+
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE TABLE users id int, name str, email str)")
 
 def test_parse_create_index(parser):
     sql = "CREATE INDEX ON users (email)"
+    result = parser.parse(sql)
+    assert result == ("create_index", "users", "email")
+
+    sql = "CREATE INDEX ON users(email)"
     result = parser.parse(sql)
     assert result == ("create_index", "users", "email")
 
@@ -36,12 +48,34 @@ def test_parse_insert(parser):
     result = parser.parse(sql)
     assert result == ("insert", "users", None, ["1", "'John Doe'", "'john@example.com'"])
 
+    sql = "INSERT INTO users VALUES(1, 'John Doe', 'john@example.com')"
+    result = parser.parse(sql)
+    assert result == ("insert", "users", None, ["1", "'John Doe'", "'john@example.com'"])
+
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
     assert result == (
         "insert",
         "users",
         ["id", "name", "email"],
+        ["1", "'John Doe'", "'john@example.com'"]
+    )
+
+    sql = "INSERT INTO users(id, name, email) VALUES(1, 'John Doe', 'john@example.com')"
+    result = parser.parse(sql)
+    assert result == (
+        "insert",
+        "users",
+        ["id", "name", "email"],
+        ["1", "'John Doe'", "'john@example.com'"]
+    )
+
+    sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com')"
+    result = parser.parse(sql)
+    assert result == (
+        "insert",
+        "users",
+        ["id", "name"],
         ["1", "'John Doe'", "'john@example.com'"]
     )
 
@@ -139,5 +173,9 @@ def test_drop_table(parser):
 
 def test_drop_index(parser):
     sql = "DROP INDEX ON users (email)"
+    result = parser.parse(sql)
+    assert result == ("drop_index", "users", "email")
+
+    sql = "DROP INDEX ON users(email)"
     result = parser.parse(sql)
     assert result == ("drop_index", "users", "email")

@@ -61,7 +61,7 @@ class SQLParser:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
     def _parse_create_table(self, sql):
-        match = re.match(r"create table (\w+) \((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"create table (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE TABLE statement")
         table = match.group(1)
@@ -76,7 +76,7 @@ class SQLParser:
         return ("drop_table", table, None)
     
     def _parse_drop_index(self, sql):
-        match = re.match(r"drop index on (\w+) \((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"drop index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP INDEX statement")
         index = match.group(1)
@@ -84,11 +84,8 @@ class SQLParser:
         return ("drop_index", index, column_name)
 
     def _parse_create_index(self, sql):
-        """Parse CREATE INDEX statement.
-        Supports syntax: CREATE INDEX ON table_name (column_name)
-        """
         # Match the pattern: CREATE INDEX ON table_name (column_name)
-        match = re.match(r"create index on (\w+) \((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"create index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE INDEX statement. Expected: CREATE INDEX ON table_name (column_name)")
         
@@ -121,14 +118,14 @@ class SQLParser:
         sql = re.sub(r'\s+', ' ', sql).strip()
 
         # Handle INSERT INTO table VALUES (val1, val2, ...)
-        match = re.match(r"insert into (\w+) values \((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"insert into\s*(\w+) values\s*\((.+)\)", sql, re.IGNORECASE)
         if match:
             table = match.group(1)
             values = [val.strip() for val in match.group(2).split(",")]
             return ("insert", table, None, values)
 
         # Handle INSERT INTO table (col1, col2) VALUES (val1, val2)
-        match = re.match(r"insert into (\w+) \((.+)\) values \((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"insert into (\w+)\s*\((.+)\) values\s*\((.+)\)", sql, re.IGNORECASE)
         if match:
             table = match.group(1)
             columns = [col.strip() for col in match.group(2).split(",")]

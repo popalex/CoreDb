@@ -128,6 +128,10 @@ class Database:
         if columns is None:
             columns = [col['name'] for col in self._tables[table]['columns']]
 
+        # Check if the number of columns matches the number of values
+        if len(columns) != len(values):
+            raise InvalidSQLStatementError("Number of columns does not match number of values")
+
         # Get column types from table definition
         column_types = {col['name']: col['type'] for col in self._tables[table]['columns']}
         

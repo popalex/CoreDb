@@ -1,5 +1,29 @@
+import time
+import os
 from coredb.database import Database
 
+def benchmark_query(database):
+    # insert 100000 rows
+    for i in range(1000):
+        database.execute(f"INSERT INTO users VALUES ({i}, 'test{i}', 'test{i}@example.com')")
+    # Without index
+    # database.execute("DROP INDEX IF EXISTS idx_users_email;")
+    start_no_index = time.time()
+    database.execute("SELECT * FROM users WHERE email = 'test@example.com'")
+    duration_no_index = time.time() - start_no_index
+
+    # With index
+    # database.execute("CREATE INDEX idx_users_email ON users(email);")
+    database.execute("CREATE INDEX ON users (email)")
+    start_with_index = time.time()
+    database.execute("SELECT * FROM users WHERE email = 'test@example.com'")
+    duration_with_index = time.time() - start_with_index
+
+    return duration_no_index, duration_with_index
+
+
+if os.path.exists('database.db'):
+        os.remove('database.db')
 # Initialize the database with a file
 db = Database('database.db')
 
@@ -10,11 +34,15 @@ db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
 
 print("Before delete:")
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
-print(db.tables)
+print(db._tables)
 
 # Delete a user
 db.execute("DELETE FROM users WHERE name='John Doe'")
 
 print("After delete:")
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
-print(db.tables)
+print(db._tables)
+
+no_index_time, with_index_time = benchmark_query(db)
+print(f"Query time without index: {no_index_time}")
+print(f"Query time with index: {with_index_time}")
