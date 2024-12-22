@@ -193,3 +193,23 @@ def test_drop_index(parser):
     sql = "DROP INDEX ON users(email)"
     result = parser.parse(sql)
     assert result == ("drop_index", "users", "email")
+
+def test_transaction_commit(parser):
+    sql = "COMMIT"
+    result = parser.parse(sql)
+    assert result == ("commit",)
+
+def test_transaction_rollback(parser):
+    sql = "ROLLBACK"
+    result = parser.parse(sql)
+    assert result == ("rollback",)
+
+def test_transaction_begin(parser):
+    sql = "BEGIN TRANSACTION"
+    result = parser.parse(sql)
+    assert result == ("begin_transaction",)
+
+def test_invalid_transaction(parser):
+    # Test invalid syntax
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("BEGIN")

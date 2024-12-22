@@ -1,6 +1,7 @@
+import copy
 import json
-from collections import defaultdict
 import logging
+from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import msgpack
@@ -18,6 +19,7 @@ class Database:
         self._tables = {}
         self._indexes = {}
         self._parser = SQLParser()
+        self._transaction = None
         # Load or initialize the database file
         self._load()
 
@@ -81,8 +83,40 @@ class Database:
             return self.drop_table(*args)
         elif command == "drop_index":
             return self.drop_index(*args)
+        elif command == "begin_transaction":
+            return self.begin_transaction()
+        elif command == "commit":
+            return self.commit()
+        elif command == "rollback":
+            return self.rollback()
         else:
             raise InvalidSQLStatementError("Unsupported SQL command")
+
+    def begin_transaction(self):
+        if self._transaction is not None:
+            raise InvalidSQLStatementError("Transaction already in progress")
+        self._transaction = {
+            'tables': copy.deepcopy(self._tables),
+            'indexes': copy.deepcopy(self._indexes)
+        }
+        logger.debug("Transaction started")
+
+    def commit(self):
+        if self._transaction is None:
+            raise InvalidSQLStatementError("No transaction in progress")
+        # Copy transaction data to main tables and indexes
+        self._tables = self._transaction['tables']
+        self._indexes = self._transaction['indexes']
+        self._transaction = None
+        self._save()
+        logger.debug("Transaction committed")
+
+    def rollback(self):
+        if self._transaction is None:
+            raise InvalidSQLStatementError("No transaction in progress")
+        # Discard transaction data
+        self._transaction = None
+        logger.debug("Transaction rolled back")
 
     def create_table(self, table: str, columns: list):
         logger.debug(f"Creating table {table} with columns {columns}")
@@ -181,11 +215,14 @@ class Database:
         
         # Add the row
         row_index = len(self._tables[table]['rows'])
-        self._tables[table]['rows'].append(row)
-        
-        # Update indexes if they exist
-        if table in self._indexes:
-            self._update_index(table, row_index, row)
+        if self._transaction is not None:
+            self._transaction['tables'][table]['rows'].append(row)
+            if table in self._transaction['indexes']:
+                self._update_index(table, row_index, row, transaction=True)
+        else:
+            self._tables[table]['rows'].append(row)
+            if table in self._indexes:
+                self._update_index(table, row_index, row)
         
         if save:
             self._save()
@@ -200,7 +237,12 @@ class Database:
             columns = [col['name'] for col in self._tables[table]['columns']]
 
         result = []
-        rows = self._tables[table]['rows']
+
+        # Get rows from transaction if available
+        if self._transaction is not None:
+            rows = self._transaction['tables'][table]['rows']
+        else:
+            rows = self._tables[table]['rows']
 
         # Filter rows based on where clause if provided
         if where:
@@ -210,7 +252,13 @@ class Database:
 
             # Use index if available
             if table in self._indexes and field in self._indexes[table]:
-                row_indices = self._indexes[table][field].get(value, [])
+
+                # Get row indices from transaction if available
+                if self._transaction is not None:
+                    row_indices = self._transaction['indexes'][table][field].get(value, [])
+                else:
+                    row_indices = self._indexes[table][field].get(value, [])
+
                 filtered_rows = [rows[i] for i in row_indices]
             else:
                 # Fallback to full table scan
@@ -230,11 +278,18 @@ class Database:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         # Handle WHERE clause if present
-        rows_to_update = self._tables[table]['rows']
+        if self._transaction is not None:
+            rows_to_update = self._transaction['tables'][table]['rows']
+        else:
+            rows_to_update = self._tables[table]['rows']
+
         if where_clause:
             where_col, where_val = map(str.strip, where_clause.split('='))
             where_val = where_val.strip("'")
-            rows_to_update = [row for row in self._tables[table]['rows'] if row.get(where_col) == where_val]
+            if self._transaction is not None:
+                rows_to_update = [row for row in self._transaction['tables'][table]['rows'] if row.get(where_col) == where_val]
+            else:
+                rows_to_update = [row for row in self._tables[table]['rows'] if row.get(where_col) == where_val]
 
         # Update rows
         for row in rows_to_update:

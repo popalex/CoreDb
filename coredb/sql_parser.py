@@ -36,8 +36,30 @@ class SQLParser:
             return self._parse_delete(sql)
         elif command == "drop":
             return self._parse_drop(sql)
+        elif command == "begin":
+            return self._parse_begin(sql)
+        elif command == "commit":
+            return self._parse_commit(sql)
+        elif command == "rollback":
+            return self._parse_rollback(sql)
         else:
             raise UnsupportedSQLOperationError(command)
+
+    # Add methods to parse transaction commands
+    def _parse_begin(self, sql: str) -> Tuple[str]:
+        if sql.lower() != "begin transaction":
+            raise InvalidSQLStatementError("Invalid BEGIN TRANSACTION statement")
+        return ("begin_transaction",)
+
+    def _parse_commit(self, sql: str) -> Tuple[str]:
+        if sql.lower() != "commit":
+            raise InvalidSQLStatementError("Invalid COMMIT statement")
+        return ("commit",)
+
+    def _parse_rollback(self, sql: str) -> Tuple[str]:
+        if sql.lower() != "rollback":
+            raise InvalidSQLStatementError("Invalid ROLLBACK statement")
+        return ("rollback",)
 
     def _parse_create(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
         match = re.match(r"create (\w+) (\w+)", sql, re.IGNORECASE)
