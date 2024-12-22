@@ -1,0 +1,125 @@
+import pytest
+from coredb.database import Database
+from coredb.sql_parser import SQLParser, SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
+import os
+
+DB_NAME = 'test_database_trans.db'
+
+@pytest.fixture
+def db():
+    # Initialize the database with a file
+    if os.path.exists(DB_NAME):
+        os.remove(DB_NAME)
+    db = Database(DB_NAME)
+    db.execute("CREATE TABLE users (id int, name str, email str)")
+    return db
+
+
+def test_transaction_insert_commit(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("COMMIT")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
+
+def test_transaction_select_outside_transaction(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
+    db.execute("ROLLBACK")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com')]
+
+def test_transaction_update_commit(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'")
+    db.execute("COMMIT")
+    result = db.execute("SELECT * FROM users WHERE name='John Doe'")
+    assert result == [(1, 'John Doe', 'john.doe@example.com')]
+
+def test_transaction_update_rollback(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'")
+    db.execute("ROLLBACK")
+    result = db.execute("SELECT * FROM users WHERE name='John Doe'")
+    assert result == [(1, 'John Doe', 'john@example.com')]
+
+def test_transaction_insert_rollback(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("ROLLBACK")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com')]
+
+def test_transaction_delete_commit(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("DELETE FROM users WHERE name='John Doe'")
+    db.execute("COMMIT")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(2, 'Jane Doe', 'jane@example.com')]
+
+def test_transaction_delete_rollback(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("DELETE FROM users WHERE name='John Doe'")
+    db.execute("ROLLBACK")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
+
+def test_transaction_create_index_commit(db):
+    db.execute("CREATE INDEX ON users (email)")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("CREATE INDEX ON users (name)")
+    db.execute("COMMIT")
+    assert db.indexes("users") == ["email", "name"]
+    
+def test_transaction_create_index_rollback(db):
+    db.execute("CREATE INDEX ON users (email)")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("CREATE INDEX ON users (name)")
+    db.execute("ROLLBACK")
+    assert db.indexes("users") == ["email"]
+
+def test_transaction_create_index_rollback(db):
+        db.execute("CREATE INDEX ON users (email)")
+        db.execute("BEGIN TRANSACTION")
+        db.execute("CREATE INDEX ON users (name)")
+        db.execute("ROLLBACK")
+        assert db.indexes("users") == ["email"]
+
+def test_transaction_drop_table_commit(db):
+    db.execute("CREATE TABLE temp (id int, name str)")
+    db.execute("INSERT INTO temp VALUES (1, 'Temp User')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("DROP TABLE temp")
+    db.execute("COMMIT")
+    assert "temp" not in db.tables()
+
+def test_transaction_drop_table_rollback(db):
+    db.execute("CREATE TABLE temp (id int, name str)")
+    db.execute("INSERT INTO temp VALUES (1, 'Temp User')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("DROP TABLE temp")
+    db.execute("ROLLBACK")
+    assert "temp" in db.tables()
+
+def test_transaction_create_table_commit(db):
+    db.execute("BEGIN TRANSACTION")
+    db.execute("CREATE TABLE temp (id int, name str)")
+    db.execute("COMMIT")
+    assert "temp" in db.tables()
+
+def test_transaction_create_table_rollback(db):
+    db.execute("BEGIN TRANSACTION")
+    db.execute("CREATE TABLE temp (id int, name str)")
+    db.execute("ROLLBACK")
+    assert "temp" not in db.tables()

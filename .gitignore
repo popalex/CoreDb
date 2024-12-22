@@ -172,3 +172,5 @@ database.json
 database.db
 test_database.json
 test_database.db
+
+test_*.db

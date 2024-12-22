@@ -116,17 +116,26 @@ class Database:
             raise InvalidSQLStatementError("No transaction in progress")
         # Discard transaction data
         self._transaction = None
+        self._save()
         logger.debug("Transaction rolled back")
 
     def create_table(self, table: str, columns: list):
         logger.debug(f"Creating table {table} with columns {columns}")
-        if table in self._tables:
-            raise InvalidSQLStatementError(f"Table {table} already exists")
-        
-        self._tables[table] = {
-            'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
-            'rows': []
-        }
+        if self._transaction is not None:
+            if table in self._transaction['tables']:
+                raise InvalidSQLStatementError(f"Table {table} already exists")
+            self._transaction['tables'][table] = {
+                'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
+                'rows': []
+            }
+        else:
+            if table in self._tables:
+                raise InvalidSQLStatementError(f"Table {table} already exists")
+            self._tables[table] = {
+                'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
+                'rows': []
+            }
+            
         self._save()
 
     def create_index(self, table_name: str, column_name: str):
@@ -146,7 +155,13 @@ class Database:
             index[value].append(i)
 
         # Store the index
-        self._indexes[table_name][column_name] = dict(index)
+        if self._transaction is not None:
+            if table_name not in self._transaction['indexes']:
+                self._transaction['indexes'][table_name] = {}
+            self._transaction['indexes'][table_name][column_name] = dict(index)
+        else:
+            self._indexes[table_name][column_name] = dict(index)
+        
         self._save()
 
     def _update_index(self, table_name: str, row_index: int, row: dict):
@@ -311,29 +326,46 @@ class Database:
             row_indices = self._indexes[table][field].get(value, [])
             # Remove rows in reverse order to maintain correct indices
             for idx in sorted(row_indices, reverse=True):
-                self._tables[table]['rows'].pop(idx)
+                if self._transaction is not None:
+                    self._transaction['tables'][table]['rows'].pop(idx)
+                else:
+                    self._tables[table]['rows'].pop(idx)
             # Rebuild indexes after deletion
             for column in self._indexes[table]:
                 self.create_index(table, column)
         else:
             # Fallback to full table scan
-            self._tables[table]['rows'] = [
-                row for row in self._tables[table]['rows']
-                if str(row.get(field)) != value
-            ]
-            # Rebuild indexes after deletion
-            if table in self._indexes:
-                for column in self._indexes[table]:
-                    self.create_index(table, column)
+            if self._transaction is not None:
+                self._transaction['tables'][table]['rows'] = [
+                    row for row in self._transaction['tables'][table]['rows']
+                    if str(row.get(field)) != value
+                ]
+                # Rebuild indexes after deletion
+                if table in self._transaction['indexes']:
+                    for column in self._transaction['indexes'][table]:
+                        self.create_index(table, column)
+            else:
+                self._tables[table]['rows'] = [
+                    row for row in self._tables[table]['rows']
+                    if str(row.get(field)) != value
+                ]
+                # Rebuild indexes after deletion
+                if table in self._indexes:
+                    for column in self._indexes[table]:
+                        self.create_index(table, column)
 
         self._save()
     
-    def drop_table(self, table : str, _) -> None:
+    def drop_table(self, table: str, _) -> None:
         if table not in self._tables:
             logger.error(f"Table {table} does not exist")
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        del self._tables[table]
+        if self._transaction is not None:
+            del self._transaction['tables'][table]
+        else:
+            del self._tables[table]
+            
         self._save()
     
     def drop_index(self, table_name: str, column_name: str) -> None:
