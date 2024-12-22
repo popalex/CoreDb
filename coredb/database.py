@@ -321,21 +321,7 @@ class Database:
         # Get the rows from the current transaction or the main table
         rows = current_state['tables'][table]['rows']
 
-        # Filter rows based on where clause if provided
-        if where:
-            field, value = where.split('=')
-            field = field.strip()
-            value = value.strip().strip("'\"")  # Remove quotes
-
-            # Use index if available
-            if table in current_state.get('indexes', {}) and field in current_state['indexes'][table]:
-                row_indices = current_state['indexes'][table].get(value, [])
-                filtered_rows = [rows[i] for i in row_indices]
-            else:
-                # Fallback to a full table scan
-                filtered_rows = [row for row in rows if str(row.get(field)) == value]
-        else:
-            filtered_rows = rows
+        filtered_rows = self._apply_where_filter(table, where, rows)
 
         # Create result tuples with selected columns
         for row in filtered_rows:
@@ -422,20 +408,7 @@ class Database:
         rows = current_state['tables'][table]['rows']
 
         # Identify rows to delete based on the WHERE clause
-        if where_clause:
-            where_col, where_val = map(str.strip, where_clause.split('='))
-            where_val = where_val.strip("'\"")
-
-            # Use index if available
-            if table in current_state.get('indexes', {}) and where_col in current_state['indexes'][table]:
-                row_indices = current_state['indexes'][table][where_col].get(where_val, [])
-                rows_to_delete = [rows[i] for i in row_indices]
-            else:
-                # Fallback to full table scan
-                rows_to_delete = [row for row in rows if str(row.get(where_col)) == where_val]
-        else:
-            # No WHERE clause means delete all rows
-            rows_to_delete = rows[:]
+        rows_to_delete = self._apply_where_filter(table, where_clause, rows)
 
         # Remove the rows
         for row in rows_to_delete:
@@ -513,3 +486,17 @@ class Database:
 
         if not self._transactions:  # Save only if not in a transaction
             self._save()
+
+    def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
+        if where:
+            field, value = where.split('=')
+            field = field.strip()
+            value = value.strip().strip("'\"")
+
+            # Use index if available
+            if table in self._indexes and field in self._indexes[table]:
+                row_indices = self._indexes[table].get(field, {}).get(value, [])
+                return [rows[i] for i in row_indices]
+            else:
+                return [row for row in rows if str(row.get(field)) == value]
+        return rows
