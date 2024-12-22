@@ -10,9 +10,10 @@ from .sql_parser import InvalidSQLStatementError, SQLParser
 logger = logging.getLogger(__name__)
 
 class Database:
-    def __init__(self, filename: str):
+    def __init__(self, filename: str, log_values: bool = False):
         logger.debug(f"Initializing database with file {filename}")
         self._MAX_BATCH_INSERT_SIZE = 4000
+        self._LOG_VALUES = log_values
         self._filename = filename
         self._tables = {}
         self._indexes = {}
@@ -133,14 +134,19 @@ class Database:
                 self._indexes[table_name][column_name][value].append(row_index)
 
     def insert(self, table: str, columns: list, values: list):
-        logger.debug(f"Inserting values into table {table}: {values}")
+        logger.debug(f"Inserting values into table {table}")
+
+        if (self._LOG_VALUES):
+            logger.debug(f"Values: {values}")
 
         if len(values) > self._MAX_BATCH_INSERT_SIZE:
             raise InvalidSQLStatementError(f"Batch insert exceeds the maximum limit of {self._MAX_BATCH_INSERT_SIZE} rows")
 
         for value in values:
             self.insert_row(table, columns, value, save=False)
-            self._save()
+        
+        # Save at the end to avoid multiple writes
+        self._save()
   
 
     def insert_row(self, table: str, columns: list = None, values: list = [], save: bool = True):

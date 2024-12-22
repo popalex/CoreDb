@@ -5,16 +5,19 @@ import time
 from coredb.database import Database
 
 # Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
 
 def log_query_time(no_index_time, with_index_time):
     logging.info(f"Query time without index: {no_index_time}")
     logging.info(f"Query time with index: {with_index_time}")
+    if no_index_time > with_index_time:
+        logging.warning("The query with index is faster than the query without index")
 
 def benchmark_query(database):
     # insert 100000 rows
-    batch_size = 100
-    for i in range(0, 1000, batch_size):
+    batch_size = 1000
+    max_rows = 100000
+    for i in range(0, max_rows, batch_size):
         values = ', '.join([f"({j}, 'test{j}', 'test{j}@example.com')" for j in range(i, i + batch_size)])
         database.execute(f"INSERT INTO users VALUES {values}")
     # Without index
