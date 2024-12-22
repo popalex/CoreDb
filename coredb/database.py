@@ -1,7 +1,7 @@
 import json
 from collections import defaultdict
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import msgpack
 
@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 class Database:
     def __init__(self, filename: str):
         logger.debug(f"Initializing database with file {filename}")
+        self._MAX_BATCH_INSERT_SIZE = 4000
         self._filename = filename
         self._tables = {}
         self._indexes = {}
@@ -131,9 +132,19 @@ class Database:
                     self._indexes[table_name][column_name][value] = []
                 self._indexes[table_name][column_name][value].append(row_index)
 
-
-    def insert(self, table: str, columns: list = None, values: list = []):
+    def insert(self, table: str, columns: list, values: list):
         logger.debug(f"Inserting values into table {table}: {values}")
+
+        if len(values) > self._MAX_BATCH_INSERT_SIZE:
+            raise InvalidSQLStatementError(f"Batch insert exceeds the maximum limit of {self._MAX_BATCH_INSERT_SIZE} rows")
+
+        for value in values:
+            self.insert_row(table, columns, value, save=False)
+            self._save()
+  
+
+    def insert_row(self, table: str, columns: list = None, values: list = [], save: bool = True):
+        # logger.debug(f"Inserting values into table {table}: {values}")
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -170,7 +181,8 @@ class Database:
         if table in self._indexes:
             self._update_index(table, row_index, row)
         
-        self._save()
+        if save:
+            self._save()
     
     def select(self, table: str, columns: list, where: Optional[Dict] = None) -> List[Tuple]:
         logger.debug(f"Selecting columns {columns} from table {table}")

@@ -121,23 +121,30 @@ class SQLParser:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
-        # Handle INSERT INTO table VALUES (val1, val2, ...)
-        match = re.match(r"insert into\s*(\w+) values\s*\((.+)\)", sql, re.IGNORECASE)
+        # Handle INSERT INTO table VALUES (val1, val2, ...), (val3, val4, ...)
+        match = re.match(r"insert into\s*(\w+)\s*values\s*(\(.+\))", sql, re.IGNORECASE)
         if match:
             table = match.group(1)
-            values = [val.strip() for val in match.group(2).split(",")]
-            return ("insert", table, None, values)
+            values_str = match.group(2)
+            # Split values by '), (' and keep the parentheses
+            values = re.findall(r'\(.*?\)', values_str)
+            # Split each value set into individual values
+            values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
+            return ("insert", table, None, [tuple(val) for val in values])
 
         # Handle INSERT INTO table (col1, col2) VALUES (val1, val2)
-        match = re.match(r"insert into (\w+)\s*\((.+)\) values\s*\((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"insert into (\w+)\s*\((.+)\) values\s*(\(.+\))", sql, re.IGNORECASE)
         if match:
             table = match.group(1)
             columns = [col.strip() for col in match.group(2).split(",")]
-            values = [val.strip() for val in match.group(3).split(",")]
-            return ("insert", table, columns, values)
+            values_str = match.group(3)
+            # Split values by '), (' and keep the parentheses
+            values = re.findall(r'\(.*?\)', values_str)
+            # Split each value set into individual values
+            values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
+            return ("insert", table, columns, [tuple(val) for val in values])
 
         raise InvalidSQLStatementError(f"Invalid INSERT statement {sql}")
-
 
     def _parse_select(self, sql: str) -> Tuple[str, str, List[str], Optional[str]]:
         # Normalize whitespace

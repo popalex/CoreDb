@@ -4,6 +4,7 @@ from coredb.sql_parser import SQLParser, SQLParserError, InvalidSQLStatementErro
 import os
 
 DB_NAME = 'test_database.db'
+_MAX_ROWS = 4000
 
 @pytest.fixture
 def db():
@@ -24,6 +25,19 @@ def test_insert_and_select(db):
     assert result == [(1, 'John Doe', 'john@example.com')]
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'),(2, 'Jane Doe', 'jane@example.com')]
+
+def test_batch_insert_and_select(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
+
+def test_batch_insert_with_many_rows_should_fail(db):
+    with pytest.raises(InvalidSQLStatementError):
+    # create an insert statement with 4000 rows
+        values = ", ".join([f"({i}, 'User{i}', 'user{i}@example.com')" for i in range(1, _MAX_ROWS + 2)])
+        db.execute(f"INSERT INTO users VALUES {values}")
+        
+
 
 def test_update(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")

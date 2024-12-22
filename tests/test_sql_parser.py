@@ -43,22 +43,23 @@ def test_parse_create_index(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE INDEX users (email)")
 
-def test_parse_insert(parser):
+def test_parse_insert_without_columns(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, ["1", "'John Doe'", "'john@example.com'"])
+    assert result == ("insert", "users", None, [("1", "'John Doe'", "'john@example.com'")])
 
     sql = "INSERT INTO users VALUES(1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, ["1", "'John Doe'", "'john@example.com'"])
+    assert result == ("insert", "users", None, [("1", "'John Doe'", "'john@example.com'")])
 
+def test_parse_insert_with_columns(parser):
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
     assert result == (
         "insert",
         "users",
         ["id", "name", "email"],
-        ["1", "'John Doe'", "'john@example.com'"]
+        [("1", "'John Doe'", "'john@example.com'")]
     )
 
     sql = "INSERT INTO users(id, name, email) VALUES(1, 'John Doe', 'john@example.com')"
@@ -67,7 +68,7 @@ def test_parse_insert(parser):
         "insert",
         "users",
         ["id", "name", "email"],
-        ["1", "'John Doe'", "'john@example.com'"]
+        [("1", "'John Doe'", "'john@example.com'")]
     )
 
     sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com')"
@@ -76,9 +77,20 @@ def test_parse_insert(parser):
         "insert",
         "users",
         ["id", "name"],
-        ["1", "'John Doe'", "'john@example.com'"]
+        [("1", "'John Doe'", "'john@example.com'")]
     )
 
+def test_parse_insert_multiple_values(parser):
+    sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')"
+    result = parser.parse(sql)
+    assert result == (
+        "insert",
+        "users",
+        ["id", "name"],
+        [("1", "'John Doe'", "'john@example.com'"), ("2", "'Jane Doe'", "'jane@example.com'")]
+    )
+
+def test_parse_insert_invalid(parser):
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("INSERT users VALUES (1, 'John Doe', 'john@example.com')")
@@ -147,7 +159,7 @@ def test_edge_cases(parser):
     # Extra spaces
     sql = "  INSERT INTO users   VALUES ( 1 , 'John' , 'john@example.com' )  "
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, ["1", "'John'", "'john@example.com'"])
+    assert result == ("insert", "users", None, [("1", "'John'", "'john@example.com'")])
 
     sql = "SELECT    *    FROM   users   WHERE   id = 1  "
     result = parser.parse(sql)

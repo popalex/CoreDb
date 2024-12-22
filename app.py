@@ -5,7 +5,7 @@ import time
 from coredb.database import Database
 
 # Configure logging
-logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 def log_query_time(no_index_time, with_index_time):
     logging.info(f"Query time without index: {no_index_time}")
@@ -13,8 +13,10 @@ def log_query_time(no_index_time, with_index_time):
 
 def benchmark_query(database):
     # insert 100000 rows
-    for i in range(1000):
-        database.execute(f"INSERT INTO users VALUES ({i}, 'test{i}', 'test{i}@example.com')")
+    batch_size = 100
+    for i in range(0, 1000, batch_size):
+        values = ', '.join([f"({j}, 'test{j}', 'test{j}@example.com')" for j in range(i, i + batch_size)])
+        database.execute(f"INSERT INTO users VALUES {values}")
     # Without index
     # database.execute("DROP INDEX IF EXISTS idx_users_email;")
     start_no_index = time.time()
@@ -39,6 +41,7 @@ db = Database('database.db')
 db.execute("CREATE TABLE users (id int, name str, email str)")
 db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
 db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+db.execute("INSERT INTO users VALUES (3, 'Alice Smith', 'alice@example.com'), (4, 'Bob Brown', 'bob@example.com'), (5, 'Charlie Black', 'charlie@example.com')")
 
 print("Before delete:")
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
