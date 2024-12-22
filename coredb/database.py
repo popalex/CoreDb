@@ -1,14 +1,17 @@
 import json
 from collections import defaultdict
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 import msgpack
 
 from .sql_parser import InvalidSQLStatementError, SQLParser
 
+logger = logging.getLogger(__name__)
 
 class Database:
     def __init__(self, filename: str):
+        logger.debug(f"Initializing database with file {filename}")
         self._filename = filename
         self._tables = {}
         self._indexes = {}
@@ -44,6 +47,7 @@ class Database:
                 'indexes': self._indexes
             }
             msgpack.pack(data, file)
+            logger.debug(f"Database saved to {self._filename}")
         
     def tables(self):
         return list(self._tables.keys())
@@ -52,6 +56,7 @@ class Database:
         return list(self._indexes.get(table_name, {}).keys())
 
     def execute(self, query: str):
+        logger.debug(f"Executing SQL query: {query}")
         parsed = self._parser.parse(query)
         if not parsed:
             raise InvalidSQLStatementError("Failed to parse SQL query")
@@ -78,6 +83,7 @@ class Database:
             raise InvalidSQLStatementError("Unsupported SQL command")
 
     def create_table(self, table: str, columns: list):
+        logger.debug(f"Creating table {table} with columns {columns}")
         if table in self._tables:
             raise InvalidSQLStatementError(f"Table {table} already exists")
         
@@ -89,6 +95,7 @@ class Database:
 
     def create_index(self, table_name: str, column_name: str):
         """Create an index on the specified column of the table"""
+        logger.debug(f"Creating index on column {column_name} in table {table_name}")
         if table_name not in self._tables:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
@@ -108,6 +115,7 @@ class Database:
 
     def _update_index(self, table_name: str, row_index: int, row: dict):
         """Update all indexes for a table after a row modification"""
+        logger.debug(f"Updating indexes for table {table_name}")
         if table_name in self._indexes:
             for column_name in self._indexes[table_name]:
                 # Remove old index entries
@@ -125,6 +133,7 @@ class Database:
 
 
     def insert(self, table: str, columns: list = None, values: list = []):
+        logger.debug(f"Inserting values into table {table}: {values}")
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -164,6 +173,7 @@ class Database:
         self._save()
     
     def select(self, table: str, columns: list, where: Optional[Dict] = None) -> List[Tuple]:
+        logger.debug(f"Selecting columns {columns} from table {table}")
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -197,6 +207,7 @@ class Database:
         return result
     
     def update(self, table: str, set_clause: Dict, where_clause: Optional[Dict] = None) -> None:
+        logger.debug(f"Updating table {table} with set clause {set_clause}")
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -214,6 +225,7 @@ class Database:
         self._save()
 
     def delete(self, table: str, where: str) -> None:
+        logger.debug(f"Deleting rows from table {table} with where clause {where}")
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -245,12 +257,14 @@ class Database:
     
     def drop_table(self, table : str, _) -> None:
         if table not in self._tables:
+            logger.error(f"Table {table} does not exist")
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         del self._tables[table]
         self._save()
     
     def drop_index(self, table_name: str, column_name: str) -> None:
+        logger.debug(f"Dropping index on column {column_name} in table {table_name}")
         if table_name not in self._tables:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 

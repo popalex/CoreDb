@@ -1,6 +1,8 @@
+import logging
 import re
 from typing import List, Optional, Tuple, Union
 
+logger = logging.getLogger(__name__)
 
 class SQLParserError(Exception):
     """Base class for SQL parser errors."""

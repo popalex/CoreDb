@@ -1,6 +1,15 @@
-import time
+import logging
 import os
+import time
+
 from coredb.database import Database
+
+# Configure logging
+logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
+
+def log_query_time(no_index_time, with_index_time):
+    logging.info(f"Query time without index: {no_index_time}")
+    logging.info(f"Query time with index: {with_index_time}")
 
 def benchmark_query(database):
     # insert 100000 rows
@@ -20,7 +29,6 @@ def benchmark_query(database):
     duration_with_index = time.time() - start_with_index
 
     return duration_no_index, duration_with_index
-
 
 if os.path.exists('database.db'):
         os.remove('database.db')
@@ -43,6 +51,9 @@ print("After delete:")
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
 print(db._tables)
 
-no_index_time, with_index_time = benchmark_query(db)
-print(f"Query time without index: {no_index_time}")
-print(f"Query time with index: {with_index_time}")
+# no_index_time, with_index_time = benchmark_query(db)
+# print(f"Query time without index: {no_index_time}")
+# print(f"Query time with index: {with_index_time}")
+
+# Example usage of logging
+log_query_time(*benchmark_query(db))
