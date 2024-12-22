@@ -123,3 +123,33 @@ def test_transaction_create_table_rollback(db):
     db.execute("CREATE TABLE temp (id int, name str)")
     db.execute("ROLLBACK")
     assert "temp" not in db.tables()
+
+def test_nested_transaction_commit(db):
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("COMMIT")
+    db.execute("COMMIT")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
+
+def test_nested_transaction_rollback_commit(db):
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("ROLLBACK")
+    db.execute("COMMIT")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com')]
+
+def test_nested_transaction_commit_rollback(db):
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("COMMIT")
+    db.execute("ROLLBACK")
+    result = db.execute("SELECT * FROM users")
+    assert result == []

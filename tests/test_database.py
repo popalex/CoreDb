@@ -18,6 +18,10 @@ def db():
 def test_create_table(db):
     assert "users" in db.tables()
 
+def test_create_table_duplicate_table(db):
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("CREATE TABLE users (id int, name str, email str)")
+
 def test_insert_and_select(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")

@@ -19,7 +19,8 @@ class Database:
         self._tables = {}
         self._indexes = {}
         self._parser = SQLParser()
-        self._transaction = None
+        self._transactions = []
+        # self._transactions = []  # Stack for nested transactions
         # Load or initialize the database file
         self._load()
 
@@ -93,76 +94,124 @@ class Database:
             raise InvalidSQLStatementError("Unsupported SQL command")
 
     def begin_transaction(self):
-        if self._transaction is not None:
-            raise InvalidSQLStatementError("Transaction already in progress")
-        self._transaction = {
-            'tables': copy.deepcopy(self._tables),
-            'indexes': copy.deepcopy(self._indexes)
+        logger.debug("Starting a new transaction")
+        # Save the current database state to a new transaction layer
+        transaction_state = {
+            'tables': copy.deepcopy(self._transactions[-1]['tables'] if self._transactions else self._tables),
+            'indexes': copy.deepcopy(self._transactions[-1]['indexes'] if self._transactions else self._indexes)
         }
-        logger.debug("Transaction started")
+        self._transactions.append(transaction_state)
+        logger.debug(f"Transaction stack depth: {len(self._transactions)}")
 
     def commit(self):
-        if self._transaction is None:
+        """
+        Commit the current transaction. If nested, merge changes into the parent.
+        """
+        if not self._transactions:
             raise InvalidSQLStatementError("No transaction in progress")
-        # Copy transaction data to main tables and indexes
-        self._tables = self._transaction['tables']
-        self._indexes = self._transaction['indexes']
-        self._transaction = None
-        self._save()
+
+        if len(self._transactions) == 1:
+            # If this is the outermost transaction, apply changes to the main database
+            state = self._transactions.pop()
+            self._tables = state['tables']
+            self._indexes = state['indexes']
+            self._save()
+        else:
+            # Merge the current transaction into its parent
+            state = self._transactions.pop()
+            parent_state = self._transactions[-1]
+
+            # Merge tables
+            parent_state['tables'] = copy.deepcopy(state['tables'])
+
+            # Merge indexes
+            parent_state['indexes'] = copy.deepcopy(state['indexes'])
+
         logger.debug("Transaction committed")
 
     def rollback(self):
-        if self._transaction is None:
+        """
+        Rollback the current transaction. If nested, discard only the current level's changes.
+        """
+        if not self._transactions:
             raise InvalidSQLStatementError("No transaction in progress")
-        # Discard transaction data
-        self._transaction = None
-        self._save()
+
+        # Simply discard the topmost transaction state
+        self._transactions.pop()
+
         logger.debug("Transaction rolled back")
 
     def create_table(self, table: str, columns: list):
+        """
+        Creates a new table in the database.
+
+        Args:
+            table (str): The name of the table.
+            columns (list): A list of tuples specifying column names and types.
+                            Example: [("id", int), ("name", str)]
+        """
         logger.debug(f"Creating table {table} with columns {columns}")
-        if self._transaction is not None:
-            if table in self._transaction['tables']:
-                raise InvalidSQLStatementError(f"Table {table} already exists")
-            self._transaction['tables'][table] = {
-                'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
-                'rows': []
-            }
-        else:
-            if table in self._tables:
-                raise InvalidSQLStatementError(f"Table {table} already exists")
-            self._tables[table] = {
-                'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
-                'rows': []
-            }
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table in current_state['tables']:
+            raise InvalidSQLStatementError(f"Table {table} already exists")
+
+        # Add the table schema to the current state
+        current_state['tables'][table] = {
+            'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
+            'rows': []
+        }
+
+        logger.debug(f"Table {table} created with schema: {current_state['tables'][table]}")
+
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
             
-        self._save()
 
     def create_index(self, table_name: str, column_name: str):
-        """Create an index on the specified column of the table"""
+        """
+        Creates an index on the specified column of a table.
+
+        Args:
+            table_name (str): The name of the table.
+            column_name (str): The column to index.
+        """
         logger.debug(f"Creating index on column {column_name} in table {table_name}")
-        if table_name not in self._tables:
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
+        if column_name not in [col['name'] for col in current_state['tables'][table_name]['columns']]:
+            raise InvalidSQLStatementError(f"Column {column_name} does not exist in table {table_name}")
+
         # Initialize index structure for the table if it doesn't exist
-        if table_name not in self._indexes:
-            self._indexes[table_name] = {}
+        if table_name not in current_state['indexes']:
+            current_state['indexes'][table_name] = {}
 
         # Create the index
         index = defaultdict(list)
-        for i, row in enumerate(self._tables[table_name]['rows']):
+        rows = current_state['tables'][table_name]['rows']
+        for i, row in enumerate(rows):
             value = row.get(column_name)
             index[value].append(i)
 
         # Store the index
-        if self._transaction is not None:
-            if table_name not in self._transaction['indexes']:
-                self._transaction['indexes'][table_name] = {}
-            self._transaction['indexes'][table_name][column_name] = dict(index)
-        else:
-            self._indexes[table_name][column_name] = dict(index)
-        
-        self._save()
+        current_state['indexes'][table_name][column_name] = dict(index)
+
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
+
 
     def _update_index(self, table_name: str, row_index: int, row: dict):
         """Update all indexes for a table after a row modification"""
@@ -194,25 +243,32 @@ class Database:
         for value in values:
             self.insert_row(table, columns, value, save=False)
         
-        # Save at the end to avoid multiple writes
-        self._save()
+        if not self._transactions:
+            self._save()  # Save changes if not in a transaction
   
 
     def insert_row(self, table: str, columns: list = None, values: list = [], save: bool = True):
         # logger.debug(f"Inserting values into table {table}: {values}")
-        if table not in self._tables:
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         # If no columns specified, use all table columns in order
         if columns is None:
-            columns = [col['name'] for col in self._tables[table]['columns']]
+            columns = [col['name'] for col in current_state['tables'][table]['columns']]
 
         # Check if the number of columns matches the number of values
         if len(columns) != len(values):
             raise InvalidSQLStatementError("Number of columns does not match number of values")
 
         # Get column types from table definition
-        column_types = {col['name']: col['type'] for col in self._tables[table]['columns']}
+        column_types = {col['name']: col['type'] for col in current_state['tables'][table]['columns']}
         
         # Process values based on column types
         processed_values = []
@@ -228,36 +284,42 @@ class Database:
         # Create the row dictionary
         row = dict(zip(columns, processed_values))
         
-        # Add the row
-        row_index = len(self._tables[table]['rows'])
-        if self._transaction is not None:
-            self._transaction['tables'][table]['rows'].append(row)
-            if table in self._transaction['indexes']:
-                self._update_index(table, row_index, row, transaction=True)
-        else:
-            self._tables[table]['rows'].append(row)
-            if table in self._indexes:
-                self._update_index(table, row_index, row)
+        # Add the row to the table
+        row_index = len(current_state['tables'][table]['rows'])
+        current_state['tables'][table]['rows'].append(row)
+
+        # Update indexes if they exist
+        if table in current_state['indexes']:
+            for column_name in current_state['indexes'][table]:
+                index = current_state['indexes'][table][column_name]
+                value = row.get(column_name)
+                if value not in index:
+                    index[value] = []
+                index[value].append(row_index)
         
         if save:
             self._save()
     
     def select(self, table: str, columns: list, where: Optional[Dict] = None) -> List[Tuple]:
         logger.debug(f"Selecting columns {columns} from table {table}")
-        if table not in self._tables:
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         # If no columns specified or '*', use all columns
         if columns is None or (len(columns) == 1 and columns[0] == '*'):
-            columns = [col['name'] for col in self._tables[table]['columns']]
+            columns = [col['name'] for col in current_state['tables'][table]['columns']]
 
         result = []
 
-        # Get rows from transaction if available
-        if self._transaction is not None:
-            rows = self._transaction['tables'][table]['rows']
-        else:
-            rows = self._tables[table]['rows']
+        # Get the rows from the current transaction or the main table
+        rows = current_state['tables'][table]['rows']
 
         # Filter rows based on where clause if provided
         if where:
@@ -266,17 +328,11 @@ class Database:
             value = value.strip().strip("'\"")  # Remove quotes
 
             # Use index if available
-            if table in self._indexes and field in self._indexes[table]:
-
-                # Get row indices from transaction if available
-                if self._transaction is not None:
-                    row_indices = self._transaction['indexes'][table][field].get(value, [])
-                else:
-                    row_indices = self._indexes[table][field].get(value, [])
-
+            if table in current_state.get('indexes', {}) and field in current_state['indexes'][table]:
+                row_indices = current_state['indexes'][table].get(value, [])
                 filtered_rows = [rows[i] for i in row_indices]
             else:
-                # Fallback to full table scan
+                # Fallback to a full table scan
                 filtered_rows = [row for row in rows if str(row.get(field)) == value]
         else:
             filtered_rows = rows
@@ -288,93 +344,172 @@ class Database:
         return result
     
     def update(self, table: str, set_clause: Dict, where_clause: Optional[Dict] = None) -> None:
+        """
+        Updates rows in the specified table.
+
+        Args:
+            table (str): The name of the table to update.
+            set_clause (Dict[str, Any]): A dictionary of columns and their new values.
+            where_clause (Optional[str]): A SQL-like WHERE clause for filtering rows (e.g., "id=5").
+        """
         logger.debug(f"Updating table {table} with set clause {set_clause}")
-        if table not in self._tables:
+            # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        # Handle WHERE clause if present
-        if self._transaction is not None:
-            rows_to_update = self._transaction['tables'][table]['rows']
-        else:
-            rows_to_update = self._tables[table]['rows']
+        rows = current_state['tables'][table]['rows']
 
+        # Filter rows based on the WHERE clause
         if where_clause:
             where_col, where_val = map(str.strip, where_clause.split('='))
-            where_val = where_val.strip("'")
-            if self._transaction is not None:
-                rows_to_update = [row for row in self._transaction['tables'][table]['rows'] if row.get(where_col) == where_val]
+            where_val = where_val.strip("'\"")
+
+            # Use index if available
+            if table in current_state.get('indexes', {}) and where_col in current_state['indexes'][table]:
+                row_indices = current_state['indexes'][table][where_col].get(where_val, [])
+                target_rows = [rows[i] for i in row_indices]
             else:
-                rows_to_update = [row for row in self._tables[table]['rows'] if row.get(where_col) == where_val]
+                # Fallback to full table scan
+                target_rows = [row for row in rows if str(row.get(where_col)) == where_val]
+        else:
+            # No WHERE clause means update all rows
+            target_rows = rows
 
-        # Update rows
-        for row in rows_to_update:
-            row.update(set_clause)
+        # Update the selected rows
+        for row in target_rows:
+            for col, value in set_clause.items():
+                if col in row:
+                    row[col] = value
 
-        self._save()
+        # Update indexes if necessary
+        if table in current_state.get('indexes', {}):
+            for col in set_clause.keys():
+                if col in current_state['indexes'][table]:
+                    for i, row in enumerate(rows):
+                        if row in target_rows:
+                            value = row.get(col)
+                            current_state['indexes'][table][col][value] = current_state['indexes'][table][col].get(value, [])
+                            if i not in current_state['indexes'][table][col][value]:
+                                current_state['indexes'][table][col][value].append(i)
 
-    def delete(self, table: str, where: str) -> None:
-        logger.debug(f"Deleting rows from table {table} with where clause {where}")
-        if table not in self._tables:
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
+
+    def delete(self, table: str, where_clause: str) -> None:
+        """
+        Deletes rows from the specified table.
+
+        Args:
+            table (str): The name of the table.
+            where_clause (Optional[str]): A SQL-like WHERE clause for filtering rows (e.g., "id=5").
+        """
+        logger.debug(f"Deleting rows from table {table} with WHERE clause: {where_clause}")
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        field, value = where.split('=')
-        field = field.strip()
-        value = value.strip().strip("'")
+        rows = current_state['tables'][table]['rows']
 
-        # Use index for finding rows if available
-        if table in self._indexes and field in self._indexes[table]:
-            row_indices = self._indexes[table][field].get(value, [])
-            # Remove rows in reverse order to maintain correct indices
-            for idx in sorted(row_indices, reverse=True):
-                if self._transaction is not None:
-                    self._transaction['tables'][table]['rows'].pop(idx)
-                else:
-                    self._tables[table]['rows'].pop(idx)
-            # Rebuild indexes after deletion
-            for column in self._indexes[table]:
-                self.create_index(table, column)
-        else:
-            # Fallback to full table scan
-            if self._transaction is not None:
-                self._transaction['tables'][table]['rows'] = [
-                    row for row in self._transaction['tables'][table]['rows']
-                    if str(row.get(field)) != value
-                ]
-                # Rebuild indexes after deletion
-                if table in self._transaction['indexes']:
-                    for column in self._transaction['indexes'][table]:
-                        self.create_index(table, column)
+        # Identify rows to delete based on the WHERE clause
+        if where_clause:
+            where_col, where_val = map(str.strip, where_clause.split('='))
+            where_val = where_val.strip("'\"")
+
+            # Use index if available
+            if table in current_state.get('indexes', {}) and where_col in current_state['indexes'][table]:
+                row_indices = current_state['indexes'][table][where_col].get(where_val, [])
+                rows_to_delete = [rows[i] for i in row_indices]
             else:
-                self._tables[table]['rows'] = [
-                    row for row in self._tables[table]['rows']
-                    if str(row.get(field)) != value
-                ]
-                # Rebuild indexes after deletion
-                if table in self._indexes:
-                    for column in self._indexes[table]:
-                        self.create_index(table, column)
+                # Fallback to full table scan
+                rows_to_delete = [row for row in rows if str(row.get(where_col)) == where_val]
+        else:
+            # No WHERE clause means delete all rows
+            rows_to_delete = rows[:]
 
-        self._save()
+        # Remove the rows
+        for row in rows_to_delete:
+            rows.remove(row)
+
+        # Update indexes if necessary
+        if table in current_state.get('indexes', {}):
+            for col in current_state['indexes'][table]:
+                index = current_state['indexes'][table][col]
+                for row in rows_to_delete:
+                    value = row.get(col)
+                    if value in index:
+                        index[value] = [i for i in index[value] if rows[i] != row]
+                        if not index[value]:  # Clean up empty lists
+                            del index[value]
+
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
     
-    def drop_table(self, table: str, _) -> None:
-        if table not in self._tables:
-            logger.error(f"Table {table} does not exist")
+    def drop_table(self, table: str, _=None) -> None:
+        """
+        Drops the specified table and all its associated data and indexes.
+
+        Args:
+            table (str): The name of the table to drop.
+        """
+        logger.debug(f"Dropping table {table}")
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        if self._transaction is not None:
-            del self._transaction['tables'][table]
-        else:
-            del self._tables[table]
-            
-        self._save()
+        # Remove the table and its associated indexes
+        del current_state['tables'][table]
+        if table in current_state['indexes']:
+            del current_state['indexes'][table]
+
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
+
     
-    def drop_index(self, table_name: str, column_name: str) -> None:
+    def drop_index(self, table_name: str, column_name: str):
+        """
+        Drops the index on the specified column of a table.
+
+        Args:
+            table_name (str): The name of the table.
+            column_name (str): The column whose index needs to be dropped.
+        """
         logger.debug(f"Dropping index on column {column_name} in table {table_name}")
-        if table_name not in self._tables:
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes
+        }
+
+        if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
-        if table_name in self._indexes and column_name in self._indexes[table_name]:
-            del self._indexes[table_name][column_name]
-            self._save()
-        else:
+        if table_name not in current_state['indexes'] or column_name not in current_state['indexes'][table_name]:
             raise InvalidSQLStatementError(f"Index on column {column_name} in table {table_name} does not exist")
+
+        # Remove the index
+        del current_state['indexes'][table_name][column_name]
+
+        # If no more indexes exist for the table, clean up the table's index entry
+        if not current_state['indexes'][table_name]:
+            del current_state['indexes'][table_name]
+
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
