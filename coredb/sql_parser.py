@@ -1,4 +1,6 @@
 import re
+from typing import List, Optional, Tuple, Union
+
 
 class SQLParserError(Exception):
     """Base class for SQL parser errors."""
@@ -17,7 +19,7 @@ class UnsupportedSQLOperationError(SQLParserError):
         super().__init__(self.message)
 
 class SQLParser:
-    def parse(self, sql):
+    def parse(self, sql: str) -> Tuple[str, ...]:
         sql = sql.strip()
         command = sql.split()[0].lower()
         if command == "create":
@@ -35,7 +37,7 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(command)
 
-    def _parse_create(self, sql):
+    def _parse_create(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
         match = re.match(r"create (\w+) (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE statement")
@@ -47,7 +49,7 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
-    def _parse_drop(self, sql):
+    def _parse_drop(self, sql: str) -> Tuple[str, str, Optional[str]]:
         match = re.match(r"drop (\w+) (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP statement.")
@@ -60,7 +62,7 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
-    def _parse_create_table(self, sql):
+    def _parse_create_table(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
         match = re.match(r"create table (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE TABLE statement")
@@ -68,14 +70,14 @@ class SQLParser:
         columns = [self._parse_column(col.strip()) for col in match.group(2).split(",")]
         return ("create_table", table, columns)
     
-    def _parse_drop_table(self, sql):
+    def _parse_drop_table(self, sql: str) -> Tuple[str, str, None]:
         match = re.match(r"drop table (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP TABLE statement")
         table = match.group(1)
         return ("drop_table", table, None)
     
-    def _parse_drop_index(self, sql):
+    def _parse_drop_index(self, sql: str) -> Tuple[str, str, str]:
         match = re.match(r"drop index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP INDEX statement")
@@ -83,7 +85,7 @@ class SQLParser:
         column_name = match.group(2)
         return ("drop_index", index, column_name)
 
-    def _parse_create_index(self, sql):
+    def _parse_create_index(self, sql: str) -> Tuple[str, str, str]:
         # Match the pattern: CREATE INDEX ON table_name (column_name)
         match = re.match(r"create index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
@@ -94,7 +96,7 @@ class SQLParser:
         
         return ("create_index", table_name, column_name)
 
-    def _parse_column(self, column):
+    def _parse_column(self, column: str) -> Tuple[str, type]:
         match = re.match(r"(\w+) (\w+)", column, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid column definition")
@@ -113,7 +115,7 @@ class SQLParser:
             raise InvalidSQLStatementError(f"Unsupported column type: {type_str}")
         return (name, type_map[type_str])
 
-    def _parse_insert(self, sql):
+    def _parse_insert(self, sql: str) -> tuple:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
@@ -132,10 +134,10 @@ class SQLParser:
             values = [val.strip() for val in match.group(3).split(",")]
             return ("insert", table, columns, values)
 
-        raise InvalidSQLStatementError("Invalid INSERT statement")
+        raise InvalidSQLStatementError(f"Invalid INSERT statement {sql}")
 
 
-    def _parse_select(self, sql):
+    def _parse_select(self, sql: str) -> Tuple[str, str, List[str], Optional[str]]:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
@@ -148,7 +150,7 @@ class SQLParser:
         where_clause = match.group(3)
         return ("select", table, columns, where_clause)
 
-    def _parse_update(self, sql):
+    def _parse_update(self, sql: str) -> Tuple[str, str, dict, Optional[str]]:
 
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
@@ -171,7 +173,7 @@ class SQLParser:
 
 
 
-    def _parse_delete(self, sql):
+    def _parse_delete(self, sql: str) -> Tuple[str, str, Optional[str]]:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 

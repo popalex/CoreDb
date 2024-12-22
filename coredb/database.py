@@ -1,10 +1,14 @@
 import json
-import msgpack
 from collections import defaultdict
+from typing import Any, Dict, List, Optional, Tuple
+
+import msgpack
+
 from .sql_parser import InvalidSQLStatementError, SQLParser
 
+
 class Database:
-    def __init__(self, filename):
+    def __init__(self, filename: str):
         self._filename = filename
         self._tables = {}
         self._indexes = {}
@@ -44,10 +48,10 @@ class Database:
     def tables(self):
         return list(self._tables.keys())
     
-    def indexes(self, table_name):
+    def indexes(self, table_name: str):
         return list(self._indexes.get(table_name, {}).keys())
 
-    def execute(self, query):
+    def execute(self, query: str):
         parsed = self._parser.parse(query)
         if not parsed:
             raise InvalidSQLStatementError("Failed to parse SQL query")
@@ -73,7 +77,7 @@ class Database:
         else:
             raise InvalidSQLStatementError("Unsupported SQL command")
 
-    def create_table(self, table, columns):
+    def create_table(self, table: str, columns: list):
         if table in self._tables:
             raise InvalidSQLStatementError(f"Table {table} already exists")
         
@@ -83,7 +87,7 @@ class Database:
         }
         self._save()
 
-    def create_index(self, table_name, column_name):
+    def create_index(self, table_name: str, column_name: str):
         """Create an index on the specified column of the table"""
         if table_name not in self._tables:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
@@ -102,7 +106,7 @@ class Database:
         self._indexes[table_name][column_name] = dict(index)
         self._save()
 
-    def _update_index(self, table_name, row_index, row):
+    def _update_index(self, table_name: str, row_index: int, row: dict):
         """Update all indexes for a table after a row modification"""
         if table_name in self._indexes:
             for column_name in self._indexes[table_name]:
@@ -120,7 +124,7 @@ class Database:
                 self._indexes[table_name][column_name][value].append(row_index)
 
 
-    def insert(self, table, columns, values):
+    def insert(self, table: str, columns: list = None, values: list = []):
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -159,7 +163,7 @@ class Database:
         
         self._save()
     
-    def select(self, table, columns=None, where=None):
+    def select(self, table: str, columns: list, where: Optional[Dict] = None) -> List[Tuple]:
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -192,7 +196,7 @@ class Database:
 
         return result
     
-    def update(self, table, set_clause, where_clause):
+    def update(self, table: str, set_clause: Dict, where_clause: Optional[Dict] = None) -> None:
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -209,7 +213,7 @@ class Database:
 
         self._save()
 
-    def delete(self, table, where):
+    def delete(self, table: str, where: str) -> None:
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
@@ -239,14 +243,14 @@ class Database:
 
         self._save()
     
-    def drop_table(self, table, _):
+    def drop_table(self, table : str, _) -> None:
         if table not in self._tables:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         del self._tables[table]
         self._save()
     
-    def drop_index(self, table_name, column_name):
+    def drop_index(self, table_name: str, column_name: str) -> None:
         if table_name not in self._tables:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
