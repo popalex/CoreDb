@@ -121,3 +121,31 @@ def test_invalid_delete(db):
 def test_unsupported_sql_operation(db):
     with pytest.raises(UnsupportedSQLOperationError):
         db.execute("DROP TABLES users")
+        
+def test_save_creates_file(db):
+    # Ensure the database file is created after saving
+    db._save()
+    assert os.path.exists(DB_NAME)
+
+def test_save_persists_data(db):
+    # Insert test data and save
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db._save()
+    
+    # Create new db instance pointing to same file
+    new_db = Database(DB_NAME)
+    
+    # Query data from new instance
+    result = new_db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com')]
+
+def test_save_persists_indexes(db):
+    # Create index and save
+    db.execute("CREATE INDEX ON users (email)")
+    db._save()
+    
+    # Create new db instance pointing to same file
+    new_db = Database(DB_NAME)
+    
+    # Check if index is persisted
+    assert new_db.indexes("users") == ["email"]
