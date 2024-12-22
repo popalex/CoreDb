@@ -170,10 +170,12 @@ def test_edge_cases(parser):
     result = parser.parse(sql)
     assert result == ("select", "users", ["*"],  None)
 
+def test_unsupported_operations(parser):
     # Unsupported operation
     with pytest.raises(UnsupportedSQLOperationError):
         parser.parse("UNKNOWN COMMAND")
 
+def test_missing_components(parser):
     # Missing components
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("SELECT")

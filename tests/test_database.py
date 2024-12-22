@@ -37,8 +37,6 @@ def test_batch_insert_with_many_rows_should_fail(db):
         values = ", ".join([f"({i}, 'User{i}', 'user{i}@example.com')" for i in range(1, _MAX_ROWS + 2)])
         db.execute(f"INSERT INTO users VALUES {values}")
         
-
-
 def test_update(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
