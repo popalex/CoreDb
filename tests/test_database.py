@@ -92,6 +92,8 @@ def test_create_index_parsing():
     result = parser.parse("CREATE INDEX ON users (email)")
     assert result == ("create_index", "users", "email")
     
+def test_drop_index_parsing_with_errors():
+    parser = SQLParser()
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE INDEX users (email)")  # Missing ON

@@ -5,7 +5,7 @@ from coredb.sql_parser import SQLParser, InvalidSQLStatementError, UnsupportedSQ
 def parser():
     return SQLParser()
 
-def test_parse_create_table(parser):
+def test_create_table(parser):
     sql = "CREATE TABLE users (id int, name str, email str)"
     result = parser.parse(sql)
     assert result == (
@@ -26,7 +26,7 @@ def test_parse_create_table(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE TABLE users id int, name str, email str)")
 
-def test_parse_create_index(parser):
+def test_create_index(parser):
     sql = "CREATE INDEX ON users (email)"
     result = parser.parse(sql)
     assert result == ("create_index", "users", "email")
@@ -43,7 +43,7 @@ def test_parse_create_index(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE INDEX users (email)")
 
-def test_parse_insert_without_columns(parser):
+def test_insert_without_columns(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
     assert result == ("insert", "users", None, [("1", "'John Doe'", "'john@example.com'")])
@@ -52,7 +52,7 @@ def test_parse_insert_without_columns(parser):
     result = parser.parse(sql)
     assert result == ("insert", "users", None, [("1", "'John Doe'", "'john@example.com'")])
 
-def test_parse_insert_with_columns(parser):
+def test_insert_with_columns(parser):
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
     assert result == (
@@ -80,7 +80,7 @@ def test_parse_insert_with_columns(parser):
         [("1", "'John Doe'", "'john@example.com'")]
     )
 
-def test_parse_insert_multiple_values(parser):
+def test_insert_multiple_values(parser):
     sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')"
     result = parser.parse(sql)
     assert result == (
@@ -90,12 +90,12 @@ def test_parse_insert_multiple_values(parser):
         [("1", "'John Doe'", "'john@example.com'"), ("2", "'Jane Doe'", "'jane@example.com'")]
     )
 
-def test_parse_insert_invalid(parser):
+def test_insert_invalid(parser):
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("INSERT users VALUES (1, 'John Doe', 'john@example.com')")
 
-def test_parse_select(parser):
+def test_select(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
     assert result == ("select","users", ["*"] , None)
@@ -112,7 +112,7 @@ def test_parse_select(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("SELECT id name FROMS users")
 
-def test_parse_update(parser):
+def test_update(parser):
     sql = "UPDATE users SET name='John Doe', email='john@example.com' WHERE id=1"
     result = parser.parse(sql)
     assert result == (
@@ -135,7 +135,7 @@ def test_parse_update(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("UPDATE users name='John Doe' WHERE id=1")
 
-def test_parse_delete(parser):
+def test_delete(parser):
     sql = "DELETE FROM users WHERE id=1"
     result = parser.parse(sql)
     assert result == ("delete", "users", "id=1")
