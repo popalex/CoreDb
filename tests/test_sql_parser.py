@@ -6,20 +6,12 @@ def parser():
     return SQLParser()
 
 def test_create_table(parser):
-    sql = "CREATE TABLE users (id int, name str, email str)"
-    result = parser.parse(sql)
-    assert result == (
-        "create_table",
-        "users",
-        [("id", int), ("name", str), ("email", str)]
-    )
-
     sql = "CREATE TABLE users(id int, name str, email str)"
     result = parser.parse(sql)
     assert result == (
         "create_table",
         "users",
-        [("id", int), ("name", str), ("email", str)]
+        [("id", int, False), ("name", str, False), ("email", str, False)]
     )
 
     # Test invalid syntax
@@ -213,3 +205,46 @@ def test_invalid_transaction(parser):
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("BEGIN")
+
+def test_select_all(parser):
+    sql = "SELECT * FROM users"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["*"], None)
+
+def test_select_with_multiple_where(parser):
+    sql = "SELECT * FROM users WHERE name='John' AND age>25"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["*"], "name='John' AND age>25")
+
+def test_update_multiple_sets(parser):
+    sql = "UPDATE users SET name='John', email='new@example.com' WHERE id=1"
+    result = parser.parse(sql)
+    assert result == ("update", "users", {"name": 'John', "email": 'new@example.com'}, "id=1")
+
+def test_delete_with_complex_where(parser):
+    sql = "DELETE FROM users WHERE age>25 AND status='active'"
+    result = parser.parse(sql)
+    assert result == ("delete", "users", "age>25 AND status='active'")
+
+
+def test_create_table_with_primary_key(parser):
+    sql = "CREATE TABLE products (id int PRIMARY KEY, name str)"
+    result = parser.parse(sql)
+    assert result == ("create_table", "products", [("id", int, True), ("name", str, False)])
+
+def test_create_table_with_multiple_primary_keys(parser):
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("CREATE TABLE products (id int PRIMARY KEY, name str PRIMARY KEY)")
+
+def test_invalid_column_definition(parser):
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("CREATE TABLE test (id invalid_type)")
+
+def test_invalid_where_clause(parser):
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("SELECT * FROM users WHERE")
+
+def test_case_insensitivity(parser):
+    sql = "select * FROM users WHERE name='John'"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["*"], "name='John'")

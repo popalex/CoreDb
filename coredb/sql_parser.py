@@ -62,7 +62,7 @@ class SQLParser:
         return ("rollback",)
 
     def _parse_create(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
-        match = re.match(r"create (\w+) (\w+)", sql, re.IGNORECASE)
+        match = re.match(r"create\s+(\w+)\s+(\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE statement")
         command = match.group(1).lower()
@@ -87,11 +87,18 @@ class SQLParser:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
     def _parse_create_table(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
-        match = re.match(r"create table (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"create\s+table\s+(\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE TABLE statement")
+        
         table = match.group(1)
         columns = [self._parse_column(col.strip()) for col in match.group(2).split(",")]
+
+        # check for multiple primary keys
+        primary_keys = [col for col in columns if col[2]]
+        if len(primary_keys) > 1:
+            raise InvalidSQLStatementError("Multiple primary keys are not supported")
+
         return ("create_table", table, columns)
     
     def _parse_drop_table(self, sql: str) -> Tuple[str, str, None]:
@@ -120,12 +127,18 @@ class SQLParser:
         
         return ("create_index", table_name, column_name)
 
-    def _parse_column(self, column: str) -> Tuple[str, type]:
-        match = re.match(r"(\w+) (\w+)", column, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid column definition")
-        name = match.group(1)
-        type_str = match.group(2)
+    def _parse_column(self, column_def: str) -> Tuple[str, type, bool]:
+        parts = column_def.split()
+        if len(parts) < 2:
+            raise InvalidSQLStatementError(f"Invalid column definition: {column_def}")
+        
+        column_name = parts[0]
+        column_type = self._get_type(parts[1])
+        is_primary_key = "PRIMARY KEY" in column_def.upper()
+        
+        return (column_name, column_type, is_primary_key)
+
+    def _get_type(self, type_str: str) -> type:
         type_map = {
             "int": int,
             "integer": int,
@@ -135,9 +148,10 @@ class SQLParser:
             "bool": bool,
             "boolean": bool
         }
+        type_str = type_str.lower()
         if type_str not in type_map:
-            raise InvalidSQLStatementError(f"Unsupported column type: {type_str}")
-        return (name, type_map[type_str])
+            raise InvalidSQLStatementError(f"Unsupported data type: {type_str}")
+        return type_map[type_str]
 
     def _parse_insert(self, sql: str) -> tuple:
         # Normalize whitespace
@@ -171,6 +185,9 @@ class SQLParser:
     def _parse_select(self, sql: str) -> Tuple[str, str, List[str], Optional[str]]:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
+
+        if sql.lower().endswith("where"):
+            raise InvalidSQLStatementError("Invalid SELECT statement. WHERE clause is empty")
 
         match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
         if not match:

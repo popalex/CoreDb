@@ -59,6 +59,12 @@ class Database:
     
     def indexes(self, table_name: str):
         return list(self._indexes.get(table_name, {}).keys())
+    
+    def primary_key(self, table_name: str):
+        for col in self._tables.get(table_name, {}).get('columns', []):
+            if col.get('primary_key'):
+                return col.get('name')
+        return None
 
     def execute(self, query: str):
         logger.debug(f"Executing SQL query: {query}")
@@ -147,8 +153,8 @@ class Database:
 
         Args:
             table (str): The name of the table.
-            columns (list): A list of tuples specifying column names and types.
-                            Example: [("id", int), ("name", str)]
+            columns (list): A list of tuples specifying column names, types and primary key status.
+                            Example: [("id", int, True), ("name", str, False)]
         """
         logger.debug(f"Creating table {table} with columns {columns}")
 
@@ -163,9 +169,12 @@ class Database:
 
         # Add the table schema to the current state
         current_state['tables'][table] = {
-            'columns': [{'name': name, 'type': type.__name__} for name, type in columns],
+            'columns': [{'name': name, 'type': type.__name__, 'primary_key': isPK} for name, type, isPK in columns],
             'rows': []
         }
+
+        # initialize an index for the primary key
+        [self.create_index(table, col) for col, _, isPK in columns if isPK]
 
         logger.debug(f"Table {table} created with schema: {current_state['tables'][table]}")
 

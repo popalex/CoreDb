@@ -18,6 +18,12 @@ def db():
 def test_create_table(db):
     assert "users" in db.tables()
 
+def test_create_table_with_primay_key(db):
+    db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")
+    assert "users" in db.tables()
+    assert db.primary_key("users_with_pk") == "id"
+    assert db.indexes("users_with_pk") == ["id"]
+
 def test_create_table_duplicate_table(db):
     with pytest.raises(InvalidSQLStatementError):
         db.execute("CREATE TABLE users (id int, name str, email str)")
