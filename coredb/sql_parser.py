@@ -14,6 +14,12 @@ class InvalidSQLStatementError(SQLParserError):
         self.message = message
         super().__init__(self.message)
 
+class IntegrityError(SQLParserError):
+    """Exception raised for integrity errors."""
+    def __init__(self, message="Integrity error"):
+        self.message = message
+        super().__init__(self.message)
+
 class UnsupportedSQLOperationError(SQLParserError):
     """Exception raised for unsupported SQL operations."""
     def __init__(self, operation):
@@ -143,6 +149,7 @@ class SQLParser:
             "int": int,
             "integer": int,
             "str": str,
+            "text": str,
             "string": str,
             "float": float,
             "bool": bool,

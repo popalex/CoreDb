@@ -153,3 +153,16 @@ def test_nested_transaction_commit_rollback(db):
     db.execute("ROLLBACK")
     result = db.execute("SELECT * FROM users")
     assert result == []
+
+def test_nested_transaction_commit_rollback_with_primary_keys(db):
+    db.execute("CREATE TABLE users_with_pk (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users_with_pk VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("COMMIT")
+    db.execute("ROLLBACK")
+    result = db.execute("SELECT * FROM users_with_pk")
+    assert result == []
+    assert db.primary_key("users_with_pk") == "id"
+    db.execute("DROP TABLE users_with_pk")

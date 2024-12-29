@@ -1,6 +1,6 @@
 import pytest
 from coredb.database import Database
-from coredb.sql_parser import SQLParser, SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
+from coredb.sql_parser import IntegrityError, SQLParser, SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
 import os
 
 DB_NAME = 'test_database.db'
@@ -22,7 +22,6 @@ def test_create_table_with_primay_key(db):
     db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")
     assert "users" in db.tables()
     assert db.primary_key("users_with_pk") == "id"
-    assert db.indexes("users_with_pk") == ["id"]
 
 def test_create_table_duplicate_table(db):
     with pytest.raises(InvalidSQLStatementError):
@@ -35,6 +34,16 @@ def test_insert_and_select(db):
     assert result == [(1, 'John Doe', 'john@example.com')]
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'),(2, 'Jane Doe', 'jane@example.com')]
+
+def test_insert_with_primary_key(db):
+    db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")
+    db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users_with_pk VALUES (3, 'Other Doe', 'other@example.com')")
+    db.execute("INSERT INTO users_with_pk VALUES (2, 'Jane Doe', 'jane@example.com')")
+    result = db.execute("SELECT * FROM users_with_pk")
+    assert result == [(1, 'John Doe', 'john@example.com'),
+                      (2, 'Jane Doe', 'jane@example.com'), 
+                      (3, 'Other Doe', 'other@example.com')]
 
 def test_batch_insert_and_select(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')")
@@ -53,6 +62,17 @@ def test_update(db):
     db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'")
     result = db.execute("SELECT * FROM users WHERE name='John Doe'")
     assert result == [(1, 'John Doe', 'john.doe@example.com')]
+
+def test_update_with_primary_key(db):
+    db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")
+    db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users_with_pk VALUES (3, 'Other Doe', 'other@example.com')")
+    db.execute("INSERT INTO users_with_pk VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("UPDATE users_with_pk SET id=4 WHERE name='John Doe'")
+    result = db.execute("SELECT * FROM users_with_pk")
+    assert result == [(2, 'Jane Doe', 'jane@example.com'), 
+                      (3, 'Other Doe', 'other@example.com'),
+                      (4, 'John Doe', 'john@example.com')]
 
 def test_delete(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
@@ -105,6 +125,26 @@ def test_drop_index_parsing_with_errors():
         parser.parse("CREATE INDEX users (email)")  # Missing ON
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE INDEX ON users email")  # Missing parentheses
+
+def test_insert_duplicate_primary_key(db):
+    db.execute("CREATE TABLE users_with_pk (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+    db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
+    try:
+        db.execute("INSERT INTO users_with_pk VALUES (1, 'Jane Doe', 'jane@example.com')")
+        assert False, "Expected an integrity error due to duplicate primary key"
+    except IntegrityError:
+        pass
+    db.execute("DROP TABLE users")
+
+def test_update_duplicate_primary_key(db):
+    db.execute("CREATE TABLE users_with_pk (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+    db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users_with_pk VALUES (2, 'Jane Doe', ''jane@example.com')")
+    try:
+        db.execute("UPDATE users_with_pk SET id = 1 WHERE id = 2")
+        assert False, "Expected an integrity error due to duplicate primary key"
+    except IntegrityError:
+        pass
 
 def test_invalid_sql(db):
     with pytest.raises(InvalidSQLStatementError):

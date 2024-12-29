@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import msgpack
 
-from .sql_parser import InvalidSQLStatementError, SQLParser
+from .sql_parser import InvalidSQLStatementError, SQLParser, IntegrityError
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +18,7 @@ class Database:
         self._filename = filename
         self._tables = {}
         self._indexes = {}
+        self._primary_keys = {}
         self._parser = SQLParser()
         self._transactions = []
         # self._transactions = []  # Stack for nested transactions
@@ -61,10 +62,7 @@ class Database:
         return list(self._indexes.get(table_name, {}).keys())
     
     def primary_key(self, table_name: str):
-        for col in self._tables.get(table_name, {}).get('columns', []):
-            if col.get('primary_key'):
-                return col.get('name')
-        return None
+        return self._primary_keys.get(table_name)
 
     def execute(self, query: str):
         logger.debug(f"Executing SQL query: {query}")
@@ -104,7 +102,8 @@ class Database:
         # Save the current database state to a new transaction layer
         transaction_state = {
             'tables': copy.deepcopy(self._transactions[-1]['tables'] if self._transactions else self._tables),
-            'indexes': copy.deepcopy(self._transactions[-1]['indexes'] if self._transactions else self._indexes)
+            'indexes': copy.deepcopy(self._transactions[-1]['indexes'] if self._transactions else self._indexes),
+            'primary_keys': copy.deepcopy(self._transactions[-1]['primary_keys'] if self._transactions else self._primary_keys)
         }
         self._transactions.append(transaction_state)
         logger.debug(f"Transaction stack depth: {len(self._transactions)}")
@@ -161,7 +160,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table in current_state['tables']:
@@ -170,17 +170,50 @@ class Database:
         # Add the table schema to the current state
         current_state['tables'][table] = {
             'columns': [{'name': name, 'type': type.__name__, 'primary_key': isPK} for name, type, isPK in columns],
-            'rows': []
+            'rows': [],
+            'primary_keys': []
         }
 
         # initialize an index for the primary key
-        [self.create_index(table, col) for col, _, isPK in columns if isPK]
+        [self.create_primary_key(table, col) for col, _, isPK in columns if isPK]
 
         logger.debug(f"Table {table} created with schema: {current_state['tables'][table]}")
 
         if not self._transactions:  # Save only if not in a transaction
             self._save()
             
+
+    def create_primary_key(self, table_name: str, column_name: str):
+        """
+        Creates a unique index on the specified column of a table.
+
+        Args:
+            table_name (str): The name of the table.
+            column_name (str): The column to index.
+        """
+        logger.debug(f"Creating unique index on column {column_name} in table {table_name}")
+
+        # Use the current transaction state or the main database
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
+        }
+
+        if table_name not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Table {table_name} does not exist")
+
+        if column_name not in [col['name'] for col in current_state['tables'][table_name]['columns']]:
+            raise InvalidSQLStatementError(f"Column {column_name} does not exist in table {table_name}")
+
+        # Don't add the index to indexes, but sort the table by the primary key
+        current_state['tables'][table_name]['rows'].sort(key=lambda x: x[column_name])
+
+        # Add the primary key to the primary_keys
+        current_state['primary_keys'][table_name] = column_name        
+
+        if not self._transactions:  # Save only if not in a transaction
+            self._save()
 
     def create_index(self, table_name: str, column_name: str):
         """
@@ -195,7 +228,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table_name not in current_state['tables']:
@@ -262,7 +296,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table not in current_state['tables']:
@@ -293,6 +328,12 @@ class Database:
         # Create the row dictionary
         row = dict(zip(columns, processed_values))
         
+        # Before adding the row, check if it violates the primary key constraint
+        if table in current_state['primary_keys']:
+            primary_key = current_state['primary_keys'][table]
+            if row.get(primary_key) in [r.get(primary_key) for r in current_state['tables'][table]['rows']]:
+                raise IntegrityError("Primary key violation")
+
         # Add the row to the table
         row_index = len(current_state['tables'][table]['rows'])
         current_state['tables'][table]['rows'].append(row)
@@ -306,6 +347,10 @@ class Database:
                     index[value] = []
                 index[value].append(row_index)
         
+        # If there is a primary key, reorganize the table by the primary key
+        if table in current_state['primary_keys']:
+            current_state['tables'][table]['rows'].sort(key=lambda x: x[current_state['primary_keys'][table]])
+        
         if save:
             self._save()
     
@@ -315,7 +360,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table not in current_state['tables']:
@@ -351,7 +397,8 @@ class Database:
             # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table not in current_state['tables']:
@@ -375,11 +422,33 @@ class Database:
             # No WHERE clause means update all rows
             target_rows = rows
 
+        # Get column types from table definition
+        column_types = {col['name']: col['type'] for col in current_state['tables'][table]['columns']}
+                
+        # Before updating the rows, check if the primary key is violated
+        if table in current_state['primary_keys']:
+            primary_key = current_state['primary_keys'][table]
+            new_values = {col: value for col, value in set_clause.items() if col in target_rows[0]}
+            # Fix int and float types
+            for col, value in new_values.items():
+                if column_types[col] == 'int':
+                    new_values[col] = int(value)
+                elif column_types[col] == 'float':
+                    new_values[col] = float(value)
+            for row in target_rows:
+                if row.get(primary_key) != new_values.get(primary_key) and new_values.get(primary_key) in [r.get(primary_key) for r in current_state['tables'][table]['rows']]:
+                    raise IntegrityError("Primary key violation")
+                
         # Update the selected rows
         for row in target_rows:
             for col, value in set_clause.items():
                 if col in row:
-                    row[col] = value
+                    if column_types[col] == 'int':
+                        row[col] = int(value)
+                    elif column_types[col] == 'float':
+                        row[col] = float(value)
+                    else:
+                        row[col] = value
 
         # Update indexes if necessary
         if table in current_state.get('indexes', {}):
@@ -391,6 +460,9 @@ class Database:
                             current_state['indexes'][table][col][value] = current_state['indexes'][table][col].get(value, [])
                             if i not in current_state['indexes'][table][col][value]:
                                 current_state['indexes'][table][col][value].append(i)
+
+        if table in current_state['primary_keys']:
+            current_state['tables'][table]['rows'].sort(key=lambda x: x[current_state['primary_keys'][table]])
 
         if not self._transactions:  # Save only if not in a transaction
             self._save()
@@ -408,7 +480,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table not in current_state['tables']:
@@ -449,7 +522,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table not in current_state['tables']:
@@ -477,7 +551,8 @@ class Database:
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
-            'indexes': self._indexes
+            'indexes': self._indexes,
+            'primary_keys': self._primary_keys
         }
 
         if table_name not in current_state['tables']:

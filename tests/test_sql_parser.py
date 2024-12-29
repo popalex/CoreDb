@@ -6,7 +6,7 @@ def parser():
     return SQLParser()
 
 def test_create_table(parser):
-    sql = "CREATE TABLE users(id int, name str, email str)"
+    sql = "CREATE TABLE users(id int, name str, email text)"
     result = parser.parse(sql)
     assert result == (
         "create_table",
