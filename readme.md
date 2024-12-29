@@ -20,6 +20,8 @@ The database is backed by MessagePack.
 
 - [X] Indexing: Implement indexing to improve the performance of SELECT queries.
 
+- [X] Primary Keys: Implement support Primary Keys
+
 - [X] Transactions: Add support for transactions to ensure atomicity, consistency, isolation, and durability (ACID properties). (just basic support)
 
 - [ ] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
