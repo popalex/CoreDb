@@ -380,8 +380,14 @@ class Database:
             if join_table not in current_state['tables']:
                 raise InvalidSQLStatementError(f"Join table {join_table} does not exist")
             join_rows = current_state['tables'][join_table]['rows']
-            main_table_name, main_column = join_condition.split('=')[0].strip().split('.')
-            join_table_name, join_column = join_condition.split('=')[1].strip().split('.')
+
+            # Special case for cross joins which don't have a join condition'
+            if join_type == 'cross':
+                main_table_name = table
+                join_table_name = join_table
+            else:
+                main_table_name, main_column = join_condition.split('=')[0].strip().split('.')
+                join_table_name, join_column = join_condition.split('=')[1].strip().split('.')
 
             if main_table_name != table or join_table_name != join_table:
                 raise InvalidSQLStatementError("Invalid join condition")
@@ -391,7 +397,7 @@ class Database:
             for row in rows:
                 match_found = False
                 for join_row in join_rows:
-                    if row[main_column] == join_row[join_column]:
+                    if join_type != 'cross' and row[main_column] == join_row[join_column]:
                         joined_row = {**{f"{main_table_name}.{k}": v for k, v in row.items()}, **{f"{join_table_name}.{k}": v for k, v in join_row.items()}}
                         joined_rows.append(joined_row)
                         match_found = True
@@ -411,6 +417,13 @@ class Database:
                             break
                     if not match_found:
                         joined_row = {**{f"{main_table_name}.{k}": None for k in rows[0].keys()}, **{f"{join_table_name}.{k}": v for k, v in join_row.items()}}
+                        joined_rows.append(joined_row)
+            
+            # Handle cross joins
+            if join_type == 'cross':
+                for row in rows:
+                    for join_row in join_rows:
+                        joined_row = {**{f"{main_table_name}.{k}": v for k, v in row.items()}, **{f"{join_table_name}.{k}": v for k, v in join_row.items()}}
                         joined_rows.append(joined_row)
 
         # If no join table, then the joined rows are the same as the main table

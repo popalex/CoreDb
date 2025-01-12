@@ -268,3 +268,13 @@ def test_select_with_default_inner_join(parser):
     sql = "SELECT users.id, orders.id FROM users JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
     assert result == ("select", "users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
+
+def test_select_with_cross_join(parser):
+    sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders WHERE users.name='John'"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["users.id", "orders.id"], "cross", "orders", None, "users.name='John'")
+
+def test_select_with_cross_join_simple(parser):
+    sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["users.id", "orders.id"], "cross", "orders", None, None)

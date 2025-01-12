@@ -251,3 +251,25 @@ def test_select_with_right_join_and_where(db):
     result = db.execute("SELECT users.id, orders.amount FROM users RIGHT JOIN orders ON users.id = orders.user_id WHERE users.name='John Doe'")
     db.execute("DROP TABLE orders")
     assert result == [(1, 100.0)]
+
+def test_select_with_cross_join(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    db.execute("INSERT INTO orders VALUES (2, 2, 200.0)")
+    #TODO: ORDER BY users.id, orders.id
+    result = db.execute("SELECT users.id, orders.amount FROM users CROSS JOIN orders")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0), (1, 200.0), (2, 100.0), (2, 200.0)]
+
+def test_select_with_cross_join_and_where(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    db.execute("INSERT INTO orders VALUES (2, 2, 200.0)")
+    #TODO: ORDER BY users.id, orders.id
+    result = db.execute("SELECT users.id, orders.amount FROM users CROSS JOIN orders WHERE users.name='John Doe'")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0), (1, 200.0)]
