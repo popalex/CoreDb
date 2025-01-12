@@ -90,15 +90,15 @@ def test_insert_invalid(parser):
 def test_select(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
-    assert result == ("select","users", ["*"] , None, None, None)
+    assert result == ("select","users", ["*"] , None, None, None, None)
 
     sql = "SELECT id, name FROM users"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["id", "name"],  None, None, None)
+    assert result == ("select", "users", ["id", "name"],  None, None, None, None)
 
     sql = "SELECT id, name FROM users WHERE email='john@example.com'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["id", "name"], None, None, "email='john@example.com'")
+    assert result == ("select", "users", ["id", "name"], None, None, None, "email='john@example.com'")
 
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
@@ -155,12 +155,12 @@ def test_edge_cases(parser):
 
     sql = "SELECT    *    FROM   users   WHERE   id = 1  "
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"], None, None, "id = 1")
+    assert result == ("select", "users", ["*"], None, None, None, "id = 1")
 
     # Mixed case commands
     sql = "SeLeCt * fRoM users"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"],  None, None, None)
+    assert result == ("select", "users", ["*"],  None, None, None, None)
 
 def test_unsupported_operations(parser):
     # Unsupported operation
@@ -209,12 +209,12 @@ def test_invalid_transaction(parser):
 def test_select_all(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"], None, None, None)
+    assert result == ("select", "users", ["*"], None, None, None, None)
 
 def test_select_with_multiple_where(parser):
     sql = "SELECT * FROM users WHERE name='John' AND age>25"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"],  None, None, "name='John' AND age>25")
+    assert result == ("select", "users", ["*"],  None, None, None, "name='John' AND age>25")
 
 def test_update_multiple_sets(parser):
     sql = "UPDATE users SET name='John', email='new@example.com' WHERE id=1"
@@ -247,9 +247,24 @@ def test_invalid_where_clause(parser):
 def test_case_insensitivity(parser):
     sql = "select * FROM users WHERE name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"], None, None, "name='John'")
+    assert result == ("select", "users", ["*"], None, None, None, "name='John'")
 
-def test_select_with_join(parser):
+def test_select_with_inner_join(parser):
+    sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
+
+def test_select_with_left_join(parser):
+    sql = "SELECT users.id, orders.id FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["users.id", "orders.id"], "left", "orders", "users.id = orders.user_id", "users.name='John'")
+
+def test_select_with_right_join(parser):
+    sql = "SELECT users.id, orders.id FROM users RIGHT JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
+    result = parser.parse(sql)
+    assert result == ("select", "users", ["users.id", "orders.id"], "right", "orders", "users.id = orders.user_id", "users.name='John'")
+
+def test_select_with_default_inner_join(parser):
     sql = "SELECT users.id, orders.id FROM users JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == ("select", "users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")

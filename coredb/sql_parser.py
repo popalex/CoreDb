@@ -197,16 +197,20 @@ class SQLParser:
             raise InvalidSQLStatementError("Invalid SELECT statement. WHERE clause is empty")
 
         # match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
-        match = re.match(r"select (.+?) from (\w+)(?:\s+join\s+(\w+)\s+on\s+(.+?))?(?:\s+where\s+(.+))?$", sql, re.IGNORECASE)
+        match = re.match(r"select (.+?) from (\w+)(?:\s+(inner|left|right)?\s*join\s+(\w+)\s+on\s+(.+?))?(?:\s+where\s+(.+))?$", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid SELECT statement")
         
         columns = [col.strip() for col in match.group(1).split(",")]
         table = match.group(2)
-        join_table = match.group(3)
-        join_condition = match.group(4)
-        where_clause = match.group(5)
-        return ("select", table, columns, join_table, join_condition, where_clause)
+        join_table = match.group(4)
+        join_type = match.group(3).lower() if match.group(3) is not None else None
+        # Set default join type to inner
+        if (join_type not in ["inner", "left", "right"]) & (join_table is not None):
+            join_type = "inner"
+        join_condition = match.group(5)
+        where_clause = match.group(6)
+        return ("select", table, columns, join_type, join_table, join_condition, where_clause)
 
     def _parse_update(self, sql: str) -> Tuple[str, str, dict, Optional[str]]:
 

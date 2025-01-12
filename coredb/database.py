@@ -354,7 +354,7 @@ class Database:
         if save:
             self._save()
     
-    def select(self, table: str, columns: list, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None) -> List[Tuple]:
+    def select(self, table: str, columns: list, join_type: Optional[str] = None, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None) -> List[Tuple]:
         logger.debug(f"Selecting columns {columns} from table {table}")
 
         # Use the current transaction state or the main database
@@ -387,26 +387,47 @@ class Database:
                 raise InvalidSQLStatementError("Invalid join condition")
 
             joined_rows = []
+            # Handle left and inner joins
             for row in rows:
+                match_found = False
                 for join_row in join_rows:
                     if row[main_column] == join_row[join_column]:
-                        joined_row = {**row, **join_row}
+                        joined_row = {**{f"{main_table_name}.{k}": v for k, v in row.items()}, **{f"{join_table_name}.{k}": v for k, v in join_row.items()}}
                         joined_rows.append(joined_row)
-            rows = joined_rows
+                        match_found = True
+                        if join_type == 'inner':
+                            break
+                if join_type == 'left' and not match_found:
+                    joined_row = {**{f"{main_table_name}.{k}": v for k, v in row.items()}, **{f"{join_table_name}.{k}": None for k in join_rows[0].keys()}}
+                    joined_rows.append(joined_row)
+
+            # Handle right joins
+            if join_type == 'right':
+                for join_row in join_rows:
+                    match_found = False
+                    for row in rows:
+                        if row[main_column] == join_row[join_column]:
+                            match_found = True
+                            break
+                    if not match_found:
+                        joined_row = {**{f"{main_table_name}.{k}": None for k in rows[0].keys()}, **{f"{join_table_name}.{k}": v for k, v in join_row.items()}}
+                        joined_rows.append(joined_row)
+
+        # If no join table, then the joined rows are the same as the main table
+        if not join_table:
+            joined_rows = rows
 
         if where:
             where_condition = where.split('.')[1] if '.' in where else where
             where_table = where.split('.')[0] if join_table else table
 
-            filtered_rows = self._apply_where_filter(where_table, where_condition, rows)
+            filtered_rows = self._apply_where_filter(where_table, where_condition, joined_rows)
         else:
-            filtered_rows = rows
+            filtered_rows = joined_rows
 
         # Create result tuples with selected columns
         for row in filtered_rows:
-            # If the column has a dot then it is a join column
-            # else it is a column from the main table
-            result.append(tuple(row.get(col.split('.')[1] if '.' in col else col) for col in columns))
+            result.append(tuple(row.get(col) for col in columns))
 
         return result
     
@@ -597,16 +618,34 @@ class Database:
         if not self._transactions:  # Save only if not in a transaction
             self._save()
 
+    # def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
+    #     if where:
+    #         field, value = where.split('=')
+    #         field = field.strip()
+    #         value = value.strip().strip("'\"")
+
+    #         # Use index if available
+    #         if table in self._indexes and field in self._indexes[table]:
+    #             row_indices = self._indexes[table].get(field, {}).get(value, [])
+    #             return [rows[i] for i in row_indices]
+    #         else:
+    #             return [row for row in rows if str(row.get(field)) == value]
+    #     return rows
+
     def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
         if where:
             field, value = where.split('=')
             field = field.strip()
             value = value.strip().strip("'\"")
-
-            # Use index if available
-            if table in self._indexes and field in self._indexes[table]:
-                row_indices = self._indexes[table].get(field, {}).get(value, [])
-                return [rows[i] for i in row_indices]
-            else:
-                return [row for row in rows if str(row.get(field)) == value]
+    
+            filtered_rows = []
+            for row in rows:
+                # Check if the field is prefixed with the table name
+                prefixed_field = f"{table}.{field}"
+                if prefixed_field in row and row[prefixed_field] == value:
+                    filtered_rows.append(row)
+                elif field in row and row[field] == value:
+                    filtered_rows.append(row)
+    
+            return filtered_rows
         return rows

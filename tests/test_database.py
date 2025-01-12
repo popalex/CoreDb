@@ -108,11 +108,6 @@ def test_drop_index(db):
     db.execute("DROP INDEX ON users (email)")
     assert db.indexes("users") == []
 
-def test_select_parsing():
-    parser = SQLParser()
-    result = parser.parse("SELECT id, name FROM users WHERE email='john@example.com'")
-    assert result == ("select", "users", ["id", "name"], None, None, "email='john@example.com'")
-
 def test_create_index_parsing():
     parser = SQLParser()
     result = parser.parse("CREATE INDEX ON users (email)")
@@ -207,5 +202,52 @@ def test_select_with_join(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
     result = db.execute("SELECT users.id, orders.amount FROM users JOIN orders ON users.id = orders.user_id WHERE users.name='John Doe'")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0)]
+
+def test_select_with_inner_join(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    result = db.execute("SELECT users.id, orders.amount FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.name='John Doe'")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0)]
+
+def test_select_with_left_join(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    # result = db.execute("SELECT users.id, orders.amount FROM users LEFT JOIN orders ON users.id = orders.user_id ORDER BY users.id")
+    result = db.execute("SELECT users.id, orders.amount FROM users LEFT JOIN orders ON users.id = orders.user_id")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0), (2, None)]
+
+def test_select_with_left_join_and_where(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("INSERT INTO orders VALUES (2, 2, 200.0)")
+    result = db.execute("SELECT users.id, orders.amount FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John Doe'")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0)]
+
+def test_select_with_right_join(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    db.execute("INSERT INTO orders VALUES (2, 2, 200.0)")
+    # result = db.execute("SELECT users.id, orders.amount FROM users RIGHT JOIN orders ON users.id = orders.user_id ORDER BY orders.id")
+    result = db.execute("SELECT users.id, orders.amount FROM users RIGHT JOIN orders ON users.id = orders.user_id")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0), (None, 200.0)]
+
+def test_select_with_right_join_and_where(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    db.execute("INSERT INTO orders VALUES (2, 2, 200.0)")
+    result = db.execute("SELECT users.id, orders.amount FROM users RIGHT JOIN orders ON users.id = orders.user_id WHERE users.name='John Doe'")
     db.execute("DROP TABLE orders")
     assert result == [(1, 100.0)]
