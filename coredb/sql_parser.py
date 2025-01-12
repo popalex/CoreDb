@@ -189,21 +189,24 @@ class SQLParser:
 
         raise InvalidSQLStatementError(f"Invalid INSERT statement {sql}")
 
-    def _parse_select(self, sql: str) -> Tuple[str, str, List[str], Optional[str]]:
+    def _parse_select(self, sql: str) -> Tuple[str, str, List[str], Optional[str], Optional[str], Optional[str]]:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
         if sql.lower().endswith("where"):
             raise InvalidSQLStatementError("Invalid SELECT statement. WHERE clause is empty")
 
-        match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
+        # match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
+        match = re.match(r"select (.+?) from (\w+)(?:\s+join\s+(\w+)\s+on\s+(.+?))?(?:\s+where\s+(.+))?$", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid SELECT statement")
         
         columns = [col.strip() for col in match.group(1).split(",")]
         table = match.group(2)
-        where_clause = match.group(3)
-        return ("select", table, columns, where_clause)
+        join_table = match.group(3)
+        join_condition = match.group(4)
+        where_clause = match.group(5)
+        return ("select", table, columns, join_table, join_condition, where_clause)
 
     def _parse_update(self, sql: str) -> Tuple[str, str, dict, Optional[str]]:
 

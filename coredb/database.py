@@ -354,7 +354,7 @@ class Database:
         if save:
             self._save()
     
-    def select(self, table: str, columns: list, where: Optional[Dict] = None) -> List[Tuple]:
+    def select(self, table: str, columns: list, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None) -> List[Tuple]:
         logger.debug(f"Selecting columns {columns} from table {table}")
 
         # Use the current transaction state or the main database
@@ -376,11 +376,37 @@ class Database:
         # Get the rows from the current transaction or the main table
         rows = current_state['tables'][table]['rows']
 
-        filtered_rows = self._apply_where_filter(table, where, rows)
+        if join_table:
+            if join_table not in current_state['tables']:
+                raise InvalidSQLStatementError(f"Join table {join_table} does not exist")
+            join_rows = current_state['tables'][join_table]['rows']
+            main_table_name, main_column = join_condition.split('=')[0].strip().split('.')
+            join_table_name, join_column = join_condition.split('=')[1].strip().split('.')
+
+            if main_table_name != table or join_table_name != join_table:
+                raise InvalidSQLStatementError("Invalid join condition")
+
+            joined_rows = []
+            for row in rows:
+                for join_row in join_rows:
+                    if row[main_column] == join_row[join_column]:
+                        joined_row = {**row, **join_row}
+                        joined_rows.append(joined_row)
+            rows = joined_rows
+
+        if where:
+            where_condition = where.split('.')[1] if '.' in where else where
+            where_table = where.split('.')[0] if join_table else table
+
+            filtered_rows = self._apply_where_filter(where_table, where_condition, rows)
+        else:
+            filtered_rows = rows
 
         # Create result tuples with selected columns
         for row in filtered_rows:
-            result.append(tuple(row.get(col) for col in columns))
+            # If the column has a dot then it is a join column
+            # else it is a column from the main table
+            result.append(tuple(row.get(col.split('.')[1] if '.' in col else col) for col in columns))
 
         return result
     

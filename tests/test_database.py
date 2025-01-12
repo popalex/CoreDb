@@ -111,7 +111,7 @@ def test_drop_index(db):
 def test_select_parsing():
     parser = SQLParser()
     result = parser.parse("SELECT id, name FROM users WHERE email='john@example.com'")
-    assert result == ("select", "users", ["id", "name"], "email='john@example.com'")
+    assert result == ("select", "users", ["id", "name"], None, None, "email='john@example.com'")
 
 def test_create_index_parsing():
     parser = SQLParser()
@@ -201,3 +201,11 @@ def test_save_persists_indexes(db):
     
     # Check if index is persisted
     assert new_db.indexes("users") == ["email"]
+
+def test_select_with_join(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+    result = db.execute("SELECT users.id, orders.amount FROM users JOIN orders ON users.id = orders.user_id WHERE users.name='John Doe'")
+    db.execute("DROP TABLE orders")
+    assert result == [(1, 100.0)]
