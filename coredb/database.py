@@ -152,8 +152,8 @@ class Database:
 
         Args:
             table (str): The name of the table.
-            columns (list): A list of tuples specifying column names, types and primary key status.
-                            Example: [("id", int, True), ("name", str, False)]
+            columns (list): A list of tuples specifying column names, types, primary key status and not null status.
+                            Example: [("id", int, True, True), ("name", str, False, False)]
         """
         logger.debug(f"Creating table {table} with columns {columns}")
 
@@ -169,13 +169,13 @@ class Database:
 
         # Add the table schema to the current state
         current_state['tables'][table] = {
-            'columns': [{'name': name, 'type': type.__name__, 'primary_key': isPK} for name, type, isPK in columns],
+            'columns': [{'name': name, 'type': type.__name__, 'primary_key': isPK, 'not_null': isNull} for name, type, isPK, isNull in columns],
             'rows': [],
             'primary_keys': []
         }
 
         # initialize an index for the primary key
-        [self.create_primary_key(table, col) for col, _, isPK in columns if isPK]
+        [self.create_primary_key(table, col) for col, _, isPK, _ in columns if isPK]
 
         logger.debug(f"Table {table} created with schema: {current_state['tables'][table]}")
 
@@ -313,17 +313,31 @@ class Database:
 
         # Get column types from table definition
         column_types = {col['name']: col['type'] for col in current_state['tables'][table]['columns']}
+        nullable_columns = [col['name'] for col in current_state['tables'][table]['columns'] if not col['not_null']]
         
+        # Check for NOT NULL constraints
+        for col_def in current_state['tables'][table]['columns']:
+            if col_def['not_null'] and col_def['name'] not in columns:
+                raise InvalidSQLStatementError(f"Column {col_def['name']} cannot be NULL")
+
         # Process values based on column types
         processed_values = []
         for col, val in zip(columns, values):
-            val = val.strip().strip("'\"")  # Remove quotes
-            if column_types[col] == 'int':
+            # Strip quotes and convert to correct type
+            # only if the value is a string
+            val = val.strip().strip("'\"") if isinstance(val, str) else val
+            if val is None or val.upper() == 'NULL':
+                val = None
+            elif column_types[col] == 'int':
                 processed_values.append(int(val))
             elif column_types[col] == 'float':
                 processed_values.append(float(val))
             else:
                 processed_values.append(val)
+
+            # Check for NOT NULL constraint
+            if col not in nullable_columns and val is None:
+                raise InvalidSQLStatementError(f"Column {col} cannot be NULL")
 
         # Create the row dictionary
         row = dict(zip(columns, processed_values))
@@ -465,6 +479,11 @@ class Database:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
         rows = current_state['tables'][table]['rows']
+
+        # Check for NOT NULL constraints
+        for col_def in current_state['tables'][table]['columns']:
+            if col_def['not_null'] and col_def['name'] in set_clause and set_clause[col_def['name']] is None:
+                raise InvalidSQLStatementError(f"Column {col_def['name']} cannot be NULL")
 
         # Filter rows based on the WHERE clause
         if where_clause:
@@ -647,9 +666,14 @@ class Database:
 
     def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
         if where:
-            field, value = where.split('=')
-            field = field.strip()
-            value = value.strip().strip("'\"")
+            if ' = NULL' in where:
+                field = where.split('=')[0].strip()
+                filtered_rows = [row for row in rows if row.get(field) is None]
+                return filtered_rows
+            else:
+                field, value = where.split('=')
+                field = field.strip()
+                value = value.strip().strip("'\"")
     
             filtered_rows = []
             for row in rows:

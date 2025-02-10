@@ -13,6 +13,7 @@ def db():
         os.remove(DB_NAME)
     db = Database(DB_NAME)
     db.execute("CREATE TABLE users (id int, name str, email str)")
+    db.execute("CREATE TABLE users_not_null (id int not null, name str not null, email str not null)")
     return db
 
 def test_create_table(db):
@@ -34,6 +35,25 @@ def test_insert_and_select(db):
     assert result == [(1, 'John Doe', 'john@example.com')]
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'),(2, 'Jane Doe', 'jane@example.com')]
+
+def test_insert_with_null(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', NULL)")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com'),(2, 'Jane Doe', None)]
+
+def test_insert_with_not_null_on_not_null_table(db):
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("INSERT INTO users_not_null VALUES (1, 'John Doe', NULL)")
+    
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("INSERT INTO users_not_null VALUES (1, NULL, 'john@example.com')")
+
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("INSERT INTO users_not_null VALUES (NULL, NULL, 'john@example.com')")
+
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("INSERT INTO users_not_null VALUES (NULL, NULL, NULL)")         
 
 def test_insert_with_primary_key(db):
     db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")
@@ -63,6 +83,19 @@ def test_update(db):
     result = db.execute("SELECT * FROM users WHERE name='John Doe'")
     assert result == [(1, 'John Doe', 'john.doe@example.com')]
 
+def test_update_with_null(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+    db.execute("UPDATE users SET email=NULL WHERE name='John Doe'")
+    result = db.execute("SELECT * FROM users WHERE name='John Doe'")
+    assert result == [(1, 'John Doe', None)]
+
+def test_update_with_null_on_not_null_table(db):
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("INSERT INTO users_not_null VALUES (1, 'John Doe', 'john@example.com')")
+        db.execute("INSERT INTO users_not_null VALUES (2, 'Jane Doe', 'jane@example.com')")
+        db.execute("UPDATE users_not_null SET email=NULL WHERE name='John Doe'")
+
 def test_update_with_primary_key(db):
     db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")
     db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
@@ -82,6 +115,13 @@ def test_delete(db):
     assert result == []
     result = db.execute("SELECT * FROM users")
     assert result == [(2, 'Jane Doe', 'jane@example.com')]
+
+def test_delete_with_null(db):
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', NULL)")
+    db.execute("DELETE FROM users WHERE email = NULL")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'John Doe', 'john@example.com')]
 
 def test_insert_and_load_from_file(db):
     # Insert test data

@@ -26,7 +26,10 @@ The database is backed by MessagePack.
 
 - [X] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
 
-- [ ] Constraints: Implement constraints such as primary keys, foreign keys, unique constraints, and not-null constraints.
+- [ ] Constraints: Implement constraints such as foreign keys, unique constraints, and not-null constraints.
+    - [X] NOT NULL
+    - [ ] FK
+    - [ ] Unique
 
 - [ ] Aggregate Functions: Add support for aggregate functions like COUNT, SUM, AVG, MIN, and MAX.
 

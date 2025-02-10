@@ -11,12 +11,22 @@ def test_create_table(parser):
     assert result == (
         "create_table",
         "users",
-        [("id", int, False), ("name", str, False), ("email", str, False)]
+        [("id", int, False, False), ("name", str, False, False), ("email", str, False, False)]
     )
 
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE TABLE users id int, name str, email str)")
+
+def test_create_table_not_null(parser):
+    sql = "CREATE TABLE users(id int not null, name str null, email text not null)"
+    result = parser.parse(sql)
+    assert result == (
+        "create_table",
+        "users",
+        [("id", int, False, True), ("name", str, False, False), ("email", str, False, True)]
+    )
+
 
 def test_create_index(parser):
     sql = "CREATE INDEX ON users (email)"
@@ -34,6 +44,22 @@ def test_create_index(parser):
     # Test missing ON keyword
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE INDEX users (email)")
+
+def test_insert_without_columns_with_null(parser):
+    sql = "INSERT INTO users VALUES (1, 'John Doe', NULL)"
+    result = parser.parse(sql)
+    assert result == ("insert", "users", None, [("1", "'John Doe'", None)])
+
+def test_insert_with_columns_with_null(parser):
+    sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', NULL)"
+    result = parser.parse(sql)
+    assert result == (
+        "insert",
+        "users",
+        ["id", "name", "email"],
+        [("1", "'John Doe'", None)]
+    )
+
 
 def test_insert_without_columns(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')"
@@ -127,6 +153,16 @@ def test_update(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("UPDATE users name='John Doe' WHERE id=1")
 
+def test_update_with_null(parser):
+    sql = "UPDATE users SET name=NULL, email='john@example.com' WHERE id=1"
+    result = parser.parse(sql)
+    assert result == (
+        "update",
+        "users",
+        {'name': None, 'email': 'john@example.com'},
+        "id=1"
+    )
+
 def test_delete(parser):
     sql = "DELETE FROM users WHERE id=1"
     result = parser.parse(sql)
@@ -139,6 +175,11 @@ def test_delete(parser):
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("DELETE users WHERE id=1")
+
+def test_delete_with_null(parser):
+    sql = "DELETE FROM users WHERE name=NULL"
+    result = parser.parse(sql)
+    assert result == ("delete", "users", "name=NULL")
 
 def test_invalid_command(parser):
     with pytest.raises(UnsupportedSQLOperationError):
@@ -230,7 +271,7 @@ def test_delete_with_complex_where(parser):
 def test_create_table_with_primary_key(parser):
     sql = "CREATE TABLE products (id int PRIMARY KEY, name str)"
     result = parser.parse(sql)
-    assert result == ("create_table", "products", [("id", int, True), ("name", str, False)])
+    assert result == ("create_table", "products", [("id", int, True, False), ("name", str, False, False)])
 
 def test_create_table_with_multiple_primary_keys(parser):
     with pytest.raises(InvalidSQLStatementError):

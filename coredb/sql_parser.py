@@ -141,8 +141,9 @@ class SQLParser:
         column_name = parts[0]
         column_type = self._get_type(parts[1])
         is_primary_key = "PRIMARY KEY" in column_def.upper()
+        is_not_null = "NOT NULL" in column_def.upper()
         
-        return (column_name, column_type, is_primary_key)
+        return (column_name, column_type, is_primary_key, is_not_null)
 
     def _get_type(self, type_str: str) -> type:
         type_map = {
@@ -172,7 +173,8 @@ class SQLParser:
             # Split values by '), (' and keep the parentheses
             values = re.findall(r'\(.*?\)', values_str)
             # Split each value set into individual values
-            values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
+            # values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
+            values = [[None if v.strip().upper() == 'NULL' else v.strip() for v in val.strip('()').split(',')] for val in values]
             return ("insert", table, None, [tuple(val) for val in values])
 
         # Handle INSERT INTO table (col1, col2) VALUES (val1, val2)
@@ -184,7 +186,8 @@ class SQLParser:
             # Split values by '), (' and keep the parentheses
             values = re.findall(r'\(.*?\)', values_str)
             # Split each value set into individual values
-            values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
+            # values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
+            values = [[None if v.strip().upper() == 'NULL' else v.strip() for v in val.strip('()').split(',')] for val in values]
             return ("insert", table, columns, [tuple(val) for val in values])
 
         raise InvalidSQLStatementError(f"Invalid INSERT statement {sql}")
@@ -227,7 +230,7 @@ class SQLParser:
 
         # Convert `set_clause` to a dictionary
         set_dict = {
-            col.strip(): val.strip().strip("'")
+            col.strip(): (None if val.strip().upper() == 'NULL' else val.strip().strip("'"))
             for col, val in (item.split('=') for item in set_clause.split(','))
         }
 
