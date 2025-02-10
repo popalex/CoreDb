@@ -24,7 +24,7 @@ The database is backed by MessagePack.
 
 - [X] Transactions: Add support for transactions to ensure atomicity, consistency, isolation, and durability (ACID properties). (just basic support)
 
-- [ ] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
+- [X] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
 
 - [ ] Constraints: Implement constraints such as primary keys, foreign keys, unique constraints, and not-null constraints.
 
