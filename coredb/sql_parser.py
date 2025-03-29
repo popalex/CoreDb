@@ -2,6 +2,13 @@ import logging
 import re
 from typing import List, Optional, Tuple, Union
 
+from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
+                                  CommitTransactionQuery, CreateIndexQuery,
+                                  CreateTableQuery, DeleteQuery,
+                                  DropIndexQuery, DropTableQuery, InsertQuery,
+                                  Query, RollbackTransactionQuery, SelectQuery,
+                                  UpdateQuery)
+
 logger = logging.getLogger(__name__)
 
 class SQLParserError(Exception):
@@ -27,7 +34,7 @@ class UnsupportedSQLOperationError(SQLParserError):
         super().__init__(self.message)
 
 class SQLParser:
-    def parse(self, sql: str) -> Tuple[str, ...]:
+    def parse(self, sql: str) -> Query:
         sql = sql.strip()
         command = sql.split()[0].lower()
         if command == "create":
@@ -52,22 +59,25 @@ class SQLParser:
             raise UnsupportedSQLOperationError(command)
 
     # Add methods to parse transaction commands
-    def _parse_begin(self, sql: str) -> Tuple[str]:
+    def _parse_begin(self, sql: str) -> BeginTransactionQuery:
         if sql.lower() != "begin transaction":
             raise InvalidSQLStatementError("Invalid BEGIN TRANSACTION statement")
-        return ("begin_transaction",)
+        # return ("begin_transaction",)
+        return BeginTransactionQuery()
 
-    def _parse_commit(self, sql: str) -> Tuple[str]:
+    def _parse_commit(self, sql: str) -> CommitTransactionQuery:
         if sql.lower() != "commit":
             raise InvalidSQLStatementError("Invalid COMMIT statement")
-        return ("commit",)
+        # return ("commit",)
+        return CommitTransactionQuery()
 
-    def _parse_rollback(self, sql: str) -> Tuple[str]:
+    def _parse_rollback(self, sql: str) -> RollbackTransactionQuery:
         if sql.lower() != "rollback":
             raise InvalidSQLStatementError("Invalid ROLLBACK statement")
-        return ("rollback",)
+        # return ("rollback",)
+        return RollbackTransactionQuery()
 
-    def _parse_create(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
+    def _parse_create(self, sql: str) -> Union[CreateTableQuery, CreateIndexQuery]:
         match = re.match(r"create\s+(\w+)\s+(\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE statement")
@@ -79,7 +89,7 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
-    def _parse_drop(self, sql: str) -> Tuple[str, str, Optional[str]]:
+    def _parse_drop(self, sql: str) -> Union[DropTableQuery, DropIndexQuery]:
         match = re.match(r"drop (\w+) (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP statement.")
@@ -92,7 +102,7 @@ class SQLParser:
         else:
             raise UnsupportedSQLOperationError(f"CREATE {command}")
 
-    def _parse_create_table(self, sql: str) -> Tuple[str, str, List[Tuple[str, type]]]:
+    def _parse_create_table(self, sql: str) -> CreateTableQuery:
         match = re.match(r"create\s+table\s+(\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid CREATE TABLE statement")
@@ -105,24 +115,27 @@ class SQLParser:
         if len(primary_keys) > 1:
             raise InvalidSQLStatementError("Multiple primary keys are not supported")
 
-        return ("create_table", table, columns)
+        # return ("create_table", table, columns)
+        return CreateTableQuery(table, columns)
     
-    def _parse_drop_table(self, sql: str) -> Tuple[str, str, None]:
+    def _parse_drop_table(self, sql: str) -> DropTableQuery:
         match = re.match(r"drop table (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP TABLE statement")
         table = match.group(1)
-        return ("drop_table", table, None)
+        # return ("drop_table", table, None)
+        return DropTableQuery(table)
     
-    def _parse_drop_index(self, sql: str) -> Tuple[str, str, str]:
+    def _parse_drop_index(self, sql: str) -> DropIndexQuery:
         match = re.match(r"drop index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP INDEX statement")
         index = match.group(1)
         column_name = match.group(2)
-        return ("drop_index", index, column_name)
+        # return ("drop_index", index, column_name)
+        return DropIndexQuery(index, column_name)
 
-    def _parse_create_index(self, sql: str) -> Tuple[str, str, str]:
+    def _parse_create_index(self, sql: str) -> CreateIndexQuery:
         # Match the pattern: CREATE INDEX ON table_name (column_name)
         match = re.match(r"create index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
@@ -131,9 +144,10 @@ class SQLParser:
         table_name = match.group(1)
         column_name = match.group(2)
         
-        return ("create_index", table_name, column_name)
+        # return ("create_index", table_name, column_name)
+        return CreateIndexQuery(table_name, column_name)
 
-    def _parse_column(self, column_def: str) -> Tuple[str, type, bool]:
+    def _parse_column(self, column_def: str) -> ColumnDefinition:
         parts = column_def.split()
         if len(parts) < 2:
             raise InvalidSQLStatementError(f"Invalid column definition: {column_def}")
@@ -144,6 +158,9 @@ class SQLParser:
         is_not_null = "NOT NULL" in column_def.upper()
         
         return (column_name, column_type, is_primary_key, is_not_null)
+
+        #TODO:
+        # return ColumnDefinition(column_name, column_type, is_primary_key, is_not_null)
 
     def _get_type(self, type_str: str) -> type:
         type_map = {
@@ -161,7 +178,7 @@ class SQLParser:
             raise InvalidSQLStatementError(f"Unsupported data type: {type_str}")
         return type_map[type_str]
 
-    def _parse_insert(self, sql: str) -> tuple:
+    def _parse_insert(self, sql: str) -> InsertQuery:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
@@ -175,7 +192,9 @@ class SQLParser:
             # Split each value set into individual values
             # values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
             values = [[None if v.strip().upper() == 'NULL' else v.strip() for v in val.strip('()').split(',')] for val in values]
-            return ("insert", table, None, [tuple(val) for val in values])
+            
+            # return ("insert", table, None, [tuple(val) for val in values])
+            return InsertQuery(table, None, [tuple(val) for val in values])
 
         # Handle INSERT INTO table (col1, col2) VALUES (val1, val2)
         match = re.match(r"insert into (\w+)\s*\((.+)\) values\s*(\(.+\))", sql, re.IGNORECASE)
@@ -188,11 +207,13 @@ class SQLParser:
             # Split each value set into individual values
             # values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
             values = [[None if v.strip().upper() == 'NULL' else v.strip() for v in val.strip('()').split(',')] for val in values]
-            return ("insert", table, columns, [tuple(val) for val in values])
+            
+            # return ("insert", table, columns, [tuple(val) for val in values])
+            return InsertQuery(table, columns, [tuple(val) for val in values])
 
         raise InvalidSQLStatementError(f"Invalid INSERT statement {sql}")
 
-    def _parse_select(self, sql: str) -> Tuple[str, str, List[str], Optional[str], Optional[str], Optional[str]]:
+    def _parse_select(self, sql: str) -> SelectQuery:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
@@ -213,9 +234,10 @@ class SQLParser:
             join_type = "inner"
         join_condition = match.group(5)
         where_clause = match.group(6)
-        return ("select", table, columns, join_type, join_table, join_condition, where_clause)
+        # return ("select", table, columns, join_type, join_table, join_condition, where_clause)
+        return SelectQuery(table, columns, join_type, join_table, join_condition, where_clause)
 
-    def _parse_update(self, sql: str) -> Tuple[str, str, dict, Optional[str]]:
+    def _parse_update(self, sql: str) -> UpdateQuery:
 
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
@@ -234,11 +256,12 @@ class SQLParser:
             for col, val in (item.split('=') for item in set_clause.split(','))
         }
 
-        return ("update", table, set_dict, where_clause)
+        # return ("update", table, set_dict, where_clause)
+        return UpdateQuery(table, set_dict, where_clause)
 
 
 
-    def _parse_delete(self, sql: str) -> Tuple[str, str, Optional[str]]:
+    def _parse_delete(self, sql: str) -> DeleteQuery:
         # Normalize whitespace
         sql = re.sub(r'\s+', ' ', sql).strip()
 
@@ -247,4 +270,5 @@ class SQLParser:
             raise InvalidSQLStatementError("Invalid DELETE statement")
         table = match.group(1)
         where_clause = match.group(3)
-        return ("delete", table, where_clause)
+        # return ("delete", table, where_clause)
+        return DeleteQuery(table, where_clause)

@@ -1,5 +1,14 @@
 import pytest
-from coredb.sql_parser import SQLParser, InvalidSQLStatementError, UnsupportedSQLOperationError
+
+from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
+                                  CommitTransactionQuery, CreateIndexQuery,
+                                  CreateTableQuery, DeleteQuery,
+                                  DropIndexQuery, DropTableQuery, InsertQuery,
+                                  Query, RollbackTransactionQuery, SelectQuery,
+                                  UpdateQuery)
+from coredb.sql_parser import (InvalidSQLStatementError, SQLParser,
+                               UnsupportedSQLOperationError)
+
 
 @pytest.fixture
 def parser():
@@ -8,8 +17,7 @@ def parser():
 def test_create_table(parser):
     sql = "CREATE TABLE users(id int, name str, email text)"
     result = parser.parse(sql)
-    assert result == (
-        "create_table",
+    assert result == CreateTableQuery(
         "users",
         [("id", int, False, False), ("name", str, False, False), ("email", str, False, False)]
     )
@@ -21,8 +29,7 @@ def test_create_table(parser):
 def test_create_table_not_null(parser):
     sql = "CREATE TABLE users(id int not null, name str null, email text not null)"
     result = parser.parse(sql)
-    assert result == (
-        "create_table",
+    assert result == CreateTableQuery(
         "users",
         [("id", int, False, True), ("name", str, False, False), ("email", str, False, True)]
     )
@@ -31,11 +38,11 @@ def test_create_table_not_null(parser):
 def test_create_index(parser):
     sql = "CREATE INDEX ON users (email)"
     result = parser.parse(sql)
-    assert result == ("create_index", "users", "email")
+    assert result == CreateIndexQuery("users", "email")
 
     sql = "CREATE INDEX ON users(email)"
     result = parser.parse(sql)
-    assert result == ("create_index", "users", "email")
+    assert result == CreateIndexQuery("users", "email")
 
     # Test missing parentheses
     with pytest.raises(InvalidSQLStatementError):
@@ -48,13 +55,12 @@ def test_create_index(parser):
 def test_insert_without_columns_with_null(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', NULL)"
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, [("1", "'John Doe'", None)])
+    assert result == InsertQuery("users", None, [("1", "'John Doe'", None)])
 
 def test_insert_with_columns_with_null(parser):
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', NULL)"
     result = parser.parse(sql)
-    assert result == (
-        "insert",
+    assert result == InsertQuery(
         "users",
         ["id", "name", "email"],
         [("1", "'John Doe'", None)]
@@ -64,17 +70,16 @@ def test_insert_with_columns_with_null(parser):
 def test_insert_without_columns(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, [("1", "'John Doe'", "'john@example.com'")])
+    assert result == InsertQuery("users", None, [("1", "'John Doe'", "'john@example.com'")])
 
     sql = "INSERT INTO users VALUES(1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, [("1", "'John Doe'", "'john@example.com'")])
+    assert result == InsertQuery("users", None, [("1", "'John Doe'", "'john@example.com'")])
 
 def test_insert_with_columns(parser):
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == (
-        "insert",
+    assert result == InsertQuery(
         "users",
         ["id", "name", "email"],
         [("1", "'John Doe'", "'john@example.com'")]
@@ -82,8 +87,7 @@ def test_insert_with_columns(parser):
 
     sql = "INSERT INTO users(id, name, email) VALUES(1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == (
-        "insert",
+    assert result == InsertQuery(
         "users",
         ["id", "name", "email"],
         [("1", "'John Doe'", "'john@example.com'")]
@@ -91,8 +95,7 @@ def test_insert_with_columns(parser):
 
     sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == (
-        "insert",
+    assert result == InsertQuery(
         "users",
         ["id", "name"],
         [("1", "'John Doe'", "'john@example.com'")]
@@ -101,8 +104,7 @@ def test_insert_with_columns(parser):
 def test_insert_multiple_values(parser):
     sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')"
     result = parser.parse(sql)
-    assert result == (
-        "insert",
+    assert result == InsertQuery(
         "users",
         ["id", "name"],
         [("1", "'John Doe'", "'john@example.com'"), ("2", "'Jane Doe'", "'jane@example.com'")]
@@ -116,15 +118,15 @@ def test_insert_invalid(parser):
 def test_select(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
-    assert result == ("select","users", ["*"] , None, None, None, None)
+    assert result == SelectQuery("users", ["*"] , None, None, None, None)
 
     sql = "SELECT id, name FROM users"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["id", "name"],  None, None, None, None)
+    assert result == SelectQuery("users", ["id", "name"],  None, None, None, None)
 
     sql = "SELECT id, name FROM users WHERE email='john@example.com'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["id", "name"], None, None, None, "email='john@example.com'")
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, "email='john@example.com'")
 
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
@@ -133,8 +135,7 @@ def test_select(parser):
 def test_update(parser):
     sql = "UPDATE users SET name='John Doe', email='john@example.com' WHERE id=1"
     result = parser.parse(sql)
-    assert result == (
-        "update",
+    assert result == UpdateQuery(
         "users",
         {'name': 'John Doe', 'email': 'john@example.com'},
         "id=1"
@@ -142,8 +143,7 @@ def test_update(parser):
 
     sql = "UPDATE users SET name='Jane Doe'"
     result = parser.parse(sql)
-    assert result == (
-        "update",
+    assert result == UpdateQuery(
         "users",
         {'name': 'Jane Doe'},
         None
@@ -156,8 +156,7 @@ def test_update(parser):
 def test_update_with_null(parser):
     sql = "UPDATE users SET name=NULL, email='john@example.com' WHERE id=1"
     result = parser.parse(sql)
-    assert result == (
-        "update",
+    assert result == UpdateQuery(
         "users",
         {'name': None, 'email': 'john@example.com'},
         "id=1"
@@ -166,11 +165,11 @@ def test_update_with_null(parser):
 def test_delete(parser):
     sql = "DELETE FROM users WHERE id=1"
     result = parser.parse(sql)
-    assert result == ("delete", "users", "id=1")
+    assert result == DeleteQuery("users", "id=1")
 
     sql = "DELETE FROM users"
     result = parser.parse(sql)
-    assert result == ("delete", "users", None)
+    assert result == DeleteQuery("users", None)
 
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
@@ -179,7 +178,7 @@ def test_delete(parser):
 def test_delete_with_null(parser):
     sql = "DELETE FROM users WHERE name=NULL"
     result = parser.parse(sql)
-    assert result == ("delete", "users", "name=NULL")
+    assert result == DeleteQuery("users", "name=NULL")
 
 def test_invalid_command(parser):
     with pytest.raises(UnsupportedSQLOperationError):
@@ -192,16 +191,16 @@ def test_edge_cases(parser):
     # Extra spaces
     sql = "  INSERT INTO users   VALUES ( 1 , 'John' , 'john@example.com' )  "
     result = parser.parse(sql)
-    assert result == ("insert", "users", None, [("1", "'John'", "'john@example.com'")])
+    assert result == InsertQuery("users", None, [("1", "'John'", "'john@example.com'")])
 
     sql = "SELECT    *    FROM   users   WHERE   id = 1  "
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"], None, None, None, "id = 1")
+    assert result == SelectQuery("users", ["*"], None, None, None, "id = 1")
 
     # Mixed case commands
     sql = "SeLeCt * fRoM users"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"],  None, None, None, None)
+    assert result == SelectQuery("users", ["*"],  None, None, None, None)
 
 def test_unsupported_operations(parser):
     # Unsupported operation
@@ -216,31 +215,31 @@ def test_missing_components(parser):
 def test_drop_table(parser):
     sql = "DROP TABLE users"
     result = parser.parse(sql)
-    assert result == ("drop_table", "users", None)
+    assert result == DropTableQuery("users",)
 
 def test_drop_index(parser):
     sql = "DROP INDEX ON users (email)"
     result = parser.parse(sql)
-    assert result == ("drop_index", "users", "email")
+    assert result == DropIndexQuery("users", "email")
 
     sql = "DROP INDEX ON users(email)"
     result = parser.parse(sql)
-    assert result == ("drop_index", "users", "email")
+    assert result == DropIndexQuery("users", "email")
 
 def test_transaction_commit(parser):
     sql = "COMMIT"
     result = parser.parse(sql)
-    assert result == ("commit",)
+    assert result == CommitTransactionQuery()
 
 def test_transaction_rollback(parser):
     sql = "ROLLBACK"
     result = parser.parse(sql)
-    assert result == ("rollback",)
+    assert result == RollbackTransactionQuery()
 
 def test_transaction_begin(parser):
     sql = "BEGIN TRANSACTION"
     result = parser.parse(sql)
-    assert result == ("begin_transaction",)
+    assert result == BeginTransactionQuery()
 
 def test_invalid_transaction(parser):
     # Test invalid syntax
@@ -250,28 +249,28 @@ def test_invalid_transaction(parser):
 def test_select_all(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"], None, None, None, None)
+    assert result == SelectQuery("users", ["*"], None, None, None, None)
 
 def test_select_with_multiple_where(parser):
     sql = "SELECT * FROM users WHERE name='John' AND age>25"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"],  None, None, None, "name='John' AND age>25")
+    assert result == SelectQuery("users", ["*"],  None, None, None, "name='John' AND age>25")
 
 def test_update_multiple_sets(parser):
     sql = "UPDATE users SET name='John', email='new@example.com' WHERE id=1"
     result = parser.parse(sql)
-    assert result == ("update", "users", {"name": 'John', "email": 'new@example.com'}, "id=1")
+    assert result == UpdateQuery("users", {"name": 'John', "email": 'new@example.com'}, "id=1")
 
 def test_delete_with_complex_where(parser):
     sql = "DELETE FROM users WHERE age>25 AND status='active'"
     result = parser.parse(sql)
-    assert result == ("delete", "users", "age>25 AND status='active'")
+    assert result == DeleteQuery("users", "age>25 AND status='active'")
 
 
 def test_create_table_with_primary_key(parser):
     sql = "CREATE TABLE products (id int PRIMARY KEY, name str)"
     result = parser.parse(sql)
-    assert result == ("create_table", "products", [("id", int, True, False), ("name", str, False, False)])
+    assert result == CreateTableQuery("products", [("id", int, True, False), ("name", str, False, False)])
 
 def test_create_table_with_multiple_primary_keys(parser):
     with pytest.raises(InvalidSQLStatementError):
@@ -288,34 +287,34 @@ def test_invalid_where_clause(parser):
 def test_case_insensitivity(parser):
     sql = "select * FROM users WHERE name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["*"], None, None, None, "name='John'")
+    assert result == SelectQuery("users", ["*"], None, None, None, "name='John'")
 
 def test_select_with_inner_join(parser):
     sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_left_join(parser):
     sql = "SELECT users.id, orders.id FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "left", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "left", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_right_join(parser):
     sql = "SELECT users.id, orders.id FROM users RIGHT JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "right", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "right", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_default_inner_join(parser):
     sql = "SELECT users.id, orders.id FROM users JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_cross_join(parser):
     sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "cross", "orders", None, "users.name='John'")
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "cross", "orders", None, "users.name='John'")
 
 def test_select_with_cross_join_simple(parser):
     sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders"
     result = parser.parse(sql)
-    assert result == ("select", "users", ["users.id", "orders.id"], "cross", "orders", None, None)
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "cross", "orders", None, None)
