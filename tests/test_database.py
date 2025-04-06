@@ -70,6 +70,23 @@ def test_insert_with_primary_key(db):
                       (2, 'Jane Doe', 'jane@example.com'), 
                       (3, 'Other Doe', 'other@example.com')]
 
+def test_insert_with_unique_constraint(db):
+    db.execute("CREATE TABLE users_with_uq (id int, name str, email str unique)")
+    db.execute("INSERT INTO users_with_uq VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users_with_uq VALUES (3, 'Other Doe', 'other@example.com')")
+    db.execute("INSERT INTO users_with_uq VALUES (2, 'Jane Doe', 'jane@example.com')")
+    result = db.execute("SELECT * FROM users_with_uq")
+    assert result == [(1, 'John Doe', 'john@example.com'),
+                      (3, 'Other Doe', 'other@example.com')
+                      (2, 'Jane Doe', 'jane@example.com')]
+
+def test_insert_with_unique_constraint(db):
+    db.execute("CREATE TABLE users_with_uq (id int, name str, email str unique)")
+    db.execute("INSERT INTO users_with_uq VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users_with_uq VALUES (3, 'Other Doe', 'other@example.com')")
+    with pytest.raises(IntegrityError):
+        db.execute("INSERT INTO users_with_uq VALUES (2, 'Jane Doe', 'other@example.com')")
+
 def test_batch_insert_and_select(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')")
     result = db.execute("SELECT * FROM users")
@@ -100,6 +117,13 @@ def test_update_with_null_on_not_null_table(db):
         db.execute("INSERT INTO users_not_null VALUES (1, 'John Doe', 'john@example.com')")
         db.execute("INSERT INTO users_not_null VALUES (2, 'Jane Doe', 'jane@example.com')")
         db.execute("UPDATE users_not_null SET email=NULL WHERE name='John Doe'")
+
+def test_update_with_unique_constraint(db):
+    db.execute("CREATE TABLE users_with_uq (id int, name str, email str unique)")
+    db.execute("INSERT INTO users_with_uq VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users_with_uq VALUES (3, 'Other Doe', 'other@example.com')")
+    with pytest.raises(IntegrityError):
+        db.execute("UPDATE users_with_uq SET email='other@example.com' WHERE name='John Doe'")
 
 def test_update_with_primary_key(db):
     db.execute("CREATE TABLE users_with_pk (id int PRIMARY KEY, name str, email str)")

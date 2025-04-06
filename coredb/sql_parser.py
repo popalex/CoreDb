@@ -158,8 +158,9 @@ class SQLParser:
         column_type = self._get_type(parts[1])
         is_primary_key = "PRIMARY KEY" in column_def.upper()
         is_not_null = "NOT NULL" in column_def.upper()
+        is_unique = "UNIQUE" in column_def.upper()
         
-        return (column_name, column_type, is_primary_key, is_not_null)
+        return (column_name, column_type, is_primary_key, is_not_null, is_unique)
 
         #TODO:
         # return ColumnDefinition(column_name, column_type, is_primary_key, is_not_null)

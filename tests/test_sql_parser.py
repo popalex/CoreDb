@@ -19,7 +19,7 @@ def test_create_table(parser):
     result = parser.parse(sql)
     assert result == CreateTableQuery(
         "users",
-        [("id", int, False, False), ("name", str, False, False), ("email", str, False, False)]
+        [("id", int, False, False, False), ("name", str, False, False, False), ("email", str, False, False, False)]
     )
 
     # Test invalid syntax
@@ -31,9 +31,16 @@ def test_create_table_not_null(parser):
     result = parser.parse(sql)
     assert result == CreateTableQuery(
         "users",
-        [("id", int, False, True), ("name", str, False, False), ("email", str, False, True)]
+        [("id", int, False, True, False), ("name", str, False, False, False), ("email", str, False, True, False)]
     )
 
+def test_create_table_unique_constraint(parser):
+    sql = "CREATE TABLE users(id int, name str, email text unique)"
+    result = parser.parse(sql)
+    assert result == CreateTableQuery(
+        "users",
+        [("id", int, False, False, False), ("name", str, False, False, False), ("email", str, False, False, True)]
+    )
 
 def test_create_index(parser):
     sql = "CREATE INDEX ix_email ON users (email)"
@@ -283,11 +290,16 @@ def test_delete_with_complex_where(parser):
 def test_create_table_with_primary_key(parser):
     sql = "CREATE TABLE products (id int PRIMARY KEY, name str)"
     result = parser.parse(sql)
-    assert result == CreateTableQuery("products", [("id", int, True, False), ("name", str, False, False)])
+    assert result == CreateTableQuery("products", [("id", int, True, False, False), ("name", str, False, False, False)])
 
 def test_create_table_with_multiple_primary_keys(parser):
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE TABLE products (id int PRIMARY KEY, name str PRIMARY KEY)")
+
+def test_create_table_unique(parser):
+    sql = "CREATE TABLE products (id int UNIQUE, name str)"
+    result = parser.parse(sql)
+    assert result == CreateTableQuery("products", [("id", int, False, False, True), ("name", str, False, False, False)])
 
 def test_invalid_column_definition(parser):
     with pytest.raises(InvalidSQLStatementError):

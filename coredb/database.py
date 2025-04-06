@@ -189,13 +189,16 @@ class Database:
 
         # Add the table schema to the current state
         current_state['tables'][table] = {
-            'columns': [{'name': name, 'type': type.__name__, 'primary_key': isPK, 'not_null': isNull} for name, type, isPK, isNull in columns],
+            'columns': [{'name': name, 'type': type.__name__, 'primary_key': isPK, 'not_null': isNull, 'unique':isUnique } for name, type, isPK, isNull, isUnique in columns],
             'rows': [],
             'primary_keys': []
         }
 
         # initialize an index for the primary key
-        [self.create_primary_key(table, col) for col, _, isPK, _ in columns if isPK]
+        [self.create_primary_key(table, col) for col, _, isPK, _, _ in columns if isPK]
+
+        # Initialize unique indexes for unique columns
+        [self.create_index(table, col, f"{table}_{col}_unique_idx") for col, _, _, _, isUnique in columns if isUnique]
 
         logger.debug(f"Table {table} created with schema: {current_state['tables'][table]}")
 
@@ -344,11 +347,19 @@ class Database:
         # Get column types from table definition
         column_types = {col['name']: col['type'] for col in current_state['tables'][table]['columns']}
         nullable_columns = [col['name'] for col in current_state['tables'][table]['columns'] if not col['not_null']]
-        
+        # unique_columns = [col['name'] for col in current_state['tables'][table]['columns'] if col['unique']]
+
         # Check for NOT NULL constraints
         for col_def in current_state['tables'][table]['columns']:
             if col_def['not_null'] and col_def['name'] not in columns:
                 raise InvalidSQLStatementError(f"Column {col_def['name']} cannot be NULL")
+
+        # Check for UNIQUE constraints   
+        for col_def in current_state['tables'][table]['columns']:
+            if col_def['unique'] and col_def['name'] in columns:
+                if values[columns.index(col_def['name'])].strip("'\"") in [row[col_def['name']] for row in current_state['tables'][table]['rows']]:
+                    raise IntegrityError(f"Column {col_def['name']} must be unique")
+
 
         # Process values based on column types
         processed_values = []
@@ -516,6 +527,12 @@ class Database:
         for col_def in current_state['tables'][table]['columns']:
             if col_def['not_null'] and col_def['name'] in set_clause and set_clause[col_def['name']] is None:
                 raise InvalidSQLStatementError(f"Column {col_def['name']} cannot be NULL")
+
+        # Check for UNIQUE constraints
+        for col_def in current_state['tables'][table]['columns']:
+            if col_def['unique'] and col_def['name'] in set_clause:
+                if set_clause[col_def['name']].strip("'\"") in [row[col_def['name']] for row in rows]:
+                    raise IntegrityError(f"Column {col_def['name']} must be unique")
 
         # Filter rows based on the WHERE clause
         if where_clause:

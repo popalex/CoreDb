@@ -29,7 +29,7 @@ The database is backed by MessagePack.
 - [ ] Constraints: Implement constraints such as foreign keys, unique constraints, and not-null constraints.
     - [X] NOT NULL
     - [ ] FK
-    - [ ] Unique
+    - [X] Unique
 
 - [ ] Aggregate Functions: Add support for aggregate functions like COUNT, SUM, AVG, MIN, and MAX.
 
