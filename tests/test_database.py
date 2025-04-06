@@ -141,7 +141,7 @@ def test_insert_and_load_from_file(db):
     assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
 
 def test_create_index(db):
-    db.execute("CREATE INDEX ON users (email)")
+    db.execute("CREATE INDEX ix_users ON users (email)")
     assert db.indexes("users") == ["email"]
 
 def test_drop_table(db):
@@ -149,14 +149,14 @@ def test_drop_table(db):
     assert "users" not in db.tables()
 
 def test_drop_index(db):
-    db.execute("CREATE INDEX ON users (email)")
-    db.execute("DROP INDEX ON users (email)")
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    db.execute("DROP INDEX ix_email ON users (email)")
     assert db.indexes("users") == []
 
 def test_create_index_parsing():
     parser = SQLParser()
-    result = parser.parse("CREATE INDEX ON users (email)")
-    assert result == CreateIndexQuery(table="users", column="email")
+    result = parser.parse("CREATE INDEX ix_email ON users (email)")
+    assert result == CreateIndexQuery(table="users", index="ix_email", column="email")
     
 def test_drop_index_parsing_with_errors():
     parser = SQLParser()
@@ -233,7 +233,7 @@ def test_save_persists_data(db):
 
 def test_save_persists_indexes(db):
     # Create index and save
-    db.execute("CREATE INDEX ON users (email)")
+    db.execute("CREATE INDEX ix_email ON users (email)")
     db._save()
     
     # Create new db instance pointing to same file

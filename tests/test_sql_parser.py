@@ -36,14 +36,18 @@ def test_create_table_not_null(parser):
 
 
 def test_create_index(parser):
-    sql = "CREATE INDEX ON users (email)"
+    sql = "CREATE INDEX ix_email ON users (email)"
     result = parser.parse(sql)
-    assert result == CreateIndexQuery("users", "email")
+    assert result == CreateIndexQuery("users", "ix_email", "email")
 
-    sql = "CREATE INDEX ON users(email)"
+    sql = "CREATE INDEX ix_email2 ON users(email)"
     result = parser.parse(sql)
-    assert result == CreateIndexQuery("users", "email")
+    assert result == CreateIndexQuery("users", "ix_email2", "email")
 
+def test_create_index_invalid(parser):
+    # Test invalid name
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("CREATE INDEX ON users (email)")
     # Test missing parentheses
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("CREATE INDEX ON users email")
@@ -218,13 +222,26 @@ def test_drop_table(parser):
     assert result == DropTableQuery("users",)
 
 def test_drop_index(parser):
-    sql = "DROP INDEX ON users (email)"
+    sql = "DROP INDEX ix_email ON users (email)"
     result = parser.parse(sql)
-    assert result == DropIndexQuery("users", "email")
+    assert result == DropIndexQuery("users", "ix_email", "email")
 
-    sql = "DROP INDEX ON users(email)"
+    sql = "DROP INDEX ix_email ON users(email)"
     result = parser.parse(sql)
-    assert result == DropIndexQuery("users", "email")
+    assert result == DropIndexQuery("users", "ix_email", "email")
+
+def test_drop_index_invalid(parser):
+    # Test invalid name
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("DROP INDEX ON users (email)")
+
+    # Test missing parentheses
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("DROP INDEX ON users email")
+
+    # Test missing ON keyword
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse("DROP INDEX users (email)")
 
 def test_transaction_commit(parser):
     sql = "COMMIT"

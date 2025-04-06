@@ -88,13 +88,13 @@ class DeleteQuery(Query):
     
 
 class CreateIndexQuery(Query):
-    def __init__(self, table: str, column: str, index: Optional[str] = None):
+    def __init__(self, table: str, index:str, column: str):
         self.table = table
         self.index = index
         self.column = column
 
     def __repr__(self):
-        return f"CreateIndexQuery(table={self.table}, column={self.column})"
+        return f"CreateIndexQuery(table={self.table}, index={self.index}, column={self.column})"
     
     def __eq__(self, other):
         if not isinstance(other, CreateIndexQuery):
@@ -110,7 +110,7 @@ class CreateIndexQuery(Query):
 # 
 #TODO: Add index name to CreateIndexQuery and DropIndexQuery
 class DropIndexQuery(Query):
-    def __init__(self, table:str, column: str, index: Optional[str] = None):
+    def __init__(self, table:str, index: str, column: str):
         self.table = table
         self.index = index
         self.column = column
@@ -123,8 +123,8 @@ class DropIndexQuery(Query):
             return False
         return (
             self.table == other.table and
-            self.index == other.index and
-            self.column == other.column
+            self.column == other.column and
+            self.index == other.index
         )
     
 class CreateTableQuery(Query):

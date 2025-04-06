@@ -122,30 +122,33 @@ class SQLParser:
         match = re.match(r"drop table (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP TABLE statement")
-        table = match.group(1)
+        table_name = match.group(1)
         # return ("drop_table", table, None)
-        return DropTableQuery(table)
+        return DropTableQuery(table_name)
     
     def _parse_drop_index(self, sql: str) -> DropIndexQuery:
-        match = re.match(r"drop index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"drop index (\w+) on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP INDEX statement")
-        table = match.group(1)
-        column_name = match.group(2)
+        
+        index_name = match.group(1)
+        table_name = match.group(2)
+        column_name = match.group(3)
         # return ("drop_index", index, column_name)
-        return DropIndexQuery(table=table, column=column_name)
+        return DropIndexQuery(table_name, index_name, column_name)
 
     def _parse_create_index(self, sql: str) -> CreateIndexQuery:
         # Match the pattern: CREATE INDEX ON table_name (column_name)
-        match = re.match(r"create index on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"create index (\w+) on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
         if not match:
-            raise InvalidSQLStatementError("Invalid CREATE INDEX statement. Expected: CREATE INDEX ON table_name (column_name)")
+            raise InvalidSQLStatementError("Invalid CREATE INDEX statement. Expected: CREATE INDEX ix_name ON table_name (column_name)")
         
-        table_name = match.group(1)
-        column_name = match.group(2)
+        index_name = match.group(1)
+        table_name = match.group(2)
+        column_name = match.group(3)
         
         # return ("create_index", table_name, column_name)
-        return CreateIndexQuery(table=table_name, column=column_name)
+        return CreateIndexQuery(table_name, index_name, column_name)
 
     def _parse_column(self, column_def: str) -> ColumnDefinition:
         parts = column_def.split()
