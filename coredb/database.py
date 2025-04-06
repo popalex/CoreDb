@@ -6,7 +6,14 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import msgpack
 
-from .sql_parser import InvalidSQLStatementError, SQLParser, IntegrityError
+from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
+                                  CommitTransactionQuery, CreateIndexQuery,
+                                  CreateTableQuery, DeleteQuery,
+                                  DropIndexQuery, DropTableQuery, InsertQuery,
+                                  Query, RollbackTransactionQuery, SelectQuery,
+                                  UpdateQuery)
+
+from .sql_parser import IntegrityError, InvalidSQLStatementError, SQLParser
 
 logger = logging.getLogger(__name__)
 
@@ -70,30 +77,30 @@ class Database:
         if not parsed:
             raise InvalidSQLStatementError("Failed to parse SQL query")
         
-        command, *args = parsed
+        # command, *args = parsed
 
-        if command == "select":
-            return self.select(*args)
-        elif command == "insert":
-            return self.insert(*args)
-        elif command == "update":
-            return self.update(*args)
-        elif command == "delete":
-            return self.delete(*args)
-        elif command == "create_table":
-            return self.create_table(*args)
-        elif command == "create_index":
-            return self.create_index(*args)
-        elif command == "drop_table":
-            return self.drop_table(*args)
-        elif command == "drop_index":
-            return self.drop_index(*args)
-        elif command == "begin_transaction":
+        if isinstance(parsed, SelectQuery):
+            return self.select(parsed.table, parsed.columns, parsed.join_type, parsed.join_table, parsed.join_condition, parsed.where_clause)
+        elif isinstance(parsed, InsertQuery):
+            return self.insert(parsed.table, parsed.columns, parsed.values)
+        elif isinstance(parsed, UpdateQuery):
+            return self.update(parsed.table, parsed.set_clause, parsed.where_clause)
+        elif isinstance(parsed, DeleteQuery):
+            return self.delete(parsed.table, parsed.where_clause)
+        elif isinstance(parsed, CreateTableQuery):
+            return self.create_table(parsed.table, parsed.columns)
+        elif isinstance(parsed, CreateIndexQuery):
+            return self.create_index(parsed.table, parsed.column)
+        elif isinstance(parsed, DropTableQuery):
+            return self.drop_table(parsed.table)
+        elif isinstance(parsed, DropIndexQuery):
+            return self.drop_index(parsed.table, parsed.column)
+        elif isinstance(parsed, BeginTransactionQuery):
             return self.begin_transaction()
-        elif command == "commit":
-            return self.commit()
-        elif command == "rollback":
-            return self.rollback()
+        elif isinstance(parsed, CommitTransactionQuery):
+            return self.commit_transaction()
+        elif isinstance(parsed, RollbackTransactionQuery):
+            return self.rollback_transaction()
         else:
             raise InvalidSQLStatementError("Unsupported SQL command")
 
@@ -108,7 +115,7 @@ class Database:
         self._transactions.append(transaction_state)
         logger.debug(f"Transaction stack depth: {len(self._transactions)}")
 
-    def commit(self):
+    def commit_transaction(self):
         """
         Commit the current transaction. If nested, merge changes into the parent.
         """
@@ -134,7 +141,7 @@ class Database:
 
         logger.debug("Transaction committed")
 
-    def rollback(self):
+    def rollback_transaction(self):
         """
         Rollback the current transaction. If nested, discard only the current level's changes.
         """

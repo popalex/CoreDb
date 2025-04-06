@@ -1,7 +1,12 @@
-import pytest
-from coredb.database import Database
-from coredb.sql_parser import IntegrityError, SQLParser, SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
 import os
+
+import pytest
+
+from coredb.database import Database
+from coredb.query_objects import CreateIndexQuery
+from coredb.sql_parser import (IntegrityError, InvalidSQLStatementError,
+                               SQLParser, SQLParserError,
+                               UnsupportedSQLOperationError)
 
 DB_NAME = 'test_database.db'
 _MAX_ROWS = 4000
@@ -151,7 +156,7 @@ def test_drop_index(db):
 def test_create_index_parsing():
     parser = SQLParser()
     result = parser.parse("CREATE INDEX ON users (email)")
-    assert result == ("create_index", "users", "email")
+    assert result == CreateIndexQuery(table="users", column="email")
     
 def test_drop_index_parsing_with_errors():
     parser = SQLParser()

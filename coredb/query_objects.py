@@ -88,87 +88,95 @@ class DeleteQuery(Query):
     
 
 class CreateIndexQuery(Query):
-    def __init__(self, table_name: str, column_name: str):
-        self.table_name = table_name
-        self.column_name = column_name
+    def __init__(self, table: str, column: str, index: Optional[str] = None):
+        self.table = table
+        self.index = index
+        self.column = column
 
     def __repr__(self):
-        return f"CreateIndexQuery(table_name={self.table_name}, column_name={self.column_name})"
+        return f"CreateIndexQuery(table={self.table}, column={self.column})"
     
     def __eq__(self, other):
         if not isinstance(other, CreateIndexQuery):
             return False
         return (
-            self.table_name == other.table_name and
-            self.column_name == other.column_name
+            self.table == other.table and
+            self.index == other.index and
+            self.column == other.column
         )
     
+# We don't support index names yet, so we don't include it in the constructor
+# but we can add it in the future if needed.
+# 
+#TODO: Add index name to CreateIndexQuery and DropIndexQuery
 class DropIndexQuery(Query):
-    def __init__(self, index_name: str, column_name: str):
-        self.index_name = index_name
-        self.column_name = column_name
+    def __init__(self, table:str, column: str, index: Optional[str] = None):
+        self.table = table
+        self.index = index
+        self.column = column
 
     def __repr__(self):
-        return f"DropIndexQuery(table_name={self.table_name}, column_name={self.column_name})"
+        return f"DropIndexQuery(table={self.table}, index={self.index}, column={self.column})"
     
     def __eq__(self, other):
         if not isinstance(other, DropIndexQuery):
             return False
         return (
-            self.index_name == other.index_name and
-            self.column_name == other.column_name
+            self.table == other.table and
+            self.index == other.index and
+            self.column == other.column
         )
     
 class CreateTableQuery(Query):
-    def __init__(self, table_name: str, columns: List[str], primary_key: Optional[str] = None):
-        self.table_name = table_name
+    def __init__(self, table: str, columns: List[str], primary_key: Optional[str] = None):
+        self.table = table
         self.columns = columns
         self.primary_key = primary_key
 
     def __repr__(self):
-        return (f"CreateTableQuery(table_name={self.table_name}, columns={self.columns}, "
+        return (f"CreateTableQuery(table={self.table}, columns={self.columns}, "
                 f"primary_key={self.primary_key})")
     
     def __eq__(self, other):
         if not isinstance(other, CreateTableQuery):
             return False
         return (
-            self.table_name == other.table_name and
+            self.table == other.table and
             self.columns == other.columns and
             self.primary_key == other.primary_key
         )
 
 class CreateTableQuery(Query):
-    def __init__(self, table_name: str, columns: List[str], primary_key: Optional[str] = None):
-        self.table_name = table_name
+    def __init__(self, table: str, columns: List[str], primary_key: Optional[str] = None):
+        self.table = table
         self.columns = columns
         self.primary_key = primary_key
 
     def __repr__(self):
-        return (f"CreateTableQuery(table_name={self.table_name}, columns={self.columns}, "
+        return (f"CreateTableQuery(table={self.table}, columns={self.columns}, "
                 f"primary_key={self.primary_key})")
     
     def __eq__(self, other):
         if not isinstance(other, CreateTableQuery):
             return False
         return (
-            self.table_name == other.table_name and
+            self.table == other.table and
             self.columns == other.columns and
             self.primary_key == other.primary_key
         )
     
 class DropTableQuery(Query):
-    def __init__(self, table_name: str):
-        self.table_name = table_name
+    def __init__(self, table: str):
+        self.table = table
 
     def __repr__(self):
-        return f"DropTableQuery(table_name={self.table_name})"
+        return f"DropTableQuery(table={self.table})"
     
     def __eq__(self, other):
         if not isinstance(other, DropTableQuery):
             return False
         return (
-            self.table_name == other.table_name
+            self.table == other.table
         )
     
 class BeginTransactionQuery(Query):
