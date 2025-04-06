@@ -166,3 +166,19 @@ def test_nested_transaction_commit_rollback_with_primary_keys(db):
     assert result == []
     assert db.primary_key("users_with_pk") == "id"
     db.execute("DROP TABLE users_with_pk")
+
+def test_transaction_create_index_rollback(db):
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("CREATE INDEX ix_name ON users (name)")
+    db.execute("ROLLBACK")
+    assert db.indexes("users") == ["email"]
+    assert db.index_names() == ["ix_email"]
+
+def test_transaction_create_index_commit(db):
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("CREATE INDEX ix_name ON users (name)")
+    db.execute("COMMIT")
+    assert db.indexes("users") == ["email", "name"]
+    assert db.index_names() == ["ix_email", "ix_name"]

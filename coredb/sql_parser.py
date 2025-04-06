@@ -127,15 +127,14 @@ class SQLParser:
         return DropTableQuery(table_name)
     
     def _parse_drop_index(self, sql: str) -> DropIndexQuery:
-        match = re.match(r"drop index (\w+) on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
+        match = re.match(r"drop index (\w+) on (\w+)", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid DROP INDEX statement")
         
         index_name = match.group(1)
         table_name = match.group(2)
-        column_name = match.group(3)
         # return ("drop_index", index, column_name)
-        return DropIndexQuery(table_name, index_name, column_name)
+        return DropIndexQuery(table_name, index_name)
 
     def _parse_create_index(self, sql: str) -> CreateIndexQuery:
         # Match the pattern: CREATE INDEX ON table_name (column_name)

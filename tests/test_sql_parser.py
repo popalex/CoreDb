@@ -222,13 +222,9 @@ def test_drop_table(parser):
     assert result == DropTableQuery("users",)
 
 def test_drop_index(parser):
-    sql = "DROP INDEX ix_email ON users (email)"
+    sql = "DROP INDEX ix_email ON users"
     result = parser.parse(sql)
-    assert result == DropIndexQuery("users", "ix_email", "email")
-
-    sql = "DROP INDEX ix_email ON users(email)"
-    result = parser.parse(sql)
-    assert result == DropIndexQuery("users", "ix_email", "email")
+    assert result == DropIndexQuery("users", "ix_email")
 
 def test_drop_index_invalid(parser):
     # Test invalid name

@@ -25,6 +25,7 @@ class Database:
         self._filename = filename
         self._tables = {}
         self._indexes = {}
+        self._index_names = {}
         self._primary_keys = {}
         self._parser = SQLParser()
         self._transactions = []
@@ -43,10 +44,12 @@ class Database:
                 data = msgpack.unpack(file, raw=False)
                 self._tables = data.get('tables', {})
                 self._indexes = data.get('indexes', {})
+                self._index_names = data.get('index_names', {})
 
         except FileNotFoundError:
             self._tables = {}
             self._indexes = {}
+            self._index_names = {}
 
     def _save(self):
         # JSON format
@@ -57,7 +60,8 @@ class Database:
         with open(self._filename, 'wb') as file:
             data = {
                 'tables': self._tables,
-                'indexes': self._indexes
+                'indexes': self._indexes,
+                'index_names': self._index_names
             }
             msgpack.pack(data, file)
             logger.debug(f"Database saved to {self._filename}")
@@ -67,6 +71,9 @@ class Database:
     
     def indexes(self, table_name: str):
         return list(self._indexes.get(table_name, {}).keys())
+    
+    def index_names(self):
+        return list(self._index_names.keys())
     
     def primary_key(self, table_name: str):
         return self._primary_keys.get(table_name)
@@ -90,11 +97,11 @@ class Database:
         elif isinstance(parsed, CreateTableQuery):
             return self.create_table(parsed.table, parsed.columns)
         elif isinstance(parsed, CreateIndexQuery):
-            return self.create_index(parsed.table, parsed.column)
+            return self.create_index(parsed.table, parsed.column, parsed.index)
         elif isinstance(parsed, DropTableQuery):
             return self.drop_table(parsed.table)
         elif isinstance(parsed, DropIndexQuery):
-            return self.drop_index(parsed.table, parsed.column)
+            return self.drop_index(parsed.index)
         elif isinstance(parsed, BeginTransactionQuery):
             return self.begin_transaction()
         elif isinstance(parsed, CommitTransactionQuery):
@@ -110,6 +117,7 @@ class Database:
         transaction_state = {
             'tables': copy.deepcopy(self._transactions[-1]['tables'] if self._transactions else self._tables),
             'indexes': copy.deepcopy(self._transactions[-1]['indexes'] if self._transactions else self._indexes),
+            'index_names': copy.deepcopy(self._transactions[-1]['index_names'] if self._transactions else self._index_names),
             'primary_keys': copy.deepcopy(self._transactions[-1]['primary_keys'] if self._transactions else self._primary_keys)
         }
         self._transactions.append(transaction_state)
@@ -127,6 +135,7 @@ class Database:
             state = self._transactions.pop()
             self._tables = state['tables']
             self._indexes = state['indexes']
+            self._index_names = state['index_names']
             self._save()
         else:
             # Merge the current transaction into its parent
@@ -138,6 +147,9 @@ class Database:
 
             # Merge indexes
             parent_state['indexes'] = copy.deepcopy(state['indexes'])
+
+            # Merge index names
+            parent_state['index_names'] = copy.deepcopy(state['index_names'])
 
         logger.debug("Transaction committed")
 
@@ -168,6 +180,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -204,6 +217,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -222,13 +236,14 @@ class Database:
         if not self._transactions:  # Save only if not in a transaction
             self._save()
 
-    def create_index(self, table_name: str, column_name: str):
+    def create_index(self, table_name: str, column_name: str, index_name: Optional[str] = None):
         """
         Creates an index on the specified column of a table.
 
         Args:
             table_name (str): The name of the table.
             column_name (str): The column to index.
+            index_name (Optional[str]): The name of the index. If not provided, defaults to 'table_column_idx'.
         """
         logger.debug(f"Creating index on column {column_name} in table {table_name}")
 
@@ -236,6 +251,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -245,12 +261,18 @@ class Database:
         if column_name not in [col['name'] for col in current_state['tables'][table_name]['columns']]:
             raise InvalidSQLStatementError(f"Column {column_name} does not exist in table {table_name}")
 
+        # Generate a default index name if not provided
+        if not index_name:
+            index_name = f"{table_name}_{column_name}_idx"
+
         # Initialize index structure for the table if it doesn't exist
         if table_name not in current_state['indexes']:
             current_state['indexes'][table_name] = {}
 
         # Create the index
         index = defaultdict(list)
+        current_state['index_names'][index_name] = (table_name, column_name)
+
         rows = current_state['tables'][table_name]['rows']
         for i, row in enumerate(rows):
             value = row.get(column_name)
@@ -304,6 +326,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -382,6 +405,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -479,6 +503,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -567,6 +592,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -609,6 +635,7 @@ class Database:
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
 
@@ -624,22 +651,24 @@ class Database:
             self._save()
 
     
-    def drop_index(self, table_name: str, column_name: str):
+    def drop_index(self, index_name: str):
         """
-        Drops the index on the specified column of a table.
+        Drops the index with the specified name.
 
         Args:
-            table_name (str): The name of the table.
-            column_name (str): The column whose index needs to be dropped.
+            index_name (str): The name of the index to drop.
         """
-        logger.debug(f"Dropping index on column {column_name} in table {table_name}")
+        logger.debug(f"Dropping index on index_ {index_name}")
 
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
+            'index_names': self._index_names,
             'primary_keys': self._primary_keys
         }
+
+        table_name, column_name = self._index_names[index_name]
 
         if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
@@ -649,6 +678,7 @@ class Database:
 
         # Remove the index
         del current_state['indexes'][table_name][column_name]
+        del self._index_names[index_name]
 
         # If no more indexes exist for the table, clean up the table's index entry
         if not current_state['indexes'][table_name]:

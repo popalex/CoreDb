@@ -150,7 +150,7 @@ def test_drop_table(db):
 
 def test_drop_index(db):
     db.execute("CREATE INDEX ix_email ON users (email)")
-    db.execute("DROP INDEX ix_email ON users (email)")
+    db.execute("DROP INDEX ix_email ON users")
     assert db.indexes("users") == []
 
 def test_create_index_parsing():

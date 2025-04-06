@@ -110,20 +110,18 @@ class CreateIndexQuery(Query):
 # 
 #TODO: Add index name to CreateIndexQuery and DropIndexQuery
 class DropIndexQuery(Query):
-    def __init__(self, table:str, index: str, column: str):
+    def __init__(self, table:str, index: str):
         self.table = table
         self.index = index
-        self.column = column
 
     def __repr__(self):
-        return f"DropIndexQuery(table={self.table}, index={self.index}, column={self.column})"
+        return f"DropIndexQuery(table={self.table}, index={self.index})"
     
     def __eq__(self, other):
         if not isinstance(other, DropIndexQuery):
             return False
         return (
             self.table == other.table and
-            self.column == other.column and
             self.index == other.index
         )
     
