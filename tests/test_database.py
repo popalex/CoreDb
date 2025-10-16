@@ -3,7 +3,9 @@ import os
 import pytest
 
 from coredb.database import Database
-from coredb.query_objects import CreateIndexQuery
+from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition, CommitTransactionQuery, CreateIndexQuery, CreateTableQuery,
+                                  DeleteQuery, DropIndexQuery, DropTableQuery, InsertQuery, RollbackTransactionQuery, SelectQuery,
+                                  UpdateQuery)
 from coredb.sql_parser import (IntegrityError, InvalidSQLStatementError,
                                SQLParser, SQLParserError,
                                UnsupportedSQLOperationError)
@@ -151,6 +153,36 @@ def test_delete_with_null(db):
     db.execute("DELETE FROM users WHERE email = NULL")
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com')]
+
+def test_update_no_where_updates_all_rows(db):
+    # Arrange
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+
+    # Act
+    db.execute("UPDATE users SET email='updated@example.com'")
+
+    # Assert
+    result = db.execute("SELECT * FROM users")
+    assert result == [
+        (1, 'John Doe', 'updated@example.com'),
+        (2, 'Jane Doe', 'updated@example.com'),
+    ]
+
+def test_update_no_where_set_null_updates_all_rows(db):
+    # Arrange
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+
+    # Act
+    db.execute("UPDATE users SET email=NULL")
+
+    # Assert
+    result = db.execute("SELECT * FROM users")
+    assert result == [
+        (1, 'John Doe', None),
+        (2, 'Jane Doe', None),
+    ]
 
 def test_insert_and_load_from_file(db):
     # Insert test data
@@ -342,3 +374,59 @@ def test_select_with_cross_join_and_where(db):
     result = db.execute("SELECT users.id, orders.amount FROM users CROSS JOIN orders WHERE users.name='John Doe'")
     db.execute("DROP TABLE orders")
     assert result == [(1, 100.0), (1, 200.0)]
+
+def test_select_raises_on_invalid_join_condition(db):
+    db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+    db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
+    db.execute("INSERT INTO orders VALUES (1, 1, 100.0)")
+
+    with pytest.raises(InvalidSQLStatementError) as exc:
+        db.execute("SELECT users.id, orders.amount FROM users JOIN orders ON orders.id = users.id")
+
+    assert "Invalid join condition" in str(exc.value)
+
+def test_selectquery_repr_contains_key_fields():
+    q = SelectQuery(table="users", columns=["id", "name"], join_type="inner",
+                    join_table="orders", join_condition="users.id = orders.user_id",
+                    where_clause="users.id=1")
+    s = repr(q)
+    assert "SelectQuery" in s
+    assert "users" in s and "orders" in s
+    assert "join_type=inner" in s or "join_type='inner'" in s  # tolerate quoting
+
+def test_createindex_and_coldef_repr():
+    iq = CreateIndexQuery(table="users", index="ix_users_email", column="email")
+    dq = DropIndexQuery(table="users", index="ix_users_email")
+    cd = ColumnDefinition(name="id", column_type=int, is_primary_key=True, is_not_null=True)
+    insert_q = InsertQuery(table="users", columns=["id", "name", "email"], values=[(1, "John Doe", "john@example.com")])
+    update_q = UpdateQuery(table="users", set_clause={"email": "john@example.com"}, where_clause="id=1")
+    delete_q = DeleteQuery(table="users", where_clause="id=1")
+    create_q = CreateTableQuery(table="users", columns=["id", "name"], primary_key="id")
+    drop_q = DropTableQuery(table="users")
+    begin_q = BeginTransactionQuery()
+    commit_q = CommitTransactionQuery()
+    rollback_q = RollbackTransactionQuery()
+    s = repr(insert_q)
+    rs = repr(iq)
+    rc = repr(cd)
+    rd = repr(delete_q)
+    ru = repr(update_q)
+    rq = repr(dq)
+    rct = repr(create_q)
+    rdt = repr(drop_q)
+    rbt = repr(begin_q)
+    rcm = repr(commit_q)
+    rrb = repr(rollback_q)
+    assert "CreateIndexQuery" in rs and "ix_users_email" in rs
+    assert "ColumnDefinition" in rc and "id" in rc and "int" in rc
+    assert "InsertQuery" in s
+    assert "users" in s
+    assert "UpdateQuery" in ru
+    assert "DeleteQuery" in rd
+    assert "users" in ru and "users" in rd
+    assert "DropIndexQuery" in rq and "ix_users_email" in rq
+    assert "CreateTableQuery" in rct and "primary_key" in rct
+    assert "DropTableQuery" in rdt and "users" in rdt
+    assert "BeginTransactionQuery" in rbt
+    assert "CommitTransactionQuery" in rcm
+    assert "RollbackTransactionQuery" in rrb
