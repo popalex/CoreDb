@@ -183,3 +183,63 @@ def test_transaction_create_index_commit(db):
     db.execute("COMMIT")
     assert db.indexes("users") == ["email", "name"]
     assert db.index_names() == ["ix_email", "ix_name"]
+
+
+# ========== Additional Edge Case Tests ==========
+
+def test_deeply_nested_transactions(db):
+    """Test deeply nested transactions (3+ levels)."""
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (1, 'Level1', 'l1@example.com')")
+    
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Level2', 'l2@example.com')")
+    
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (3, 'Level3', 'l3@example.com')")
+    
+    # Commit innermost
+    db.execute("COMMIT")
+    
+    # Rollback middle - should discard level 2 and 3
+    db.execute("ROLLBACK")
+    
+    # Commit outermost - should only have level 1
+    db.execute("COMMIT")
+    
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'Level1', 'l1@example.com')]
+
+
+def test_transaction_multiple_operations(db):
+    """Test transaction with INSERT, UPDATE, DELETE combined."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    db.execute("UPDATE users SET name='Updated Alice' WHERE id=1")
+    db.execute("DELETE FROM users WHERE id=2")
+    db.execute("COMMIT")
+    
+    result = db.execute("SELECT * FROM users ORDER BY id")
+    assert len(result) == 2
+    assert result[0] == (1, 'Updated Alice', 'alice@example.com')
+    assert result[1] == (3, 'Charlie', 'charlie@example.com')
+
+
+def test_transaction_rollback_multiple_operations(db):
+    """Test rollback reverts all operations in transaction."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    db.execute("UPDATE users SET name='Updated Alice' WHERE id=1")
+    db.execute("DELETE FROM users WHERE id=2")
+    db.execute("ROLLBACK")
+    
+    result = db.execute("SELECT * FROM users ORDER BY id")
+    assert len(result) == 2
+    assert result[0] == (1, 'Alice', 'alice@example.com')
+    assert result[1] == (2, 'Bob', 'bob@example.com')

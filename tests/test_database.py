@@ -657,3 +657,86 @@ def test_limit_offset_empty_table(db):
     """Test LIMIT and OFFSET on empty table."""
     result = db.execute("SELECT * FROM users LIMIT 5 OFFSET 2")
     assert result == []
+
+
+# ========== Edge Case Tests ==========
+
+def test_select_single_row(db):
+    """Test selecting a single row from table."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    result = db.execute("SELECT * FROM users")
+    assert len(result) == 1
+
+
+def test_update_nonexistent_row(db):
+    """Test UPDATE with WHERE that matches no rows."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("UPDATE users SET name='Updated' WHERE id=999")
+    result = db.execute("SELECT * FROM users")
+    assert result == [(1, 'Alice', 'alice@example.com')]
+
+
+def test_delete_nonexistent_row(db):
+    """Test DELETE with WHERE that matches no rows."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("DELETE FROM users WHERE id=999")
+    result = db.execute("SELECT * FROM users")
+    assert len(result) == 1
+
+
+def test_create_multiple_tables(db):
+    """Test creating and using multiple tables."""
+    db.execute("CREATE TABLE orders (id int, product str)")
+    db.execute("CREATE TABLE products (id int, name str)")
+    
+    db.execute("INSERT INTO orders VALUES (1, 'widget')")
+    db.execute("INSERT INTO products VALUES (1, 'Widget')")
+    
+    assert 'orders' in db.tables()
+    assert 'products' in db.tables()
+    
+    db.execute("DROP TABLE orders")
+    db.execute("DROP TABLE products")
+
+
+def test_insert_special_characters_in_string(db):
+    """Test inserting strings with special characters."""
+    db.execute("INSERT INTO users VALUES (1, 'O''Brien', 'obrien@example.com')")
+    result = db.execute("SELECT * FROM users WHERE id=1")
+    assert len(result) == 1
+
+
+def test_select_with_spaces_in_values(db):
+    """Test SELECT with values containing spaces."""
+    db.execute("INSERT INTO users VALUES (1, 'John Doe Jr', 'john@example.com')")
+    result = db.execute("SELECT * FROM users WHERE name='John Doe Jr'")
+    assert len(result) == 1
+
+
+def test_multiple_updates_same_row(db):
+    """Test multiple updates to the same row."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("UPDATE users SET name='Bob' WHERE id=1")
+    db.execute("UPDATE users SET email='bob@example.com' WHERE id=1")
+    db.execute("UPDATE users SET name='Charlie', email='charlie@example.com' WHERE id=1")
+    
+    result = db.execute("SELECT * FROM users WHERE id=1")
+    assert result == [(1, 'Charlie', 'charlie@example.com')]
+
+
+def test_large_batch_insert(db):
+    """Test batch insert with maximum allowed rows."""
+    values = ", ".join([f"({i}, 'User{i}', 'user{i}@example.com')" for i in range(1, 1001)])
+    db.execute(f"INSERT INTO users VALUES {values}")
+    result = db.execute("SELECT * FROM users")
+    assert len(result) == 1000
+
+
+def test_drop_and_recreate_table(db):
+    """Test dropping and recreating a table with same name."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("DROP TABLE users")
+    db.execute("CREATE TABLE users (id int, name str, email str)")
+    
+    result = db.execute("SELECT * FROM users")
+    assert len(result) == 0  # New table should be empty
