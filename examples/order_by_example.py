@@ -30,31 +30,31 @@ print("="*60)
 print("\n1. SELECT * FROM products ORDER BY id")
 result = db.execute("SELECT * FROM products ORDER BY id")
 for row in result:
-    print(f"   ID: {row[0]}, Name: {row[1]}, Price: ${row[2]}, Stock: {row[3]}")
+    print(f"   ID: {row['id']}, Name: {row['name']}, Price: ${row['price']}, Stock: {row['stock']}")
 
 # Example 2: ORDER BY price DESC
 print("\n2. SELECT * FROM products ORDER BY price DESC")
 result = db.execute("SELECT * FROM products ORDER BY price DESC")
 for row in result:
-    print(f"   ID: {row[0]}, Name: {row[1]}, Price: ${row[2]}, Stock: {row[3]}")
+    print(f"   ID: {row['id']}, Name: {row['name']}, Price: ${row['price']}, Stock: {row['stock']}")
 
 # Example 3: ORDER BY name ASC
 print("\n3. SELECT * FROM products ORDER BY name ASC")
 result = db.execute("SELECT * FROM products ORDER BY name ASC")
 for row in result:
-    print(f"   ID: {row[0]}, Name: {row[1]}, Price: ${row[2]}, Stock: {row[3]}")
+    print(f"   ID: {row['id']}, Name: {row['name']}, Price: ${row['price']}, Stock: {row['stock']}")
 
 # Example 4: ORDER BY with WHERE clause
 print("\n4. SELECT * FROM products WHERE id=1 ORDER BY name ASC")
 result = db.execute("SELECT * FROM products WHERE id=1 ORDER BY name ASC")
 for row in result:
-    print(f"   ID: {row[0]}, Name: {row[1]}, Price: ${row[2]}, Stock: {row[3]}")
+    print(f"   ID: {row['id']}, Name: {row['name']}, Price: ${row['price']}, Stock: {row['stock']}")
 
 # Example 5: ORDER BY specific columns
 print("\n5. SELECT name, price FROM products ORDER BY price ASC")
 result = db.execute("SELECT name, price FROM products ORDER BY price ASC")
 for row in result:
-    print(f"   Name: {row[0]}, Price: ${row[1]}")
+    print(f"   Name: {row['name']}, Price: ${row['price']}")
 
 # Example 6: Testing NULL handling
 print("\n" + "="*60)
@@ -70,13 +70,13 @@ print("\n6. SELECT * FROM customers ORDER BY email ASC")
 print("   (Note: NULL values appear first)")
 result = db.execute("SELECT * FROM customers ORDER BY email ASC")
 for row in result:
-    print(f"   ID: {row[0]}, Name: {row[1]}, Email: {row[2]}")
+    print(f"   ID: {row['id']}, Name: {row['name']}, Email: {row['email']}")
 
 print("\n7. SELECT * FROM customers ORDER BY email DESC")
 print("   (Note: NULL values still appear first)")
 result = db.execute("SELECT * FROM customers ORDER BY email DESC")
 for row in result:
-    print(f"   ID: {row[0]}, Name: {row[1]}, Email: {row[2]}")
+    print(f"   ID: {row['id']}, Name: {row['name']}, Email: {row['email']}")
 
 print("\n" + "="*60)
 print("ORDER BY demonstration complete!")

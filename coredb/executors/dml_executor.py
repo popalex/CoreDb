@@ -8,6 +8,7 @@ import logging
 from typing import Dict, List, Optional
 
 from ..exceptions import InvalidSQLStatementError
+from ..result import InsertResult, UpdateResult, DeleteResult
 from .base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class DMLExecutor(BaseExecutor):
         self.max_batch_size = max_batch_size
         self.log_values = log_values
     
-    def insert(self, table: str, columns: List, values: List):
+    def insert(self, table: str, columns: List, values: List) -> InsertResult:
         """
         Insert multiple rows into a table (batch insert).
         
@@ -50,6 +51,9 @@ class DMLExecutor(BaseExecutor):
             table: Table name
             columns: List of column names
             values: List of value lists (each inner list is one row)
+            
+        Returns:
+            InsertResult with rows_affected count
         """
         logger.debug(f"Inserting values into table {table}")
 
@@ -65,6 +69,8 @@ class DMLExecutor(BaseExecutor):
             self.insert_row(table, columns, value, save=False)
         
         self.save_if_not_in_transaction()
+        
+        return InsertResult(rows_affected=len(values))
     
     def insert_row(self, table: str, columns: List = None, values: List = [], save: bool = True):
         """
@@ -167,7 +173,7 @@ class DMLExecutor(BaseExecutor):
         if save:
             self.save_if_not_in_transaction()
     
-    def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None):
+    def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None) -> UpdateResult:
         """
         Updates rows in the specified table with proper type casting and constraint validation.
 
@@ -175,6 +181,9 @@ class DMLExecutor(BaseExecutor):
             table: Table name
             set_clause: Dictionary of columns and their new values
             where_clause: SQL-like WHERE clause for filtering rows (e.g., "id=5")
+            
+        Returns:
+            UpdateResult with rows_affected and rows_matched counts
         """
         logger.debug(f"Updating table {table} with set clause {set_clause}")
         
@@ -204,7 +213,7 @@ class DMLExecutor(BaseExecutor):
 
         if not target_rows:
             logger.debug(f"No rows matched WHERE clause for update")
-            return
+            return UpdateResult(rows_affected=0, rows_matched=0)
 
         # Process and validate new values
         processed_updates = {}
@@ -241,14 +250,20 @@ class DMLExecutor(BaseExecutor):
         
         # Track old values for incremental index updates
         rows_old_values = {}
+        rows_actually_changed = 0
         for row in target_rows:
             row_index = rows.index(row)
             rows_old_values[row_index] = {col: row.get(col) for col in processed_updates.keys()}
         
         # Apply updates to target rows
         for row in target_rows:
+            row_changed = False
             for col, new_value in processed_updates.items():
+                if row[col] != new_value:
+                    row_changed = True
                 row[col] = new_value
+            if row_changed:
+                rows_actually_changed += 1
 
         # Update indexes incrementally for updated columns
         if table in current_state.get('indexes', {}):
@@ -290,14 +305,19 @@ class DMLExecutor(BaseExecutor):
                     logger.warning(f"Could not sort by primary key {pk_column}: {e}")
 
         self.save_if_not_in_transaction()
+        
+        return UpdateResult(rows_affected=rows_actually_changed, rows_matched=len(target_rows))
     
-    def delete(self, table: str, where_clause: str):
+    def delete(self, table: str, where_clause: str) -> DeleteResult:
         """
         Deletes rows from the specified table.
 
         Args:
             table: The name of the table
             where_clause: A SQL-like WHERE clause for filtering rows (e.g., "id=5")
+            
+        Returns:
+            DeleteResult with rows_affected count
         """
         logger.debug(f"Deleting rows from table {table} with WHERE clause: {where_clause}")
 
@@ -321,7 +341,10 @@ class DMLExecutor(BaseExecutor):
 
         if not rows_to_delete:
             logger.debug("No rows matched WHERE clause for delete")
-            return
+            return DeleteResult(rows_affected=0)
+
+        # Track count before deletion
+        rows_deleted = len(rows_to_delete)
 
         # Collect indices before deletion
         deleted_indices = [rows.index(row) for row in rows_to_delete]
@@ -343,3 +366,5 @@ class DMLExecutor(BaseExecutor):
                 current_state['indexes'][table][column_name] = index
 
         self.save_if_not_in_transaction()
+        
+        return DeleteResult(rows_affected=rows_deleted)

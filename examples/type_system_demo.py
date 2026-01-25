@@ -44,10 +44,11 @@ def main():
     db.execute("INSERT INTO products VALUES ('1', 'Laptop', '999.99', '1')")
     
     result = db.execute("SELECT * FROM products")
-    print(f"\nResult: {result}")
+    print(f"\nResult: {result.to_list()}")
     if result:
-        print(f"Types: id={type(result[0][0]).__name__}, name={type(result[0][1]).__name__}, "
-              f"price={type(result[0][2]).__name__}, in_stock={type(result[0][3]).__name__}")
+        row = result[0]
+        print(f"Types: id={type(row['id']).__name__}, name={type(row['name']).__name__}, "
+              f"price={type(row['price']).__name__}, in_stock={type(row['in_stock']).__name__}")
     
     # Example 2: Improved Error Messages
     print_separator("Example 2: Improved Error Messages for Invalid Types")
@@ -138,7 +139,7 @@ def main():
     print("Original values:")
     result = db.execute("SELECT * FROM settings")
     if result:
-        print(f"  {result[0]}")
+        print(f"  {result.to_list()[0]}")
     
     print("\nUpdating with string values (will be auto-cast):")
     print("  UPDATE settings SET max_attempts='5', timeout='60.5', enabled='0' WHERE id=1")
@@ -147,10 +148,10 @@ def main():
     result = db.execute("SELECT * FROM settings")
     print(f"\nUpdated values with correct types:")
     if result:
-        print(f"  {result[0]}")
+        print(f"  {result.to_list()[0]}")
         row = result[0]
-        print(f"  Types: max_attempts={type(row[1]).__name__}, timeout={type(row[2]).__name__}, "
-              f"enabled={type(row[3]).__name__}")
+        print(f"  Types: max_attempts={type(row['max_attempts']).__name__}, timeout={type(row['timeout']).__name__}, "
+              f"enabled={type(row['enabled']).__name__}")
     
     # Example 8: Complex Scenario
     print_separator("Example 8: Complex Multi-Constraint Scenario")
@@ -160,7 +161,7 @@ def main():
     db.execute("INSERT INTO employees VALUES ('101', 'alice@company.com', '5', '75000.50')")
     result = db.execute("SELECT * FROM employees")
     if result:
-        print(f"  [OK] Success: {result[0]}")
+        print(f"  [OK] Success: {result.to_list()[0]}")
     
     print("\nTesting constraint violations:")
     

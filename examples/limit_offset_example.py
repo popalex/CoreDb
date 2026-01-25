@@ -60,7 +60,7 @@ def main():
     result = db.execute("SELECT * FROM products LIMIT 3")
     print(f"Results (showing first 3 products):")
     for row in result:
-        print(f"  ID: {row[0]}, Name: {row[1]}, Category: {row[2]}, Price: ${row[3]}")
+        print(f"  ID: {row['id']}, Name: {row['name']}, Category: {row['category']}, Price: ${row['price']}")
     
     # Example 2: Basic OFFSET
     print_separator("Example 2: Basic OFFSET")
@@ -68,7 +68,7 @@ def main():
     result = db.execute("SELECT * FROM products OFFSET 7")
     print(f"Results (skipping first 7 products):")
     for row in result:
-        print(f"  ID: {row[0]}, Name: {row[1]}, Category: {row[2]}, Price: ${row[3]}")
+        print(f"  ID: {row['id']}, Name: {row['name']}, Category: {row['category']}, Price: ${row['price']}")
     
     # Example 3: LIMIT and OFFSET Together (Pagination)
     print_separator("Example 3: Pagination with LIMIT and OFFSET")
@@ -80,7 +80,7 @@ def main():
         result = db.execute(f"SELECT * FROM products LIMIT {page_size} OFFSET {offset}")
         if result:
             for row in result:
-                print(f"  ID: {row[0]}, Name: {row[1]}, Category: {row[2]}, Price: ${row[3]}")
+                print(f"  ID: {row['id']}, Name: {row['name']}, Category: {row['category']}, Price: ${row['price']}")
         else:
             print("  (No more results)")
     
@@ -90,7 +90,7 @@ def main():
     result = db.execute("SELECT * FROM products WHERE category='Electronics' LIMIT 3")
     print(f"Results (first 3 Electronics products):")
     for row in result:
-        print(f"  ID: {row[0]}, Name: {row[1]}, Category: {row[2]}, Price: ${row[3]}")
+        print(f"  ID: {row['id']}, Name: {row['name']}, Category: {row['category']}, Price: ${row['price']}")
     
     # Example 5: ORDER BY with LIMIT
     print_separator("Example 5: ORDER BY with LIMIT")
@@ -98,7 +98,7 @@ def main():
     result = db.execute("SELECT name, price FROM products ORDER BY price DESC LIMIT 5")
     print(f"Results (Top 5 most expensive products):")
     for i, row in enumerate(result, 1):
-        print(f"  {i}. {row[0]}: ${row[1]}")
+        print(f"  {i}. {row['name']}: ${row['price']}")
     
     # Example 6: WHERE, ORDER BY, LIMIT, and OFFSET
     print_separator("Example 6: Combining All Clauses")
@@ -106,7 +106,7 @@ def main():
     result = db.execute("SELECT name, price FROM products WHERE category='Electronics' ORDER BY price ASC LIMIT 2 OFFSET 1")
     print(f"Results (2nd and 3rd cheapest Electronics products):")
     for row in result:
-        print(f"  {row[0]}: ${row[1]}")
+        print(f"  {row['name']}: ${row['price']}")
     
     # Example 7: LIMIT 0 (edge case)
     print_separator("Example 7: Edge Case - LIMIT 0")

@@ -6,12 +6,12 @@ delegating to specialized managers and executors for different operations.
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
-from coredb.result import QueryResult
+from coredb.result import QueryResult, InsertResult, UpdateResult, DeleteResult
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   CreateIndexQuery, CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,

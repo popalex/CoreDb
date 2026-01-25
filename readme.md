@@ -23,11 +23,10 @@ The database is backed by MessagePack.
   - Properties: `columns`, `rows` (as dicts), `row_count`
   - Iterator support: `for row in result`
   - Methods: `fetchone()`, `fetchall()`, `fetchmany(n)`
-- [ ] **Phase 2 - DML Result Objects**: Replace `None` returns with result objects
+- [X] **Phase 2 - DML Result Objects**: Replace `None` returns with result objects
   - `InsertResult`: rows_affected
   - `UpdateResult`: rows_affected, rows_matched  
   - `DeleteResult`: rows_affected
-  - **Impact**: DMLExecutor, Database insert/update/delete, ~30 tests
 
 - [ ] **Phase 3 - DDL Result Objects**: Replace `None` returns with result objects
   - `CreateTableResult`: table_name, columns_created

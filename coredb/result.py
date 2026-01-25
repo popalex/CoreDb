@@ -230,3 +230,150 @@ class QueryResult:
             List of dictionaries with column names as keys
         """
         return self.rows
+
+
+class InsertResult:
+    """
+    Result object for INSERT operations.
+    
+    Provides information about the rows affected by an INSERT statement.
+    
+    Attributes:
+        rows_affected: Number of rows inserted
+    
+    Example:
+        result = db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+        print(f"Inserted {result.rows_affected} row(s)")
+    """
+    
+    def __init__(self, rows_affected: int):
+        """
+        Initialize InsertResult.
+        
+        Args:
+            rows_affected: Number of rows inserted
+        """
+        self._rows_affected = rows_affected
+    
+    @property
+    def rows_affected(self) -> int:
+        """Number of rows inserted."""
+        return self._rows_affected
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"InsertResult(rows_affected={self._rows_affected})"
+    
+    def __eq__(self, other) -> bool:
+        """Compare InsertResult with another InsertResult or None for backward compatibility."""
+        if isinstance(other, InsertResult):
+            return self._rows_affected == other._rows_affected
+        elif other is None:
+            # Backward compatibility: old code checking `result is None` or `result == None`
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (INSERT always represents a completed operation)."""
+        return True
+
+
+class UpdateResult:
+    """
+    Result object for UPDATE operations.
+    
+    Provides information about the rows affected by an UPDATE statement.
+    
+    Attributes:
+        rows_affected: Number of rows actually modified
+        rows_matched: Number of rows that matched the WHERE clause
+    
+    Example:
+        result = db.execute("UPDATE users SET name='Bob' WHERE id=1")
+        print(f"Updated {result.rows_affected} row(s), matched {result.rows_matched}")
+    """
+    
+    def __init__(self, rows_affected: int, rows_matched: int):
+        """
+        Initialize UpdateResult.
+        
+        Args:
+            rows_affected: Number of rows that were actually modified
+            rows_matched: Number of rows that matched the WHERE clause
+        """
+        self._rows_affected = rows_affected
+        self._rows_matched = rows_matched
+    
+    @property
+    def rows_affected(self) -> int:
+        """Number of rows actually modified."""
+        return self._rows_affected
+    
+    @property
+    def rows_matched(self) -> int:
+        """Number of rows that matched the WHERE clause."""
+        return self._rows_matched
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"UpdateResult(rows_affected={self._rows_affected}, rows_matched={self._rows_matched})"
+    
+    def __eq__(self, other) -> bool:
+        """Compare UpdateResult with another UpdateResult or None for backward compatibility."""
+        if isinstance(other, UpdateResult):
+            return (self._rows_affected == other._rows_affected and 
+                    self._rows_matched == other._rows_matched)
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (UPDATE always represents a completed operation)."""
+        return True
+
+
+class DeleteResult:
+    """
+    Result object for DELETE operations.
+    
+    Provides information about the rows affected by a DELETE statement.
+    
+    Attributes:
+        rows_affected: Number of rows deleted
+    
+    Example:
+        result = db.execute("DELETE FROM users WHERE id=1")
+        print(f"Deleted {result.rows_affected} row(s)")
+    """
+    
+    def __init__(self, rows_affected: int):
+        """
+        Initialize DeleteResult.
+        
+        Args:
+            rows_affected: Number of rows deleted
+        """
+        self._rows_affected = rows_affected
+    
+    @property
+    def rows_affected(self) -> int:
+        """Number of rows deleted."""
+        return self._rows_affected
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"DeleteResult(rows_affected={self._rows_affected})"
+    
+    def __eq__(self, other) -> bool:
+        """Compare DeleteResult with another DeleteResult or None for backward compatibility."""
+        if isinstance(other, DeleteResult):
+            return self._rows_affected == other._rows_affected
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (DELETE always represents a completed operation)."""
+        return True
