@@ -67,7 +67,7 @@ class TestFileLock:
         assert not lock.is_locked
     
     def test_lock_file_created(self, temp_file):
-        """Test that lock file is created."""
+        """Test that lock file is created and cleaned up."""
         lock_path = temp_file + FileLock.LOCK_EXT
         
         assert not os.path.exists(lock_path)
@@ -75,8 +75,8 @@ class TestFileLock:
         with FileLock(temp_file, mode='exclusive'):
             assert os.path.exists(lock_path)
         
-        # Lock file should still exist after release
-        assert os.path.exists(lock_path)
+        # Lock file should be cleaned up after release to prevent accumulation
+        assert not os.path.exists(lock_path)
     
     def test_reentrant_lock_same_instance(self, temp_file):
         """Test that acquiring an already-held lock returns True."""
@@ -102,6 +102,50 @@ class TestFileLock:
         lock.release()  # Should not raise
         
         assert not lock.is_locked
+    
+    def test_lock_file_cleanup_on_release(self, temp_file):
+        """Test that lock file is deleted after release to prevent accumulation."""
+        lock_path = temp_file + FileLock.LOCK_EXT
+        
+        # Initially no lock file
+        assert not os.path.exists(lock_path)
+        
+        lock = FileLock(temp_file, mode='exclusive')
+        lock.acquire()
+        
+        # Lock file exists while locked
+        assert os.path.exists(lock_path)
+        
+        lock.release()
+        
+        # Lock file is cleaned up after release
+        assert not os.path.exists(lock_path)
+    
+    def test_lock_file_cleanup_multiple_cycles(self, temp_file):
+        """Test lock file is created and cleaned up across multiple lock/release cycles."""
+        lock_path = temp_file + FileLock.LOCK_EXT
+        
+        for i in range(3):
+            assert not os.path.exists(lock_path), f"Lock file should not exist before cycle {i}"
+            
+            with FileLock(temp_file, mode='exclusive'):
+                assert os.path.exists(lock_path), f"Lock file should exist during cycle {i}"
+            
+            assert not os.path.exists(lock_path), f"Lock file should be cleaned up after cycle {i}"
+    
+    def test_lock_file_cleanup_on_exception(self, temp_file):
+        """Test that lock file is cleaned up even when exception occurs in context manager."""
+        lock_path = temp_file + FileLock.LOCK_EXT
+        
+        try:
+            with FileLock(temp_file, mode='exclusive'):
+                assert os.path.exists(lock_path)
+                raise ValueError("Test exception")
+        except ValueError:
+            pass
+        
+        # Lock file should still be cleaned up
+        assert not os.path.exists(lock_path)
     
     def test_non_blocking_lock_fails_immediately(self, temp_file):
         """Test non-blocking lock fails immediately when lock is held."""

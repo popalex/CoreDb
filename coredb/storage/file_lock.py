@@ -160,7 +160,11 @@ class FileLock:
     
     def release(self):
         """
-        Release the file lock.
+        Release the file lock and clean up lock file.
+        
+        The lock file is deleted after release to prevent accumulation of
+        stale lock files. If deletion fails (e.g., another process holds the lock),
+        it's silently ignored as the file will be reused or cleaned up later.
         """
         if not self._is_locked or not self._lock_file_handle:
             return
@@ -173,6 +177,9 @@ class FileLock:
             if self._lock_file_handle:
                 self._lock_file_handle.close()
                 self._lock_file_handle = None
+            
+            # Clean up lock file to prevent accumulation
+            self._cleanup_lock_file()
     
     def _ensure_lock_file_exists(self):
         """Create lock file if it doesn't exist."""
@@ -257,6 +264,22 @@ class FileLock:
             fcntl.flock(fd, fcntl.LOCK_UN)
         except OSError:
             pass  # Already unlocked
+    
+    def _cleanup_lock_file(self):
+        """
+        Delete the lock file if it exists.
+        
+        This prevents accumulation of stale lock files. Failures are silently
+        ignored since another process might be using the file, or it may have
+        already been deleted.
+        """
+        try:
+            if os.path.exists(self.lock_filename):
+                os.remove(self.lock_filename)
+                logger.debug(f"Cleaned up lock file: {self.lock_filename}")
+        except OSError as e:
+            # Ignore errors - file might be in use by another process or already deleted
+            logger.debug(f"Could not delete lock file {self.lock_filename}: {e}")
     
     @property
     def is_locked(self) -> bool:
