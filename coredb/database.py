@@ -39,18 +39,26 @@ class Database:
     - QueryExecutor: SELECT queries with joins
     """
     
-    def __init__(self, filename: str, log_values: bool = False):
+    def __init__(
+        self, 
+        filename: str, 
+        log_values: bool = False,
+        lock_timeout: float = 30.0,
+        use_locking: bool = True
+    ):
         """
         Initialize database with all components.
         
         Args:
             filename: Path to database file
             log_values: Whether to log values during insert operations
+            lock_timeout: Maximum time to wait for file lock in seconds (default 30.0)
+            use_locking: Whether to use file locking for concurrent access protection (default True)
         """
         logger.debug(f"Initializing database with file {filename}")
         
         # Core components
-        self.storage = StorageEngine(filename)
+        self.storage = StorageEngine(filename, lock_timeout=lock_timeout, use_locking=use_locking)
         self.storage.load()
         
         self.transactions = TransactionManager(self.storage)

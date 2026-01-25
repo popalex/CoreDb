@@ -76,3 +76,28 @@ class WhereClauseError(SQLParserError):
     def with_sql(self, sql: str) -> "WhereClauseError":
         """Return a new exception with SQL context added."""
         return WhereClauseError(self.message, sql=sql)
+
+
+class DatabaseLockError(Exception):
+    """Exception raised when database file locking fails."""
+    
+    def __init__(self, message: str, filename: str = None):
+        self.message = message
+        self.filename = filename
+        super().__init__(self._format_message())
+    
+    def _format_message(self) -> str:
+        if self.filename:
+            return f"{self.message} (file: {self.filename})"
+        return self.message
+
+
+class DatabaseLockTimeoutError(DatabaseLockError):
+    """Exception raised when lock acquisition times out."""
+    
+    def __init__(self, filename: str, timeout: float):
+        self.timeout = timeout
+        super().__init__(
+            f"Failed to acquire database lock within {timeout} seconds",
+            filename=filename
+        )

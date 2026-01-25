@@ -56,7 +56,7 @@ The database is backed by MessagePack.
 ### High Priority - Robustness
 - [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
-- [ ] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
+- [X] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
 - [ ] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
 - [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
 

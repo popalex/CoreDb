@@ -175,3 +175,5 @@ test_database.db
 
 test_*.db
 test.db
+
+*.lock
