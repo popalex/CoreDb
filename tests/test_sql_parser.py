@@ -381,3 +381,58 @@ def test_select_with_join_where_and_order_by(parser):
     sql = "SELECT users.id, orders.total FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John' ORDER BY orders.total ASC"
     result = parser.parse(sql)
     assert result == SelectQuery("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC")
+
+# LIMIT and OFFSET parser tests
+def test_select_with_limit(parser):
+    """Test parsing SELECT with LIMIT."""
+    sql = "SELECT * FROM users LIMIT 10"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["*"], None, None, None, None, None, "ASC", 10, None)
+
+def test_select_with_offset(parser):
+    """Test parsing SELECT with OFFSET."""
+    sql = "SELECT * FROM users OFFSET 5"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["*"], None, None, None, None, None, "ASC", None, 5)
+
+def test_select_with_limit_and_offset(parser):
+    """Test parsing SELECT with both LIMIT and OFFSET."""
+    sql = "SELECT id, name FROM users LIMIT 10 OFFSET 20"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, None, "ASC", 10, 20)
+
+def test_select_with_where_and_limit(parser):
+    """Test parsing SELECT with WHERE and LIMIT."""
+    sql = "SELECT * FROM users WHERE name='John' LIMIT 5"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["*"], None, None, None, "name='John'", None, "ASC", 5, None)
+
+def test_select_with_order_by_and_limit(parser):
+    """Test parsing SELECT with ORDER BY and LIMIT."""
+    sql = "SELECT * FROM users ORDER BY id DESC LIMIT 3"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["*"], None, None, None, None, "id", "DESC", 3, None)
+
+def test_select_with_order_by_limit_and_offset(parser):
+    """Test parsing SELECT with ORDER BY, LIMIT, and OFFSET."""
+    sql = "SELECT id, name FROM users ORDER BY name ASC LIMIT 5 OFFSET 10"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "name", "ASC", 5, 10)
+
+def test_select_with_where_order_by_limit_offset(parser):
+    """Test parsing SELECT with WHERE, ORDER BY, LIMIT, and OFFSET."""
+    sql = "SELECT * FROM users WHERE id=5 ORDER BY name DESC LIMIT 2 OFFSET 1"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["*"], None, None, None, "id=5", "name", "DESC", 2, 1)
+
+def test_select_with_join_and_limit(parser):
+    """Test parsing SELECT with JOIN and LIMIT."""
+    sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id LIMIT 10"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", None, None, "ASC", 10, None)
+
+def test_select_with_all_clauses(parser):
+    """Test parsing SELECT with JOIN, WHERE, ORDER BY, LIMIT, and OFFSET."""
+    sql = "SELECT users.id, orders.total FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John' ORDER BY orders.total ASC LIMIT 5 OFFSET 2"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC", 5, 2)

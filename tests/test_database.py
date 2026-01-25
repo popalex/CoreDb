@@ -526,3 +526,134 @@ def test_order_by_empty_table(db):
     """Test ORDER BY on empty table returns empty result."""
     result = db.execute("SELECT * FROM users ORDER BY id ASC")
     assert result == []
+
+# LIMIT and OFFSET tests
+def test_limit_basic(db):
+    """Test basic LIMIT functionality."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (4, 'David', 'david@example.com')")
+    
+    result = db.execute("SELECT * FROM users LIMIT 2")
+    assert len(result) == 2
+    assert result == [(1, 'Alice', 'alice@example.com'), (2, 'Bob', 'bob@example.com')]
+
+def test_limit_larger_than_rows(db):
+    """Test LIMIT with value larger than number of rows."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT * FROM users LIMIT 10")
+    assert len(result) == 2
+    assert result == [(1, 'Alice', 'alice@example.com'), (2, 'Bob', 'bob@example.com')]
+
+def test_limit_zero(db):
+    """Test LIMIT 0 returns empty result."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT * FROM users LIMIT 0")
+    assert result == []
+
+def test_offset_basic(db):
+    """Test basic OFFSET functionality."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (4, 'David', 'david@example.com')")
+    
+    result = db.execute("SELECT * FROM users OFFSET 2")
+    assert len(result) == 2
+    assert result == [(3, 'Charlie', 'charlie@example.com'), (4, 'David', 'david@example.com')]
+
+def test_offset_larger_than_rows(db):
+    """Test OFFSET with value larger than number of rows."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT * FROM users OFFSET 10")
+    assert result == []
+
+def test_offset_zero(db):
+    """Test OFFSET 0 returns all rows."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT * FROM users OFFSET 0")
+    assert len(result) == 2
+
+def test_limit_and_offset_combined(db):
+    """Test LIMIT and OFFSET used together."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (4, 'David', 'david@example.com')")
+    db.execute("INSERT INTO users VALUES (5, 'Eve', 'eve@example.com')")
+    
+    result = db.execute("SELECT * FROM users LIMIT 2 OFFSET 1")
+    assert len(result) == 2
+    assert result == [(2, 'Bob', 'bob@example.com'), (3, 'Charlie', 'charlie@example.com')]
+
+def test_limit_offset_with_where(db):
+    """Test LIMIT and OFFSET with WHERE clause."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Alice', 'alice2@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Alice', 'alice3@example.com')")
+    db.execute("INSERT INTO users VALUES (4, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT * FROM users WHERE name='Alice' LIMIT 2 OFFSET 1")
+    assert len(result) == 2
+    assert result == [(2, 'Alice', 'alice2@example.com'), (3, 'Alice', 'alice3@example.com')]
+
+def test_limit_offset_with_order_by(db):
+    """Test LIMIT and OFFSET with ORDER BY clause."""
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (4, 'David', 'david@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT * FROM users ORDER BY name ASC LIMIT 2 OFFSET 1")
+    assert len(result) == 2
+    assert result == [(2, 'Bob', 'bob@example.com'), (3, 'Charlie', 'charlie@example.com')]
+
+def test_limit_offset_pagination(db):
+    """Test pagination using LIMIT and OFFSET."""
+    # Insert 10 rows
+    for i in range(1, 11):
+        db.execute(f"INSERT INTO users VALUES ({i}, 'User{i}', 'user{i}@example.com')")
+    
+    # First page
+    page1 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 0")
+    assert len(page1) == 3
+    assert page1[0] == (1, 'User1', 'user1@example.com')
+    
+    # Second page
+    page2 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 3")
+    assert len(page2) == 3
+    assert page2[0] == (4, 'User4', 'user4@example.com')
+    
+    # Third page
+    page3 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 6")
+    assert len(page3) == 3
+    assert page3[0] == (7, 'User7', 'user7@example.com')
+    
+    # Fourth page (partial)
+    page4 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 9")
+    assert len(page4) == 1
+    assert page4[0] == (10, 'User10', 'user10@example.com')
+
+def test_limit_with_select_columns(db):
+    """Test LIMIT with specific column selection."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT name, email FROM users LIMIT 2")
+    assert len(result) == 2
+    assert result == [('Alice', 'alice@example.com'), ('Bob', 'bob@example.com')]
+
+def test_limit_offset_empty_table(db):
+    """Test LIMIT and OFFSET on empty table."""
+    result = db.execute("SELECT * FROM users LIMIT 5 OFFSET 2")
+    assert result == []

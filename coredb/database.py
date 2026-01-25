@@ -87,7 +87,7 @@ class Database:
         # command, *args = parsed
 
         if isinstance(parsed, SelectQuery):
-            return self.select(parsed.table, parsed.columns, parsed.join_type, parsed.join_table, parsed.join_condition, parsed.where_clause, parsed.order_by, parsed.order_direction)
+            return self.select(parsed.table, parsed.columns, parsed.join_type, parsed.join_table, parsed.join_condition, parsed.where_clause, parsed.order_by, parsed.order_direction, parsed.limit, parsed.offset)
         elif isinstance(parsed, InsertQuery):
             return self.insert(parsed.table, parsed.columns, parsed.values)
         elif isinstance(parsed, UpdateQuery):
@@ -409,7 +409,7 @@ class Database:
         if save:
             self._save()
     
-    def select(self, table: str, columns: list, join_type: Optional[str] = None, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None, order_by: Optional[str] = None, order_direction: str = 'ASC') -> List[Tuple]:
+    def select(self, table: str, columns: list, join_type: Optional[str] = None, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None, order_by: Optional[str] = None, order_direction: str = 'ASC', limit: Optional[int] = None, offset: Optional[int] = None) -> List[Tuple]:
         logger.debug(f"Selecting columns {columns} from table {table}")
 
         # Use the current transaction state or the main database
@@ -521,6 +521,12 @@ class Database:
             
             # NULLs always come first
             result = none_rows + non_none_rows
+
+        # Apply OFFSET and LIMIT
+        if offset is not None:
+            result = result[offset:]
+        if limit is not None:
+            result = result[:limit]
 
         return result
     

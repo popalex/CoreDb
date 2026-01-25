@@ -20,7 +20,6 @@ The database is backed by MessagePack.
 
 ### High Priority - Quick Wins
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
-- [ ] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
 
 ### High Priority - Core SQL Features
 - [ ] **Aggregate Functions**: Add support for aggregate functions like COUNT, SUM, AVG, MIN, and MAX.
@@ -41,6 +40,8 @@ The database is backed by MessagePack.
 - [X] Transactions: Add support for transactions to ensure atomicity, consistency, isolation, and durability (ACID properties). (just basic support)
 - [X] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
 - [X] Constraints: NOT NULL and UNIQUE constraints
+- [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
+- [X] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
 
 ## Improvements:
 

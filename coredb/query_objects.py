@@ -9,7 +9,8 @@ class SelectQuery(Query):
     def __init__(self, table: str, columns: List[str], join_type: Optional[str] = None, 
                  join_table: Optional[str] = None, join_condition: Optional[str] = None, 
                  where_clause: Optional[str] = None, order_by: Optional[str] = None,
-                 order_direction: str = 'ASC'):
+                 order_direction: str = 'ASC', limit: Optional[int] = None, 
+                 offset: Optional[int] = None):
         self.table = table
         self.columns = columns
         self.join_type = join_type
@@ -18,12 +19,14 @@ class SelectQuery(Query):
         self.where_clause = where_clause
         self.order_by = order_by
         self.order_direction = order_direction.upper()
+        self.limit = limit
+        self.offset = offset
 
     def __repr__(self):
         return (f"SelectQuery(table={self.table}, columns={self.columns}, join_type={self.join_type}, "
                 f"join_table={self.join_table}, join_condition={self.join_condition}, "
                 f"where_clause={self.where_clause}, order_by={self.order_by}, "
-                f"order_direction={self.order_direction})")
+                f"order_direction={self.order_direction}, limit={self.limit}, offset={self.offset})")
     
     def __eq__(self, value):
         if not isinstance(value, SelectQuery):
@@ -36,7 +39,9 @@ class SelectQuery(Query):
             self.join_condition == value.join_condition and
             self.where_clause == value.where_clause and
             self.order_by == value.order_by and
-            self.order_direction == value.order_direction
+            self.order_direction == value.order_direction and
+            self.limit == value.limit and
+            self.offset == value.offset
         )
 
 # You can add other query objects here, such as:

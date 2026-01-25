@@ -224,7 +224,7 @@ class SQLParser:
             raise InvalidSQLStatementError("Invalid SELECT statement. WHERE clause is empty")
 
         # match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
-        match = re.match(r"select (.+?) from (\w+)(?:\s+(inner|left|right|cross)?\s*join\s+(\w+)(?:\s+on\s+(.+?))?)?(?:\s+where\s+(.+?))?(?:\s+order\s+by\s+(\S+)(?:\s+(asc|desc))?)?$", sql, re.IGNORECASE)
+        match = re.match(r"select (.+?) from (\w+)(?:\s+(inner|left|right|cross)?\s*join\s+(\w+)(?:\s+on\s+(.+?))?)?(?:\s+where\s+(.+?))?(?:\s+order\s+by\s+(\S+)(?:\s+(asc|desc))?)?(?:\s+limit\s+(\d+))?(?:\s+offset\s+(\d+))?$", sql, re.IGNORECASE)
         if not match:
             raise InvalidSQLStatementError("Invalid SELECT statement")
         
@@ -239,8 +239,10 @@ class SQLParser:
         where_clause = match.group(6)
         order_by = match.group(7)
         order_direction = match.group(8).upper() if match.group(8) else 'ASC'
+        limit = int(match.group(9)) if match.group(9) else None
+        offset = int(match.group(10)) if match.group(10) else None
         # return ("select", table, columns, join_type, join_table, join_condition, where_clause)
-        return SelectQuery(table, columns, join_type, join_table, join_condition, where_clause, order_by, order_direction)
+        return SelectQuery(table, columns, join_type, join_table, join_condition, where_clause, order_by, order_direction, limit, offset)
 
     def _parse_update(self, sql: str) -> UpdateQuery:
 
