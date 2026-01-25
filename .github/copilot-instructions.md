@@ -76,9 +76,14 @@ Run tests: `pytest` (assumes pytest installed from requirements.txt)
 
 ### Running the Demo
 ```powershell
-python app.py
+python examples/app.py
 ```
 Demonstrates: table creation, inserts, deletes, index benchmarking (400K rows)
+
+### Examples Folder
+The `examples/` directory contains demonstration scripts:
+- `app.py` - Main demo showing core features and benchmarking
+- `order_by_example.py` - Demonstrates ORDER BY functionality with various scenarios
 
 ### Common Operations
 
@@ -88,11 +93,21 @@ Demonstrates: table creation, inserts, deletes, index benchmarking (400K rows)
 3. Add handler in `Database.execute()` dispatcher
 4. Implement method in [coredb/database.py](coredb/database.py)
 5. Write tests in `tests/test_database.py`
+6. **Update README**: Mark the feature as completed by checking the box `[X]` - do NOT remove the line from TODO section, just move it to Completed section
 
 **Add constraint:**
 - Modify column metadata in `create_table()`
 - Add validation in `insert_row()` before row creation
 - See NOT NULL/UNIQUE implementations as examples
+
+## Documentation Guidelines
+
+### Updating README
+When completing a feature from the TODO list:
+1. **Check the box** by changing `[ ]` to `[X]` 
+2. **Move the entire line** from the TODO section to the "Completed ✓" section
+3. **Do NOT delete** the line - preserve it in the Completed section for historical tracking
+4. Keep the checkbox format consistent with existing completed items
 
 ## Project-Specific Conventions
 

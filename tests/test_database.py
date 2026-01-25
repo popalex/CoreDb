@@ -430,3 +430,99 @@ def test_createindex_and_coldef_repr():
     assert "BeginTransactionQuery" in rbt
     assert "CommitTransactionQuery" in rcm
     assert "RollbackTransactionQuery" in rrb
+
+# ========== ORDER BY Tests ==========
+
+def test_order_by_asc_numeric(db):
+    """Test ORDER BY with numeric column in ascending order."""
+    db.execute("INSERT INTO users VALUES (3, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (1, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT id, name FROM users ORDER BY id ASC")
+    assert result == [(1, 'Bob'), (2, 'Charlie'), (3, 'Alice')]
+
+def test_order_by_desc_numeric(db):
+    """Test ORDER BY with numeric column in descending order."""
+    db.execute("INSERT INTO users VALUES (3, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (1, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT id, name FROM users ORDER BY id DESC")
+    assert result == [(3, 'Alice'), (2, 'Charlie'), (1, 'Bob')]
+
+def test_order_by_asc_string(db):
+    """Test ORDER BY with string column in ascending order."""
+    db.execute("INSERT INTO users VALUES (1, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT id, name FROM users ORDER BY name ASC")
+    assert result == [(2, 'Alice'), (3, 'Bob'), (1, 'Charlie')]
+
+def test_order_by_desc_string(db):
+    """Test ORDER BY with string column in descending order."""
+    db.execute("INSERT INTO users VALUES (1, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Bob', 'bob@example.com')")
+    
+    result = db.execute("SELECT id, name FROM users ORDER BY name DESC")
+    assert result == [(1, 'Charlie'), (3, 'Bob'), (2, 'Alice')]
+
+def test_order_by_default_asc(db):
+    """Test ORDER BY defaults to ASC when direction not specified."""
+    db.execute("INSERT INTO users VALUES (3, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (1, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT id, name FROM users ORDER BY id")
+    assert result == [(1, 'Bob'), (2, 'Charlie'), (3, 'Alice')]
+
+def test_order_by_with_where(db):
+    """Test ORDER BY combined with WHERE clause."""
+    db.execute("INSERT INTO users VALUES (3, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (1, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Charlie', 'charlie@example.com')")
+    db.execute("INSERT INTO users VALUES (4, 'Alice', 'alice2@example.com')")
+    
+    result = db.execute("SELECT id, name, email FROM users WHERE name='Alice' ORDER BY id DESC")
+    assert result == [(4, 'Alice', 'alice2@example.com'), (3, 'Alice', 'alice@example.com')]
+
+def test_order_by_with_null_values(db):
+    """Test ORDER BY handles NULL values correctly (NULLs should be sorted first)."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', NULL)")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT name, email FROM users ORDER BY email ASC")
+    assert result == [('Bob', None), ('Alice', 'alice@example.com'), ('Charlie', 'charlie@example.com')]
+
+def test_order_by_with_null_values_desc(db):
+    """Test ORDER BY DESC with NULL values (NULLs should still be sorted first)."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', NULL)")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT name, email FROM users ORDER BY email DESC")
+    assert result == [('Bob', None), ('Charlie', 'charlie@example.com'), ('Alice', 'alice@example.com')]
+
+def test_order_by_all_columns(db):
+    """Test ORDER BY with SELECT *."""
+    db.execute("INSERT INTO users VALUES (3, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (1, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Charlie', 'charlie@example.com')")
+    
+    result = db.execute("SELECT * FROM users ORDER BY name ASC")
+    assert result == [(3, 'Alice', 'alice@example.com'), (1, 'Bob', 'bob@example.com'), (2, 'Charlie', 'charlie@example.com')]
+
+def test_order_by_nonexistent_column(db):
+    """Test ORDER BY with column not in SELECT list raises error."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    
+    with pytest.raises(InvalidSQLStatementError):
+        db.execute("SELECT name FROM users ORDER BY id")
+
+def test_order_by_empty_table(db):
+    """Test ORDER BY on empty table returns empty result."""
+    result = db.execute("SELECT * FROM users ORDER BY id ASC")
+    assert result == []

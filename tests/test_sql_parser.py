@@ -343,3 +343,41 @@ def test_select_with_cross_join_simple(parser):
     sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders"
     result = parser.parse(sql)
     assert result == SelectQuery("users", ["users.id", "orders.id"], "cross", "orders", None, None)
+
+# ========== ORDER BY Parser Tests ==========
+
+def test_select_with_order_by_asc(parser):
+    sql = "SELECT id, name FROM users ORDER BY id ASC"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "id", "ASC")
+
+def test_select_with_order_by_desc(parser):
+    sql = "SELECT id, name FROM users ORDER BY name DESC"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "name", "DESC")
+
+def test_select_with_order_by_default(parser):
+    """Test ORDER BY defaults to ASC when no direction specified."""
+    sql = "SELECT id, name FROM users ORDER BY id"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "id", "ASC")
+
+def test_select_with_order_by_and_where(parser):
+    sql = "SELECT id, name FROM users WHERE id=5 ORDER BY name DESC"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["id", "name"], None, None, None, "id=5", "name", "DESC")
+
+def test_select_with_order_by_all_columns(parser):
+    sql = "SELECT * FROM users ORDER BY name ASC"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["*"], None, None, None, None, "name", "ASC")
+
+def test_select_with_join_and_order_by(parser):
+    sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id ORDER BY users.id DESC"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", None, "users.id", "DESC")
+
+def test_select_with_join_where_and_order_by(parser):
+    sql = "SELECT users.id, orders.total FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John' ORDER BY orders.total ASC"
+    result = parser.parse(sql)
+    assert result == SelectQuery("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC")

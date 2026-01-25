@@ -19,7 +19,7 @@ The database is backed by MessagePack.
 ## TODO (Prioritized):
 
 ### High Priority - Quick Wins
-- [ ] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
+- [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
 - [ ] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
 
 ### High Priority - Core SQL Features

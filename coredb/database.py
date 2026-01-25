@@ -87,7 +87,7 @@ class Database:
         # command, *args = parsed
 
         if isinstance(parsed, SelectQuery):
-            return self.select(parsed.table, parsed.columns, parsed.join_type, parsed.join_table, parsed.join_condition, parsed.where_clause)
+            return self.select(parsed.table, parsed.columns, parsed.join_type, parsed.join_table, parsed.join_condition, parsed.where_clause, parsed.order_by, parsed.order_direction)
         elif isinstance(parsed, InsertQuery):
             return self.insert(parsed.table, parsed.columns, parsed.values)
         elif isinstance(parsed, UpdateQuery):
@@ -409,7 +409,7 @@ class Database:
         if save:
             self._save()
     
-    def select(self, table: str, columns: list, join_type: Optional[str] = None, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None) -> List[Tuple]:
+    def select(self, table: str, columns: list, join_type: Optional[str] = None, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None, order_by: Optional[str] = None, order_direction: str = 'ASC') -> List[Tuple]:
         logger.debug(f"Selecting columns {columns} from table {table}")
 
         # Use the current transaction state or the main database
@@ -497,6 +497,30 @@ class Database:
         # Create result tuples with selected columns
         for row in filtered_rows:
             result.append(tuple(row.get(col) for col in columns))
+
+        # Apply ORDER BY if specified
+        if order_by:
+            # Handle table-qualified column names (e.g., table.column)
+            order_column = order_by
+            
+            # Find the index of the order_by column in the result columns
+            try:
+                col_index = columns.index(order_column)
+            except ValueError:
+                raise InvalidSQLStatementError(f"ORDER BY column '{order_column}' not in SELECT columns")
+            
+            # Sort the result by the specified column
+            # Strategy: Separate None and non-None values, sort non-None, then concatenate
+            reverse = (order_direction.upper() == 'DESC')
+            
+            none_rows = [row for row in result if row[col_index] is None]
+            non_none_rows = [row for row in result if row[col_index] is not None]
+            
+            # Sort non-None rows
+            non_none_rows.sort(key=lambda row: row[col_index], reverse=reverse)
+            
+            # NULLs always come first
+            result = none_rows + non_none_rows
 
         return result
     
