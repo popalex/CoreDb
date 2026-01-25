@@ -1,0 +1,124 @@
+# CoreDb AI Coding Agent Instructions
+
+## Project Overview
+CoreDb is an educational in-memory SQL database implemented in Python with MessagePack persistence. It implements core RDBMS features: tables, indexes, transactions, joins, and constraints.
+
+## Architecture
+
+### Three-Layer Design
+1. **SQL Parser** ([coredb/sql_parser.py](coredb/sql_parser.py)) - Converts SQL strings to Query objects
+2. **Query Objects** ([coredb/query_objects.py](coredb/query_objects.py)) - Typed representations of SQL commands
+3. **Database Engine** ([coredb/database.py](coredb/database.py)) - Executes queries, manages storage
+
+### Data Flow
+```
+SQL string → SQLParser.parse() → Query object → Database.execute() → Result
+```
+
+### Storage Model
+- **In-memory**: Dictionary-based tables with rows stored as dicts
+- **Persistence**: MessagePack serialization (switched from JSON for performance)
+- **State structure**: `{tables: {...}, indexes: {...}, index_names: {...}}`
+- **Indexes**: Hash-based lookups mapping values to row indices
+
+## Critical Patterns
+
+### Transaction Implementation
+- Uses **copy-on-write snapshots** - each transaction level maintains a full state copy
+- Stack-based: `self._transactions` is a list of state dictionaries
+- Nested transactions merge up on commit, discard on rollback
+- All operations check `if self._transactions` to operate on transaction state vs. main state
+- **Only commit** to outermost transaction triggers `_save()`
+
+Example from [coredb/database.py](coredb/database.py):
+```python
+current_state = self._transactions[-1] if self._transactions else {
+    'tables': self._tables, 'indexes': self._indexes, ...
+}
+```
+
+### Index Management
+- **Primary keys**: Automatically maintain sorted order (see `create_primary_key()`)
+- **Regular indexes**: Hash maps in `self._indexes[table][column][value] = [row_indices]`
+- **Unique constraints**: Special indexes enforced during insert
+- Indexes require manual rebuilding after updates (see `_update_index()`)
+
+### Query Parsing Pattern
+All parsers in [coredb/sql_parser.py](coredb/sql_parser.py) follow:
+1. Regex match for structure validation
+2. Extract components
+3. Return typed Query object (never tuples)
+4. Raise `InvalidSQLStatementError` for syntax errors
+
+### Error Hierarchy
+```
+SQLParserError (base)
+├── InvalidSQLStatementError (syntax/semantic errors)
+├── IntegrityError (constraint violations)
+└── UnsupportedSQLOperationError (unimplemented features)
+```
+
+## Testing Approach
+
+### Test Organization
+- `test_database.py` - Core CRUD operations, constraints, batch inserts
+- `test_sql_parser.py` - Parser validation, edge cases
+- `test_transactions.py` - Transaction isolation, rollback behavior
+
+### Key Test Patterns
+- **Fixtures**: Use `@pytest.fixture` to create clean DB per test
+- **Batch limits**: `_MAX_BATCH_INSERT_SIZE = 4000` enforced in tests
+- **Constraint testing**: Tests verify `IntegrityError` for unique/not-null violations
+
+Run tests: `pytest` (assumes pytest installed from requirements.txt)
+
+## Development Workflows
+
+### Running the Demo
+```powershell
+python app.py
+```
+Demonstrates: table creation, inserts, deletes, index benchmarking (400K rows)
+
+### Common Operations
+
+**Add new SQL command:**
+1. Create Query class in [coredb/query_objects.py](coredb/query_objects.py)
+2. Add `_parse_<command>()` in [coredb/sql_parser.py](coredb/sql_parser.py)
+3. Add handler in `Database.execute()` dispatcher
+4. Implement method in [coredb/database.py](coredb/database.py)
+5. Write tests in `tests/test_database.py`
+
+**Add constraint:**
+- Modify column metadata in `create_table()`
+- Add validation in `insert_row()` before row creation
+- See NOT NULL/UNIQUE implementations as examples
+
+## Project-Specific Conventions
+
+### Code Style
+- Use `logger.debug()` liberally (already configured at module level)
+- Private methods prefixed with `_` (e.g., `_save()`, `_load()`)
+- Type hints required for public methods
+- Docstrings use Google style with Args/Returns
+
+### Naming
+- Tables/columns: lowercase identifiers
+- Index names: `{table}_{column}_idx` or custom via `CREATE INDEX ix_name`
+- Query objects: PascalCase ending in "Query"
+
+### State Management Rules
+1. **Always** check `if self._transactions` before modifying state
+2. **Never** call `_save()` inside transactions
+3. **Rebuild indexes** after bulk operations (not automatic)
+
+## Known Limitations
+- No query optimizer (sequential scans for non-indexed columns)
+- WHERE clauses only support simple equality (`=`) and comparison operators
+- JOINs implemented but limited to INNER/LEFT on single conditions
+- No aggregate functions (COUNT, SUM, etc.) - see TODO in [readme.md](readme.md)
+
+## External Dependencies
+- `msgpack` - Binary serialization (faster than JSON)
+- `pytest` - Testing framework
+- `coverage` - Test coverage reporting
