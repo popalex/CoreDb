@@ -47,13 +47,14 @@ The database is backed by MessagePack.
 - [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
 - [X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators 
 - [X] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
+- [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
 
 ## Improvements:
 ### Critical - Code Quality Issues
 - [X] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
 
 ### High Priority - Robustness
-- [ ] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
+- [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
 - [ ] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [ ] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
 - [ ] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.

@@ -18,7 +18,7 @@ from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
 from coredb.sql_parser import SQLParser
 from coredb.storage import StorageEngine
 from coredb.transactions import TransactionManager
-from coredb.validation import ConstraintValidator, TypeSystem
+from coredb.validation import ConstraintValidator, TypeSystem, SchemaValidator
 from coredb.where_clause import WhereClauseEvaluator
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,7 @@ class Database:
         self.index_manager = IndexManager(self.storage, self.transactions)
         self.type_system = TypeSystem()
         self.constraint_validator = ConstraintValidator(self.type_system)
+        self.schema_validator = SchemaValidator(self.transactions.get_current_state)
         
         # Executors
         self.ddl_executor = DDLExecutor(
@@ -119,6 +120,9 @@ class Database:
         parsed = self.parser.parse(query)
         if not parsed:
             raise InvalidSQLStatementError("Failed to parse SQL query")
+        
+        # Validate schema before execution (improves error messages)
+        self.schema_validator.validate_query(parsed, original_sql=query)
         
         # Route to appropriate executor
         if isinstance(parsed, SelectQuery):
