@@ -141,9 +141,7 @@ class SchemaValidator:
                         f"Column count mismatch: {len(query.columns)} columns specified "
                         f"but {len(value_tuple)} values provided"
                     )
-                    if original_sql:
-                        error_msg += f"\nSQL: {original_sql}"
-                    raise InvalidSQLStatementError(error_msg)
+                    raise InvalidSQLStatementError(error_msg, sql=original_sql)
         else:
             # If no columns specified, values must match all table columns
             for value_tuple in query.values:
@@ -152,9 +150,7 @@ class SchemaValidator:
                         f"Column count mismatch: table {query.table} has {len(table_columns)} columns "
                         f"but {len(value_tuple)} values provided"
                     )
-                    if original_sql:
-                        error_msg += f"\nSQL: {original_sql}"
-                    raise InvalidSQLStatementError(error_msg)
+                    raise InvalidSQLStatementError(error_msg, sql=original_sql)
     
     def _validate_update(self, query: UpdateQuery, original_sql: str = None):
         """
@@ -218,9 +214,7 @@ class SchemaValidator:
         """
         if table not in current_state['tables']:
             error_msg = f"Table '{table}' does not exist"
-            if original_sql:
-                error_msg += f"\nSQL: {original_sql}"
-            raise InvalidSQLStatementError(error_msg)
+            raise InvalidSQLStatementError(error_msg, sql=original_sql)
     
     def _check_column_exists(self, table: str, column: str, current_state: dict, 
                             original_sql: str = None):
@@ -238,9 +232,7 @@ class SchemaValidator:
         """
         if table not in current_state['tables']:
             error_msg = f"Table '{table}' does not exist"
-            if original_sql:
-                error_msg += f"\nSQL: {original_sql}"
-            raise InvalidSQLStatementError(error_msg)
+            raise InvalidSQLStatementError(error_msg, sql=original_sql)
         
         table_columns = [col['name'] for col in current_state['tables'][table]['columns']]
         if column not in table_columns:
@@ -248,9 +240,7 @@ class SchemaValidator:
                 f"Column '{column}' does not exist in table '{table}'. "
                 f"Available columns: {', '.join(table_columns)}"
             )
-            if original_sql:
-                error_msg += f"\nSQL: {original_sql}"
-            raise InvalidSQLStatementError(error_msg)
+            raise InvalidSQLStatementError(error_msg, sql=original_sql)
     
     def _validate_where_clause_columns(self, table: str, where_clause: str, 
                                       current_state: dict, original_sql: str = None,
@@ -338,9 +328,7 @@ class SchemaValidator:
             # Validate table exists (should be one of the join tables)
             if table_name not in current_state['tables']:
                 error_msg = f"Table '{table_name}' referenced in JOIN condition does not exist"
-                if original_sql:
-                    error_msg += f"\nSQL: {original_sql}"
-                raise InvalidSQLStatementError(error_msg)
+                raise InvalidSQLStatementError(error_msg, sql=original_sql)
             
             # Validate column exists in that table
             self._check_column_exists(table_name, col_name, current_state, original_sql)

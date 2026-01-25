@@ -43,11 +43,11 @@ The database is backed by MessagePack.
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
 - [X] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
 - [X] **Type System Consistency**: Centralized type validation/conversion with `_cast_value()` method, proper constraint validation, and comprehensive error handling.
+- [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [X] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
 - [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
 - [X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators 
 - [X] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
-- [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
 
 ## Improvements:
 ### Critical - Code Quality Issues
@@ -55,7 +55,7 @@ The database is backed by MessagePack.
 
 ### High Priority - Robustness
 - [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
-- [ ] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
+- [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [ ] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
 - [ ] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
 - [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.

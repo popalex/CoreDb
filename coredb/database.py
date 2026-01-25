@@ -8,7 +8,7 @@ delegating to specialized managers and executors for different operations.
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from coredb.exceptions import InvalidSQLStatementError
+from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
@@ -117,61 +117,68 @@ class Database:
         """
         logger.debug(f"Executing SQL query: {query}")
         
-        parsed = self.parser.parse(query)
-        if not parsed:
-            raise InvalidSQLStatementError("Failed to parse SQL query")
-        
-        # Validate schema before execution (improves error messages)
-        self.schema_validator.validate_query(parsed, original_sql=query)
-        
-        # Route to appropriate executor
-        if isinstance(parsed, SelectQuery):
-            return self.query_executor.select(
-                parsed.table, parsed.columns, parsed.join_type, parsed.join_table,
-                parsed.join_condition, parsed.where_clause, parsed.order_by,
-                parsed.order_direction, parsed.limit, parsed.offset
-            )
-        
-        elif isinstance(parsed, InsertQuery):
-            return self.dml_executor.insert(parsed.table, parsed.columns, parsed.values)
-        
-        elif isinstance(parsed, UpdateQuery):
-            return self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause)
-        
-        elif isinstance(parsed, DeleteQuery):
-            return self.dml_executor.delete(parsed.table, parsed.where_clause)
-        
-        elif isinstance(parsed, CreateTableQuery):
-            return self.ddl_executor.create_table(parsed.table, parsed.columns)
-        
-        elif isinstance(parsed, CreateIndexQuery):
-            current_state = self.transactions.get_current_state()
-            self.index_manager.create_index(
-                parsed.table, parsed.column, current_state, parsed.index
-            )
-            if not self.transactions.is_in_transaction():
-                self.storage.save()
-        
-        elif isinstance(parsed, DropTableQuery):
-            return self.ddl_executor.drop_table(parsed.table)
-        
-        elif isinstance(parsed, DropIndexQuery):
-            current_state = self.transactions.get_current_state()
-            self.index_manager.drop_index(parsed.index, current_state)
-            if not self.transactions.is_in_transaction():
-                self.storage.save()
-        
-        elif isinstance(parsed, BeginTransactionQuery):
-            return self.transactions.begin_transaction()
-        
-        elif isinstance(parsed, CommitTransactionQuery):
-            return self.transactions.commit_transaction()
-        
-        elif isinstance(parsed, RollbackTransactionQuery):
-            return self.transactions.rollback_transaction()
-        
-        else:
-            raise InvalidSQLStatementError("Unsupported SQL command")
+        try:
+            parsed = self.parser.parse(query)
+            if not parsed:
+                raise InvalidSQLStatementError("Failed to parse SQL query", sql=query)
+            
+            # Validate schema before execution (improves error messages)
+            self.schema_validator.validate_query(parsed, original_sql=query)
+            
+            # Route to appropriate executor
+            if isinstance(parsed, SelectQuery):
+                return self.query_executor.select(
+                    parsed.table, parsed.columns, parsed.join_type, parsed.join_table,
+                    parsed.join_condition, parsed.where_clause, parsed.order_by,
+                    parsed.order_direction, parsed.limit, parsed.offset
+                )
+            
+            elif isinstance(parsed, InsertQuery):
+                return self.dml_executor.insert(parsed.table, parsed.columns, parsed.values)
+            
+            elif isinstance(parsed, UpdateQuery):
+                return self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause)
+            
+            elif isinstance(parsed, DeleteQuery):
+                return self.dml_executor.delete(parsed.table, parsed.where_clause)
+            
+            elif isinstance(parsed, CreateTableQuery):
+                return self.ddl_executor.create_table(parsed.table, parsed.columns)
+            
+            elif isinstance(parsed, CreateIndexQuery):
+                current_state = self.transactions.get_current_state()
+                self.index_manager.create_index(
+                    parsed.table, parsed.column, current_state, parsed.index
+                )
+                if not self.transactions.is_in_transaction():
+                    self.storage.save()
+            
+            elif isinstance(parsed, DropTableQuery):
+                return self.ddl_executor.drop_table(parsed.table)
+            
+            elif isinstance(parsed, DropIndexQuery):
+                current_state = self.transactions.get_current_state()
+                self.index_manager.drop_index(parsed.index, current_state)
+                if not self.transactions.is_in_transaction():
+                    self.storage.save()
+            
+            elif isinstance(parsed, BeginTransactionQuery):
+                return self.transactions.begin_transaction()
+            
+            elif isinstance(parsed, CommitTransactionQuery):
+                return self.transactions.commit_transaction()
+            
+            elif isinstance(parsed, RollbackTransactionQuery):
+                return self.transactions.rollback_transaction()
+            
+            else:
+                raise InvalidSQLStatementError("Unsupported SQL command", sql=query)
+                
+        except SQLParserError as e:
+            # Re-raise with SQL context if not already present
+            if e.sql is None:
+                raise e.with_sql(query)
+            raise
     
     # Direct API methods for backward compatibility and convenience
     
