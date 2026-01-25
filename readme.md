@@ -16,70 +16,77 @@ The database is backed by MessagePack.
 - Update rows in tables based on conditions.
 - Delete rows from tables based on conditions.
 
-## TODO:
+## TODO (Prioritized):
 
+### High Priority - Quick Wins
+- [ ] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
+- [ ] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
+
+### High Priority - Core SQL Features
+- [ ] **Aggregate Functions**: Add support for aggregate functions like COUNT, SUM, AVG, MIN, and MAX.
+- [ ] **Group By**: Add support for the GROUP BY clause to group rows that have the same values in specified columns.
+
+### Medium Priority - Enhanced WHERE Clause
+- [ ] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
+- [ ] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
+
+### Lower Priority - Complex Constraints
+- [ ] **Foreign Keys**: Implement foreign key constraints with CASCADE behaviors.
+    - [ ] ON DELETE CASCADE/SET NULL/RESTRICT
+    - [ ] ON UPDATE CASCADE/SET NULL/RESTRICT
+
+### Completed ✓
 - [X] Indexing: Implement indexing to improve the performance of SELECT queries.
-
 - [X] Primary Keys: Implement support Primary Keys
-
 - [X] Transactions: Add support for transactions to ensure atomicity, consistency, isolation, and durability (ACID properties). (just basic support)
-
 - [X] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
-
-- [ ] Constraints: Implement constraints such as foreign keys, unique constraints, and not-null constraints.
-    - [X] NOT NULL
-    - [ ] FK
-    - [X] Unique
-
-- [ ] Aggregate Functions: Add support for aggregate functions like COUNT, SUM, AVG, MIN, and MAX.
-
-- [ ] Order By: Implement the ORDER BY clause to allow sorting of query results.
-
-- [ ] Group By: Add support for the GROUP BY clause to group rows that have the same values in specified columns.
-
-- [ ] Limit and Offset: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
+- [X] Constraints: NOT NULL and UNIQUE constraints
 
 ## Improvements:
 
-- [ ] Hybrid Storage Models: Support both row-based and columnar storage for different types of workloads, allowing users to optimize for transactional or analytical queries as needed.
+### Critical - Code Quality Issues
+- [ ] **Type System Consistency**: Centralize type validation/conversion in a `_cast_value(value, column_type)` method to fix scattered type coercion across insert/update methods.
+- [ ] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`).
+- [ ] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
+- [ ] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
 
-- [ ] Versioning and Temporal Data: Implement built-in support for versioning of data and temporal queries, allowing users to easily track changes over time and query historical states of the data.
+### High Priority - Robustness
+- [ ] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
+- [ ] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
+- [ ] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
+- [ ] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
+- [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
 
-- [ ] Advanced Security Features: Integrate features such as role-based access control, data encryption at rest and in transit, and advanced auditing capabilities to enhance data security.
-  
-- [ ] Integrated Machine Learning: Provide built-in machine learning capabilities that allow users to run predictive analytics directly within the database using SQL-like syntax.
+### High Priority - Performance
+- [ ] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
+- [ ] **Join Optimization**: Implement hash joins for equi-joins and sort-merge joins (current nested loop is O(n*m)).
+- [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.
 
-- [ ] Custom Data Types: Allow users to define custom data types and functions, enhancing flexibility and enabling the database to handle more specialized use cases.
+### Medium Priority - Architecture
+- [ ] **Separation of Concerns**: Refactor 742-line Database class into:
+  - `QueryExecutor` - handles query execution
+  - `StorageEngine` - handles persistence  
+  - `IndexManager` - manages indexes
+  - `TransactionManager` - transaction lifecycle
+- [ ] **Configuration Management**: Move magic numbers (`_MAX_BATCH_INSERT_SIZE = 4000`) to config file.
+- [ ] **Structured Logging**: Add query execution timing and consistent debug logging across all operations.
 
-- [ ] Native JSON/XML Support: Offer advanced support for JSON and XML data types with powerful querying capabilities, including indexing and manipulation functions.
+### Medium Priority - Testing
+- [ ] **Test Coverage Expansion**: Add tests for edge cases (empty tables, NULL in indexes, concurrent transactions, large datasets).
+- [ ] **Performance Benchmarks**: Integrate benchmark tests into test suite with performance regression detection.
+- [ ] **Property-Based Testing**: Use hypothesis library for automated edge case discovery.
 
-- [ ] Real-time Analytics: Implement features that enable real-time data processing and analytics, such as streaming data ingestion and immediate query results.
-
-- [ ] Dynamic Indexing: Allow for automatic or dynamic indexing based on query patterns and usage metrics, optimizing performance without manual intervention.
-
-- [ ] Multi-Model Capabilities: Support multiple data models (e.g., relational, graph, document) within the same database, enabling users to choose the best model for their specific use cases.
-
-- [ ] User-Friendly Query Interface: Develop a more intuitive query language or a visual query builder that simplifies complex queries for users who may not be SQL experts.
-
-- [ ] Built-in Data Governance: Provide tools for data lineage, quality checks, and compliance tracking, making it easier for organizations to manage their data governance needs.
-
-- [ ] Extensible Plugins: Create a plugin architecture that allows third-party developers to extend the database's capabilities with custom functions, connectors, and tools.
-
-- [ ] Comprehensive Monitoring and Analytics: Integrate advanced monitoring tools that provide insights into performance, query optimization, and system health, with actionable recommendations.
-
-- [ ] Multi-Tenancy Support: Design the database to handle multiple tenants with strong isolation and security features, making it ideal for SaaS applications.
-
-- [ ] Geospatial Capabilities: If applicable, enhance support for geospatial data types and queries, enabling spatial analysis and location-based services.
-
-- [ ] Enhanced Caching Mechanisms: Implement intelligent caching strategies that improve read performance and reduce load on the database.
-
-- [ ] Seamless Cloud Integration: Create features that facilitate easy migration to and from cloud environments, including support for hybrid cloud architectures.
-
-- [ ] Collaborative Features: Introduce features that allow multiple users to collaborate on database queries or data management tasks in real-time.
-
-- [ ] Automated Maintenance: Implement self-tuning capabilities that automatically optimize performance and manage resources based on usage patterns.
-
-- [ ] Community-driven Development: Foster an open-source community around your database, encouraging user contributions and feedback to drive feature development.
+### Future - Advanced Features
+- [ ] **Hybrid Storage Models**: Support both row-based and columnar storage for different workloads.
+- [ ] **Versioning and Temporal Data**: Built-in support for tracking changes over time and querying historical states.
+- [ ] **Advanced Security**: Role-based access control, data encryption at rest/in transit, auditing.
+- [ ] **Native JSON/XML Support**: Advanced support for semi-structured data with indexing capabilities.
+- [ ] **Dynamic Indexing**: Automatic indexing based on query patterns and usage metrics.
+- [ ] **Multi-Model Capabilities**: Support relational, graph, and document models in same database.
+- [ ] **Comprehensive Monitoring**: Built-in performance insights and query optimization recommendations.
+- [ ] **Geospatial Capabilities**: Support for geospatial data types and spatial queries.
+- [ ] **Enhanced Caching**: Intelligent caching strategies for improved read performance.
+- [ ] **Extensible Plugins**: Plugin architecture for third-party extensions and custom functions.
 
 ## Setup
 
