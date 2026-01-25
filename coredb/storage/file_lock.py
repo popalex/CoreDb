@@ -118,53 +118,53 @@ class FileLock:
         
         start_time = time.monotonic()
         
-        # Create lock file if it doesn't exist
+        # Create lock file if it doesn't exist and open it once
         self._ensure_lock_file_exists()
         
-        while True:
-            try:
+        try:
+            # Open the lock file once before the retry loop
+            if not self._lock_file_handle:
                 self._lock_file_handle = open(self.lock_filename, 'r+b')
+            
+            while True:
+                try:
+                    if self._try_lock():
+                        self._is_locked = True
+                        logger.debug(f"Acquired {self.mode} lock on {self.filename}")
+                        return True
+                        
+                except (OSError, BlockingIOError):
+                    # Lock is held by another process, retry if timeout allows
+                    pass
                 
-                if self._try_lock():
-                    self._is_locked = True
-                    logger.debug(f"Acquired {self.mode} lock on {self.filename}")
-                    return True
-                    
-            except OSError as e:
-                if self._lock_file_handle:
-                    self._lock_file_handle.close()
-                    self._lock_file_handle = None
-                
-                # Check if we should retry
+                # Check timeout
                 elapsed = time.monotonic() - start_time
                 if self.timeout is not None and elapsed >= self.timeout:
                     raise FileLockTimeoutError(self.filename, self.timeout)
                 
                 if self.timeout == 0:
-                    # Non-blocking mode, raise immediately
+                    # Non-blocking mode, fail immediately
                     raise FileLockError(
                         f"Could not acquire {self.mode} lock (non-blocking)",
                         filename=self.filename
-                    ) from e
-            
-            # Check timeout
-            elapsed = time.monotonic() - start_time
-            if self.timeout is not None and elapsed >= self.timeout:
-                if self._lock_file_handle:
-                    self._lock_file_handle.close()
-                    self._lock_file_handle = None
-                raise FileLockTimeoutError(self.filename, self.timeout)
-            
-            # Wait before retry
-            time.sleep(self.retry_interval)
+                    )
+                
+                # Wait before retry
+                time.sleep(self.retry_interval)
+                
+        except Exception:
+            # Clean up file handle on any error
+            if self._lock_file_handle:
+                self._lock_file_handle.close()
+                self._lock_file_handle = None
+            raise
     
     def release(self):
         """
-        Release the file lock and clean up lock file.
+        Release the file lock.
         
-        The lock file is deleted after release to prevent accumulation of
-        stale lock files. If deletion fails (e.g., another process holds the lock),
-        it's silently ignored as the file will be reused or cleaned up later.
+        The lock file is kept in place to allow other waiting processes to acquire
+        the lock. Lock files are small and reused across lock operations.
         """
         if not self._is_locked or not self._lock_file_handle:
             return
@@ -177,9 +177,6 @@ class FileLock:
             if self._lock_file_handle:
                 self._lock_file_handle.close()
                 self._lock_file_handle = None
-            
-            # Clean up lock file to prevent accumulation
-            self._cleanup_lock_file()
     
     def _ensure_lock_file_exists(self):
         """Create lock file if it doesn't exist."""
