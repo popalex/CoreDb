@@ -224,8 +224,8 @@ def test_transaction_multiple_operations(db):
     
     result = db.execute("SELECT * FROM users ORDER BY id")
     assert len(result) == 2
-    assert result[0] == (1, 'Updated Alice', 'alice@example.com')
-    assert result[1] == (3, 'Charlie', 'charlie@example.com')
+    assert result[0] == {'id': 1, 'name': 'Updated Alice', 'email': 'alice@example.com'}
+    assert result[1] == {'id': 3, 'name': 'Charlie', 'email': 'charlie@example.com'}
 
 
 def test_transaction_rollback_multiple_operations(db):
@@ -241,5 +241,5 @@ def test_transaction_rollback_multiple_operations(db):
     
     result = db.execute("SELECT * FROM users ORDER BY id")
     assert len(result) == 2
-    assert result[0] == (1, 'Alice', 'alice@example.com')
-    assert result[1] == (2, 'Bob', 'bob@example.com')
+    assert result[0] == {'id': 1, 'name': 'Alice', 'email': 'alice@example.com'}
+    assert result[1] == {'id': 2, 'name': 'Bob', 'email': 'bob@example.com'}

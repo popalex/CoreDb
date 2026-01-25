@@ -8,6 +8,7 @@ import logging
 from typing import List, Optional, Tuple
 
 from ..exceptions import InvalidSQLStatementError
+from ..result import QueryResult
 from .base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ class QueryExecutor(BaseExecutor):
               join_table: Optional[str] = None, join_condition: Optional[str] = None, 
               where: Optional[str] = None, order_by: Optional[str] = None, 
               order_direction: str = 'ASC', limit: Optional[int] = None, 
-              offset: Optional[int] = None) -> List[Tuple]:
+              offset: Optional[int] = None) -> QueryResult:
         """
         Execute a SELECT query with optional joins, filtering, ordering, and pagination.
         
@@ -53,7 +54,7 @@ class QueryExecutor(BaseExecutor):
             offset: Number of rows to skip
             
         Returns:
-            List of tuples containing selected column values
+            QueryResult object containing selected column values
         """
         logger.debug(f"Selecting columns {columns} from table {table}")
 
@@ -101,7 +102,7 @@ class QueryExecutor(BaseExecutor):
         if limit is not None:
             result = result[:limit]
 
-        return result
+        return QueryResult(columns, result)
     
     def _execute_join(self, main_table: str, main_rows: List, join_table: str, 
                      join_type: str, join_condition: str, current_state: dict) -> List[dict]:

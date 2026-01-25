@@ -626,22 +626,22 @@ def test_limit_offset_pagination(db):
     # First page
     page1 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 0")
     assert len(page1) == 3
-    assert page1[0] == (1, 'User1', 'user1@example.com')
+    assert page1[0] == {'id': 1, 'name': 'User1', 'email': 'user1@example.com'}
     
     # Second page
     page2 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 3")
     assert len(page2) == 3
-    assert page2[0] == (4, 'User4', 'user4@example.com')
+    assert page2[0] == {'id': 4, 'name': 'User4', 'email': 'user4@example.com'}
     
     # Third page
     page3 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 6")
     assert len(page3) == 3
-    assert page3[0] == (7, 'User7', 'user7@example.com')
+    assert page3[0] == {'id': 7, 'name': 'User7', 'email': 'user7@example.com'}
     
     # Fourth page (partial)
     page4 = db.execute("SELECT * FROM users LIMIT 3 OFFSET 9")
     assert len(page4) == 1
-    assert page4[0] == (10, 'User10', 'user10@example.com')
+    assert page4[0] == {'id': 10, 'name': 'User10', 'email': 'user10@example.com'}
 
 def test_limit_with_select_columns(db):
     """Test LIMIT with specific column selection."""

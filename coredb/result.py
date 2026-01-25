@@ -1,0 +1,232 @@
+"""
+Result objects for CoreDb query operations.
+
+This module provides structured result objects that replace raw tuples/lists
+with feature-rich objects supporting iteration, indexing, and multiple access patterns.
+"""
+
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+
+class QueryResult:
+    """
+    Result object for SELECT queries.
+    
+    Provides multiple ways to access query results:
+    - Direct iteration: for row in result
+    - Indexing: result[0], result[1:3]
+    - List of tuples (legacy): result.fetchall()
+    - List of dicts: result.rows
+    - Cursor-style: fetchone(), fetchmany(n)
+    
+    Attributes:
+        columns: List of column names in result order
+        rows: List of row dictionaries
+        row_count: Number of rows in result
+    
+    Example:
+        result = db.execute("SELECT * FROM users")
+        
+        # Access column names
+        print(result.columns)  # ['id', 'name', 'email']
+        
+        # Iterate over rows as dicts
+        for row in result:
+            print(row['name'])
+        
+        # Access by index
+        first_row = result[0]  # Returns dict
+        
+        # Get row count
+        print(f"Found {result.row_count} rows")
+        
+        # Legacy tuple access
+        tuples = result.fetchall()  # Returns List[Tuple]
+        
+        # Cursor-style access
+        result.reset()
+        while row := result.fetchone():
+            print(row)
+    """
+    
+    def __init__(self, columns: List[str], data: List[Tuple[Any, ...]]):
+        """
+        Initialize QueryResult with column names and row data.
+        
+        Args:
+            columns: List of column names in order
+            data: List of tuples containing row values
+        """
+        self._columns = list(columns)
+        self._data = list(data)  # Store original tuples
+        self._rows: Optional[List[Dict[str, Any]]] = None  # Lazy-computed dict rows
+        self._cursor = 0
+    
+    @property
+    def columns(self) -> List[str]:
+        """Column names in result order."""
+        return self._columns.copy()
+    
+    @property
+    def rows(self) -> List[Dict[str, Any]]:
+        """Rows as list of dictionaries with column names as keys."""
+        if self._rows is None:
+            self._rows = [
+                dict(zip(self._columns, row_tuple))
+                for row_tuple in self._data
+            ]
+        return self._rows.copy()
+    
+    @property
+    def row_count(self) -> int:
+        """Number of rows in result."""
+        return len(self._data)
+    
+    def __len__(self) -> int:
+        """Return number of rows."""
+        return len(self._data)
+    
+    def __bool__(self) -> bool:
+        """Return True if result contains any rows."""
+        return len(self._data) > 0
+    
+    def __iter__(self) -> Iterator[Dict[str, Any]]:
+        """Iterate over rows as dictionaries."""
+        for row_tuple in self._data:
+            yield dict(zip(self._columns, row_tuple))
+    
+    def __getitem__(self, index) -> Any:
+        """
+        Access row by index or slice.
+        
+        Args:
+            index: Integer index or slice
+            
+        Returns:
+            For integer index: Row as dictionary
+            For slice: List of row dictionaries
+        """
+        if isinstance(index, slice):
+            return [
+                dict(zip(self._columns, row_tuple))
+                for row_tuple in self._data[index]
+            ]
+        return dict(zip(self._columns, self._data[index]))
+    
+    def __eq__(self, other) -> bool:
+        """
+        Compare QueryResult with another QueryResult or list of tuples.
+        
+        Supports comparison with List[Tuple] for backward compatibility.
+        """
+        if isinstance(other, QueryResult):
+            return self._columns == other._columns and self._data == other._data
+        elif isinstance(other, list):
+            # Backward compatibility: compare with list of tuples
+            return self._data == other
+        return False
+    
+    def __contains__(self, item) -> bool:
+        """
+        Check if a row exists in the result.
+        
+        Supports both tuple and dict formats for backward compatibility.
+        
+        Args:
+            item: Tuple or dict representing a row
+            
+        Returns:
+            True if the row exists in the result
+        """
+        if isinstance(item, tuple):
+            return item in self._data
+        elif isinstance(item, dict):
+            return item in self.rows
+        return False
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"QueryResult(columns={self._columns}, row_count={self.row_count})"
+    
+    def __str__(self) -> str:
+        """Return human-readable string representation."""
+        if self.row_count == 0:
+            return f"QueryResult: 0 rows, columns={self._columns}"
+        preview = self._data[:3]
+        more = f"... and {self.row_count - 3} more rows" if self.row_count > 3 else ""
+        return f"QueryResult: {self.row_count} rows, columns={self._columns}\n{preview}{more}"
+    
+    def fetchone(self) -> Optional[Dict[str, Any]]:
+        """
+        Fetch the next row as a dictionary.
+        
+        Returns:
+            Row as dictionary, or None if no more rows
+        """
+        if self._cursor >= len(self._data):
+            return None
+        row = dict(zip(self._columns, self._data[self._cursor]))
+        self._cursor += 1
+        return row
+    
+    def fetchmany(self, size: int = 1) -> List[Dict[str, Any]]:
+        """
+        Fetch next 'size' rows as list of dictionaries.
+        
+        Args:
+            size: Number of rows to fetch (default 1)
+            
+        Returns:
+            List of row dictionaries (may be fewer than size if near end)
+        """
+        if size < 0:
+            size = 0
+        end = min(self._cursor + size, len(self._data))
+        rows = [
+            dict(zip(self._columns, row_tuple))
+            for row_tuple in self._data[self._cursor:end]
+        ]
+        self._cursor = end
+        return rows
+    
+    def fetchall(self) -> List[Tuple[Any, ...]]:
+        """
+        Fetch all remaining rows as list of tuples.
+        
+        This method provides backward compatibility with the original
+        List[Tuple] return type. Resets cursor after fetching.
+        
+        Returns:
+            List of tuples containing row values
+        """
+        remaining = self._data[self._cursor:]
+        self._cursor = len(self._data)
+        return list(remaining)
+    
+    def reset(self) -> None:
+        """Reset cursor to beginning for fetchone/fetchmany operations."""
+        self._cursor = 0
+    
+    def to_list(self) -> List[Tuple[Any, ...]]:
+        """
+        Convert result to list of tuples.
+        
+        Convenience method for backward compatibility.
+        Does not affect cursor position.
+        
+        Returns:
+            List of tuples containing all row values
+        """
+        return list(self._data)
+    
+    def to_dicts(self) -> List[Dict[str, Any]]:
+        """
+        Convert result to list of dictionaries.
+        
+        Convenience method - equivalent to accessing .rows property.
+        Does not affect cursor position.
+        
+        Returns:
+            List of dictionaries with column names as keys
+        """
+        return self.rows

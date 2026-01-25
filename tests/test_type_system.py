@@ -37,7 +37,7 @@ class TestTypeCasting:
         db.execute("INSERT INTO test VALUES (1, '42')")
         result = db.execute("SELECT * FROM test")
         assert result == [(1, 42)]
-        assert isinstance(result[0][1], int)
+        assert isinstance(result[0]['value'], int)
     
     def test_cast_string_to_float(self, db):
         """Test casting string values to float."""
@@ -45,7 +45,7 @@ class TestTypeCasting:
         db.execute("INSERT INTO test VALUES (1, '3.14')")
         result = db.execute("SELECT * FROM test")
         assert result == [(1, 3.14)]
-        assert isinstance(result[0][1], float)
+        assert isinstance(result[0]['value'], float)
     
     def test_cast_int_to_float(self, db):
         """Test casting int values to float."""
@@ -53,7 +53,7 @@ class TestTypeCasting:
         db.execute("INSERT INTO test VALUES (1, 42)")
         result = db.execute("SELECT * FROM test")
         assert result == [(1, 42.0)]
-        assert isinstance(result[0][1], float)
+        assert isinstance(result[0]['value'], float)
     
     def test_cast_bool_to_int(self, db):
         """Test casting boolean to int."""
@@ -71,7 +71,7 @@ class TestTypeCasting:
         db.execute("INSERT INTO test VALUES (1, 123)")
         result = db.execute("SELECT * FROM test")
         assert result == [(1, '123')]
-        assert isinstance(result[0][1], str)
+        assert isinstance(result[0]['value'], str)
 
 
 class TestNullHandling:
@@ -258,7 +258,7 @@ class TestComplexScenarios:
         db.execute("INSERT INTO test VALUES ('1', '100')")
         result = db.execute("SELECT * FROM test")
         assert result == [(1, 100)]
-        assert all(isinstance(val, int) for val in result[0])
+        assert all(isinstance(val, int) for val in result[0].values())
     
     def test_update_multiple_columns_with_types(self, db):
         """Test updating multiple columns with different types."""
@@ -277,7 +277,7 @@ class TestComplexScenarios:
         
         result = db.execute("SELECT * FROM test")
         assert len(result) == 3
-        assert all(isinstance(row[1], int) for row in result)
+        assert all(isinstance(row['value'], int) for row in result)
 
 
 class TestInternalMethods:

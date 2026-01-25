@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
+from coredb.result import QueryResult
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   CreateIndexQuery, CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
@@ -232,7 +233,7 @@ class Database:
               join_table: Optional[str] = None, join_condition: Optional[str] = None,
               where: Optional[str] = None, order_by: Optional[str] = None,
               order_direction: str = 'ASC', limit: Optional[int] = None,
-              offset: Optional[int] = None) -> List[Tuple]:
+              offset: Optional[int] = None) -> QueryResult:
         """Execute a SELECT query."""
         return self.query_executor.select(
             table, columns, join_type, join_table, join_condition,

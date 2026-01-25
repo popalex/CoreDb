@@ -37,12 +37,12 @@ class TestWhereClauseTypeHandling:
         # WHERE clause with string '2' should match int 2
         result = db.execute("SELECT * FROM test WHERE id=2")
         assert len(result) == 1
-        assert result[0] == (2, 'second')
+        assert result[0] == {'id': 2, 'value': 'second'}
         
         # Also test with quoted string
         result = db.execute("SELECT * FROM test WHERE id='2'")
         assert len(result) == 1
-        assert result[0] == (2, 'second')
+        assert result[0] == {'id': 2, 'value': 'second'}
     
     def test_where_float_comparison_with_string_value(self, db):
         """Test WHERE clause with float column accepts string value."""
@@ -54,7 +54,7 @@ class TestWhereClauseTypeHandling:
         # WHERE clause with string should match float
         result = db.execute("SELECT * FROM test WHERE price=19.99")
         assert len(result) == 1
-        assert result[0] == (2, 19.99)
+        assert result[0] == {'id': 2, 'price': 19.99}
     
     def test_where_string_comparison(self, db):
         """Test WHERE clause with string column."""
@@ -65,7 +65,7 @@ class TestWhereClauseTypeHandling:
         
         result = db.execute("SELECT * FROM test WHERE name='Bob'")
         assert len(result) == 1
-        assert result[0] == (2, 'Bob')
+        assert result[0] == {'id': 2, 'name': 'Bob'}
     
     def test_update_with_typed_where(self, db):
         """Test UPDATE with WHERE clause using proper type comparison."""
@@ -103,7 +103,7 @@ class TestWhereClauseTypeHandling:
         
         result = db.execute("SELECT * FROM test WHERE value=NULL")
         assert len(result) == 1
-        assert result[0] == (2, None)
+        assert result[0] == {'id': 2, 'value': None}
     
     def test_where_with_mixed_types_in_batch(self, db):
         """Test WHERE filtering works after batch insert with type coercion."""
@@ -113,7 +113,7 @@ class TestWhereClauseTypeHandling:
         # All values were cast to int during insert, WHERE should work
         result = db.execute("SELECT * FROM test WHERE score=200")
         assert len(result) == 1
-        assert result[0] == (2, 200)
+        assert result[0] == {'id': 2, 'score': 200}
     
     def test_where_float_precision(self, db):
         """Test WHERE clause handles float precision correctly."""
@@ -124,7 +124,7 @@ class TestWhereClauseTypeHandling:
         
         result = db.execute("SELECT * FROM test WHERE value=0.2")
         assert len(result) == 1
-        assert result[0][0] == 2
+        assert result[0]['id'] == 2
     
     def test_where_type_mismatch_graceful_handling(self, db):
         """Test WHERE clause handles type conversion errors gracefully."""
@@ -149,7 +149,7 @@ class TestWhereClauseTypeHandling:
         # WHERE with string value for int column
         result = db.execute("SELECT users.name, orders.amount FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.id='1'")
         assert len(result) == 1
-        assert result[0] == ('Alice', 99.99)
+        assert result[0] == {'users.name': 'Alice', 'orders.amount': 99.99}
     
     def test_select_with_order_by_and_typed_where(self, db):
         """Test combining WHERE with ORDER BY using typed comparisons."""
@@ -161,7 +161,7 @@ class TestWhereClauseTypeHandling:
         # Using string WHERE value
         result = db.execute("SELECT * FROM test WHERE id='2' ORDER BY score DESC")
         assert len(result) == 1
-        assert result[0] == (2, 200)
+        assert result[0] == {'id': 2, 'score': 200}
     
     def test_where_limit_offset_with_typed_comparison(self, db):
         """Test WHERE with LIMIT and OFFSET using typed comparisons."""
@@ -174,7 +174,7 @@ class TestWhereClauseTypeHandling:
         # WHERE with string for int column
         result = db.execute("SELECT * FROM test WHERE category='1' LIMIT 2")
         assert len(result) == 2
-        assert all(row[0] == 1 for row in result)
+        assert all(row['category'] == 1 for row in result)
 
 
 class TestWhereClauseEdgeCases:
@@ -190,11 +190,11 @@ class TestWhereClauseEdgeCases:
         # Empty string is not NULL
         result = db.execute("SELECT * FROM test WHERE value=''")
         assert len(result) == 1
-        assert result[0] == (1, '')
+        assert result[0] == {'id': 1, 'value': ''}
         
         result = db.execute("SELECT * FROM test WHERE value=NULL")
         assert len(result) == 1
-        assert result[0] == (2, None)
+        assert result[0] == {'id': 2, 'value': None}
     
     def test_where_zero_vs_null(self, db):
         """Test WHERE clause distinguishes between 0 and NULL."""
@@ -205,11 +205,11 @@ class TestWhereClauseEdgeCases:
         
         result = db.execute("SELECT * FROM test WHERE value=0")
         assert len(result) == 1
-        assert result[0] == (1, 0)
+        assert result[0] == {'id': 1, 'value': 0}
         
         result = db.execute("SELECT * FROM test WHERE value=NULL")
         assert len(result) == 1
-        assert result[0] == (2, None)
+        assert result[0] == {'id': 2, 'value': None}
     
     def test_where_negative_numbers(self, db):
         """Test WHERE clause handles negative numbers correctly."""
@@ -220,7 +220,7 @@ class TestWhereClauseEdgeCases:
         
         result = db.execute("SELECT * FROM test WHERE value=-10")
         assert len(result) == 1
-        assert result[0] == (1, -10)
+        assert result[0] == {'id': 1, 'value': -10}
     
     def test_where_scientific_notation(self, db):
         """Test WHERE clause handles scientific notation for floats."""
@@ -230,4 +230,4 @@ class TestWhereClauseEdgeCases:
         
         result = db.execute("SELECT * FROM test WHERE value=0.001")
         assert len(result) == 1
-        assert result[0] == (1, 0.001)
+        assert result[0] == {'id': 1, 'value': 0.001}

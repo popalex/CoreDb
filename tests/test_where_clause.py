@@ -34,7 +34,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE id = 2")
         assert len(result) == 1
-        assert result[0] == (2, 'b')
+        assert result[0] == {'id': 2, 'value': 'b'}
     
     def test_not_equals_operator(self, db):
         """Test != operator"""
@@ -61,7 +61,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE score < 80")
         assert len(result) == 2
-        assert all(row[1] < 80 for row in result)
+        assert all(row['score'] < 80 for row in result)
     
     def test_greater_than_operator(self, db):
         """Test > operator"""
@@ -70,7 +70,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE score > 60")
         assert len(result) == 2
-        assert all(row[1] > 60 for row in result)
+        assert all(row['score'] > 60 for row in result)
     
     def test_less_than_or_equal_operator(self, db):
         """Test <= operator"""
@@ -79,7 +79,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE score <= 75")
         assert len(result) == 2
-        assert all(row[1] <= 75 for row in result)
+        assert all(row['score'] <= 75 for row in result)
     
     def test_greater_than_or_equal_operator(self, db):
         """Test >= operator"""
@@ -88,7 +88,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE score >= 75")
         assert len(result) == 2
-        assert all(row[1] >= 75 for row in result)
+        assert all(row['score'] >= 75 for row in result)
     
     def test_like_operator_with_percent(self, db):
         """Test LIKE operator with % wildcard"""
@@ -97,7 +97,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE name LIKE 'John%'")
         assert len(result) == 2
-        assert all(row[1].startswith('John') for row in result)
+        assert all(row['name'].startswith('John') for row in result)
     
     def test_like_operator_with_underscore(self, db):
         """Test LIKE operator with _ wildcard"""
@@ -106,7 +106,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE code LIKE 'A_'")
         assert len(result) == 2
-        assert all(row[1].startswith('A') and len(row[1]) == 2 for row in result)
+        assert all(row['code'].startswith('A') and len(row['code']) == 2 for row in result)
     
     def test_like_operator_case_insensitive(self, db):
         """Test LIKE operator is case-insensitive"""
@@ -133,7 +133,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE status IN ('active', 'pending')")
         assert len(result) == 2
-        assert all(row[1] in ('active', 'pending') for row in result)
+        assert all(row['status'] in ('active', 'pending') for row in result)
     
     def test_between_operator_with_integers(self, db):
         """Test BETWEEN operator with integers"""
@@ -142,7 +142,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE score BETWEEN 60 AND 90")
         assert len(result) == 2
-        assert all(60 <= row[1] <= 90 for row in result)
+        assert all(60 <= row['score'] <= 90 for row in result)
     
     def test_between_operator_with_floats(self, db):
         """Test BETWEEN operator with floats"""
@@ -151,7 +151,7 @@ class TestComparisonOperators:
         
         result = db.execute("SELECT * FROM test WHERE price BETWEEN 15.0 AND 25.0")
         assert len(result) == 1
-        assert result[0] == (2, 19.99)
+        assert result[0] == {'id': 2, 'price': 19.99}
 
 
 class TestLogicalOperators:
@@ -164,7 +164,7 @@ class TestLogicalOperators:
         
         result = db.execute("SELECT * FROM test WHERE age > 28 AND status = 'active'")
         assert len(result) == 1
-        assert result[0] == (3, 35, 'active')
+        assert result[0] == {'id': 3, 'age': 35, 'status': 'active'}
     
     def test_or_operator(self, db):
         """Test OR operator"""
@@ -183,7 +183,7 @@ class TestLogicalOperators:
         
         result = db.execute("SELECT * FROM test WHERE NOT status = 'active'")
         assert len(result) == 1
-        assert result[0] == (2, 'inactive')
+        assert result[0] == {'id': 2, 'status': 'inactive'}
     
     def test_complex_and_or_combination(self, db):
         """Test combination of AND and OR operators"""
@@ -228,7 +228,7 @@ class TestLogicalOperators:
         
         result = db.execute("SELECT * FROM test WHERE NOT status = 'inactive' AND age > 28")
         assert len(result) == 1
-        assert result[0] == (3, 35, 'active')
+        assert result[0] == {'id': 3, 'age': 35, 'status': 'active'}
 
 
 class TestComplexQueries:
@@ -249,7 +249,7 @@ class TestComplexQueries:
         )
         # Should get Alice with amount 99.99 (> 75.0 and age >= 30)
         assert len(result) == 1
-        assert result[0] == ('Alice', 99.99)
+        assert result[0] == {'users.name': 'Alice', 'orders.amount': 99.99}
     
     def test_where_with_order_by(self, db):
         """Test WHERE clause with ORDER BY"""
@@ -258,9 +258,9 @@ class TestComplexQueries:
         
         result = db.execute("SELECT * FROM test WHERE score >= 70 ORDER BY score DESC")
         assert len(result) == 3
-        assert result[0] == (2, 90)
-        assert result[1] == (3, 85)
-        assert result[2] == (1, 75)
+        assert result[0] == {'id': 2, 'score': 90}
+        assert result[1] == {'id': 3, 'score': 85}
+        assert result[2] == {'id': 1, 'score': 75}
     
     def test_where_with_limit_offset(self, db):
         """Test WHERE clause with LIMIT and OFFSET"""
@@ -282,7 +282,7 @@ class TestComplexQueries:
         
         result = db.execute("SELECT * FROM test WHERE status = 'premium'")
         assert len(result) == 1
-        assert result[0] == (2, 30, 'premium', 90)
+        assert result[0] == {'id': 2, 'age': 30, 'status': 'premium', 'score': 90}
     
     def test_delete_with_complex_where(self, db):
         """Test DELETE with complex WHERE clause"""
@@ -293,7 +293,7 @@ class TestComplexQueries:
         
         result = db.execute("SELECT * FROM test")
         assert len(result) == 1
-        assert result[0] == (3, 35, 'active')
+        assert result[0] == {'id': 3, 'age': 35, 'status': 'active'}
 
 
 class TestEdgeCases:
@@ -306,7 +306,7 @@ class TestEdgeCases:
         
         result = db.execute("SELECT * FROM test WHERE value = NULL")
         assert len(result) == 1
-        assert result[0] == (2, None)
+        assert result[0] == {'id': 2, 'value': None}
     
     def test_null_with_not_equals(self, db):
         """Test NULL comparisons with != operator"""
@@ -316,7 +316,7 @@ class TestEdgeCases:
         result = db.execute("SELECT * FROM test WHERE value != NULL")
         # In SQL, NULL != NULL is false, so we should get non-NULL values
         assert len(result) == 2
-        assert all(row[1] is not None for row in result)
+        assert all(row['value'] is not None for row in result)
     
     def test_like_with_special_characters(self, db):
         """Test LIKE with regex special characters in pattern"""
@@ -379,7 +379,7 @@ class TestBackwardsCompatibility:
         
         result = db.execute("SELECT * FROM test WHERE id=2")
         assert len(result) == 1
-        assert result[0] == (2, 'b')
+        assert result[0] == {'id': 2, 'value': 'b'}
     
     def test_string_equality_with_quotes(self, db):
         """Test WHERE name='John' still works"""
@@ -388,7 +388,7 @@ class TestBackwardsCompatibility:
         
         result = db.execute("SELECT * FROM test WHERE name='John'")
         assert len(result) == 1
-        assert result[0] == (1, 'John')
+        assert result[0] == {'id': 1, 'name': 'John'}
     
     def test_existing_where_tests_still_pass(self, db):
         """Test that existing WHERE clause usage patterns still work"""

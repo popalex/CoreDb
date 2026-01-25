@@ -390,8 +390,8 @@ class TestDatabaseLockingParameters:
         db2 = Database(temp_db_file, use_locking=True)
         result = db2.execute("SELECT * FROM test")
         assert len(result) == 1
-        # Result is a list of tuples
-        assert result[0][1] == 'Alice'
+        # Result is a QueryResult with dict rows
+        assert result[0]['name'] == 'Alice'
 
 
 class TestAtomicWrite:

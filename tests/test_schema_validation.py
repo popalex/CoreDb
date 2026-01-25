@@ -169,7 +169,7 @@ class TestSchemaValidationUpdate:
         
         # Verify update worked
         result = db.execute("SELECT name FROM users WHERE id=1")
-        assert result[0][0] == 'John Doe'
+        assert result[0]['name'] == 'John Doe'
 
 
 class TestSchemaValidationDelete:
@@ -407,7 +407,7 @@ class TestSchemaValidationSpecialValues:
         db.execute("INSERT INTO users VALUES (2, NULL, 'test@example.com')")
         result = db.execute("SELECT * FROM users WHERE id=2")
         assert len(result) == 1
-        assert result[0][1] is None
+        assert result[0]['name'] is None
     
     def test_select_with_null_where(self, db):
         """Test SELECT with NULL in WHERE clause."""
@@ -419,7 +419,7 @@ class TestSchemaValidationSpecialValues:
         """Test UPDATE setting NULL value passes validation."""
         db.execute("UPDATE users SET name=NULL WHERE id=1")
         result = db.execute("SELECT * FROM users WHERE id=1")
-        assert result[0][1] is None
+        assert result[0]['name'] is None
 
 
 class TestSchemaValidationComplexQueries:

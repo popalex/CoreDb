@@ -18,6 +18,28 @@ The database is backed by MessagePack.
 
 ## TODO (Prioritized):
 
+### High Priority - API Design (Breaking Changes)
+- [X] **Phase 1 - QueryResult for SELECT**: Replace `List[Tuple]` with `QueryResult` object
+  - Properties: `columns`, `rows` (as dicts), `row_count`
+  - Iterator support: `for row in result`
+  - Methods: `fetchone()`, `fetchall()`, `fetchmany(n)`
+- [ ] **Phase 2 - DML Result Objects**: Replace `None` returns with result objects
+  - `InsertResult`: rows_affected
+  - `UpdateResult`: rows_affected, rows_matched  
+  - `DeleteResult`: rows_affected
+  - **Impact**: DMLExecutor, Database insert/update/delete, ~30 tests
+
+- [ ] **Phase 3 - DDL Result Objects**: Replace `None` returns with result objects
+  - `CreateTableResult`: table_name, columns_created
+  - `DropTableResult`: table_name
+  - `CreateIndexResult`: index_name, table_name, column_name
+  - `DropIndexResult`: index_name
+  - **Impact**: DDLExecutor, IndexManager, ~15 tests
+
+- [ ] **Phase 4 - Transaction Result Objects**: Replace `None` returns with result objects
+  - `TransactionResult`: action (begin/commit/rollback), success, transaction_depth
+  - **Impact**: TransactionManager, ~10 tests
+
 ### High Priority - Quick Wins
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
 
