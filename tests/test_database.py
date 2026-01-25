@@ -740,3 +740,51 @@ def test_drop_and_recreate_table(db):
     
     result = db.execute("SELECT * FROM users")
     assert len(result) == 0  # New table should be empty
+
+
+def test_index_lookup_returns_correct_results(db):
+    """Test that index-based lookups return the same results as full scans."""
+    # Insert test data
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    db.execute("INSERT INTO users VALUES (3, 'Charlie', 'alice@example.com')")  # Duplicate email
+    db.execute("INSERT INTO users VALUES (4, 'David', 'david@example.com')")
+    
+    # Query WITHOUT index (full scan)
+    result_no_index = db.execute("SELECT * FROM users WHERE email = 'alice@example.com'")
+    
+    # Create index
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    
+    # Query WITH index (should use index lookup)
+    result_with_index = db.execute("SELECT * FROM users WHERE email = 'alice@example.com'")
+    
+    # Both should return the same results
+    assert len(result_with_index) == 2
+    assert result_with_index == result_no_index
+    
+    # Verify correct rows returned
+    emails = [row['email'] for row in result_with_index]
+    assert all(email == 'alice@example.com' for email in emails)
+
+
+def test_index_lookup_no_match(db):
+    """Test index lookup when no rows match."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    
+    result = db.execute("SELECT * FROM users WHERE email = 'nonexistent@example.com'")
+    assert len(result) == 0
+    assert result == []
+
+
+def test_index_not_used_for_complex_where(db):
+    """Test that complex WHERE clauses still work (fall back to full scan)."""
+    db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+    db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    
+    # Complex WHERE with AND - should fall back to full scan but still work
+    result = db.execute("SELECT * FROM users WHERE email = 'alice@example.com' AND name = 'Alice'")
+    assert len(result) == 1
+    assert result[0]['name'] == 'Alice'
