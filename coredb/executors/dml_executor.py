@@ -130,25 +130,39 @@ class DMLExecutor(BaseExecutor):
                 )
 
         # Add the row to the table
-        row_index = len(current_state['tables'][table]['rows'])
         current_state['tables'][table]['rows'].append(processed_row)
 
-        # Update indexes if they exist
-        if table in current_state.get('indexes', {}):
-            for column_name in current_state['indexes'][table]:
-                index = current_state['indexes'][table][column_name]
-                value = processed_row.get(column_name)
-                if value not in index:
-                    index[value] = []
-                index[value].append(row_index)
-        
         # If there is a primary key, maintain sorted order
-        if table in current_state.get('primary_keys', {}):
+        has_primary_key = table in current_state.get('primary_keys', {})
+        if has_primary_key:
             pk_column = current_state['primary_keys'][table]
             try:
                 current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
             except (KeyError, TypeError) as e:
                 logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+
+        # Update/rebuild indexes after potential re-sorting
+        if table in current_state.get('indexes', {}):
+            if has_primary_key:
+                # Rebuild all indexes since row positions changed due to sorting
+                rows = current_state['tables'][table]['rows']
+                for column_name in current_state['indexes'][table]:
+                    index = {}
+                    for i, row in enumerate(rows):
+                        value = row.get(column_name)
+                        if value not in index:
+                            index[value] = []
+                        index[value].append(i)
+                    current_state['indexes'][table][column_name] = index
+            else:
+                # No primary key, just append to existing indexes
+                row_index = len(current_state['tables'][table]['rows']) - 1
+                for column_name in current_state['indexes'][table]:
+                    index = current_state['indexes'][table][column_name]
+                    value = processed_row.get(column_name)
+                    if value not in index:
+                        index[value] = []
+                    index[value].append(row_index)
         
         if save:
             self.save_if_not_in_transaction()
@@ -225,30 +239,55 @@ class DMLExecutor(BaseExecutor):
                             table, pk_column, new_pk_value, current_state, existing_row=row
                         )
         
+        # Track old values for incremental index updates
+        rows_old_values = {}
+        for row in target_rows:
+            row_index = rows.index(row)
+            rows_old_values[row_index] = {col: row.get(col) for col in processed_updates.keys()}
+        
         # Apply updates to target rows
         for row in target_rows:
             for col, new_value in processed_updates.items():
                 row[col] = new_value
 
-        # Update indexes if necessary
+        # Update indexes incrementally for updated columns
         if table in current_state.get('indexes', {}):
             for col in processed_updates.keys():
                 if col in current_state['indexes'][table]:
-                    # Rebuild index for this column (could be optimized to incremental update)
-                    current_state['indexes'][table][col] = {}
-                    for i, row in enumerate(rows):
-                        value = row.get(col)
-                        if value not in current_state['indexes'][table][col]:
-                            current_state['indexes'][table][col][value] = []
-                        current_state['indexes'][table][col][value].append(i)
+                    # Use incremental update for each affected row
+                    for row in target_rows:
+                        row_index = rows.index(row)
+                        old_value = rows_old_values[row_index][col]
+                        new_value = row[col]
+                        
+                        # Only update if value actually changed
+                        if old_value != new_value:
+                            self.index_manager.update_index_incremental(
+                                table, col, row_index, old_value, new_value, current_state
+                            )
 
         # Maintain primary key sort order if exists
         if table in current_state.get('primary_keys', {}):
             pk_column = current_state['primary_keys'][table]
-            try:
-                current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
-            except (KeyError, TypeError) as e:
-                logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+            
+            # Check if primary key column was updated
+            if pk_column in processed_updates:
+                # Primary key changed, need to re-sort and rebuild indexes
+                try:
+                    current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+                    
+                    # Rebuild all indexes since row positions changed
+                    if table in current_state.get('indexes', {}):
+                        for column_name in current_state['indexes'][table]:
+                            index = {}
+                            for i, row in enumerate(rows):
+                                value = row.get(column_name)
+                                if value not in index:
+                                    index[value] = []
+                                index[value].append(i)
+                            current_state['indexes'][table][column_name] = index
+                except (KeyError, TypeError) as e:
+                    logger.warning(f"Could not sort by primary key {pk_column}: {e}")
 
         self.save_if_not_in_transaction()
     
@@ -280,19 +319,27 @@ class DMLExecutor(BaseExecutor):
         else:
             rows_to_delete = []
 
-        # Remove the rows
-        for row in rows_to_delete:
+        if not rows_to_delete:
+            logger.debug("No rows matched WHERE clause for delete")
+            return
+
+        # Collect indices before deletion
+        deleted_indices = [rows.index(row) for row in rows_to_delete]
+
+        # Remove the rows (in reverse order to maintain indices)
+        for row in sorted(rows_to_delete, key=lambda r: rows.index(r), reverse=True):
             rows.remove(row)
 
-        # Update indexes if necessary
+        # For DELETE, rebuild indexes is simpler and more reliable than 
+        # trying to track shifts incrementally
         if table in current_state.get('indexes', {}):
-            for col in current_state['indexes'][table]:
-                index = current_state['indexes'][table][col]
-                for row in rows_to_delete:
-                    value = row.get(col)
-                    if value in index:
-                        index[value] = [i for i in index[value] if rows[i] != row]
-                        if not index[value]:  # Clean up empty lists
-                            del index[value]
+            for column_name in current_state['indexes'][table]:
+                index = {}
+                for i, row in enumerate(rows):
+                    value = row.get(column_name)
+                    if value not in index:
+                        index[value] = []
+                    index[value].append(i)
+                current_state['indexes'][table][column_name] = index
 
         self.save_if_not_in_transaction()

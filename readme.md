@@ -46,10 +46,10 @@ The database is backed by MessagePack.
 - [X] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
 - [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
 - [X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators 
+- [X] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
 
 ## Improvements:
 ### Critical - Code Quality Issues
-- [ ] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
 - [ ] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
 
 ### High Priority - Robustness

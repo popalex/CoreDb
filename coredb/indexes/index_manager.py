@@ -163,4 +163,108 @@ class IndexManager:
 
         # If no more indexes exist for the table, clean up the table's index entry
         if not current_state['indexes'][table_name]:
-            del current_state['indexes'][table_name]
+            del current_state['indexes'][table_name]    
+    def remove_from_indexes(self, table_name: str, row_index: int, row: dict, current_state: dict):
+        """
+        Remove a row from all indexes of a table (for DELETE operations).
+        
+        Args:
+            table_name: The name of the table
+            row_index: Index of the row being deleted
+            row: The row data being deleted
+            current_state: Current database state (for transaction support)
+        """
+        logger.debug(f"Removing row {row_index} from indexes for table {table_name}")
+        
+        if table_name not in current_state.get('indexes', {}):
+            return
+        
+        # Remove from each index
+        for column_name in current_state['indexes'][table_name]:
+            value = row.get(column_name)
+            index = current_state['indexes'][table_name][column_name]
+            
+            if value in index:
+                # Remove this row index from the index
+                index[value] = [i for i in index[value] if i != row_index]
+                
+                # Clean up empty lists
+                if not index[value]:
+                    del index[value]
+    
+    def reindex_after_deletion(self, table_name: str, deleted_indices: list, current_state: dict):
+        """
+        Update all index positions after rows have been deleted.
+        When rows are deleted, all subsequent row indices shift down.
+        
+        Args:
+            table_name: The name of the table
+            deleted_indices: Sorted list of deleted row indices
+            current_state: Current database state (for transaction support)
+        """
+        logger.debug(f"Reindexing table {table_name} after deletion of {len(deleted_indices)} rows")
+        
+        if table_name not in current_state.get('indexes', {}):
+            return
+        
+        # For each deleted index, we need to shift down all indices that come after it
+        # Sort deleted indices in descending order to process from highest to lowest
+        sorted_deleted = sorted(deleted_indices, reverse=True)
+        
+        # For each column index
+        for column_name in current_state['indexes'][table_name]:
+            index = current_state['indexes'][table_name][column_name]
+            
+            # For each value in the index
+            for value in list(index.keys()):
+                new_indices = []
+                
+                for idx in index[value]:
+                    # Calculate how many deleted rows are before this index
+                    shift = sum(1 for deleted_idx in deleted_indices if deleted_idx < idx)
+                    new_idx = idx - shift
+                    new_indices.append(new_idx)
+                
+                # Update the index with shifted positions
+                if new_indices:
+                    index[value] = new_indices
+                else:
+                    # Clean up empty entries
+                    del index[value]
+    
+    def update_index_incremental(self, table_name: str, column_name: str, 
+                                 row_index: int, old_value, new_value, 
+                                 current_state: dict):
+        """
+        Incrementally update a single index entry (for UPDATE operations).
+        More efficient than rebuilding the entire index.
+        
+        Args:
+            table_name: The name of the table
+            column_name: The column being indexed
+            row_index: Index of the row being updated
+            old_value: Previous value of the column
+            new_value: New value of the column
+            current_state: Current database state (for transaction support)
+        """
+        logger.debug(f"Incrementally updating index on {table_name}.{column_name}")
+        
+        if table_name not in current_state.get('indexes', {}):
+            return
+        
+        if column_name not in current_state['indexes'][table_name]:
+            return
+        
+        index = current_state['indexes'][table_name][column_name]
+        
+        # Remove from old value's index
+        if old_value in index:
+            index[old_value] = [i for i in index[old_value] if i != row_index]
+            if not index[old_value]:
+                del index[old_value]
+        
+        # Add to new value's index
+        if new_value not in index:
+            index[new_value] = []
+        if row_index not in index[new_value]:
+            index[new_value].append(row_index)
