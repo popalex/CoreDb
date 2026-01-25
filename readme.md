@@ -26,8 +26,8 @@ The database is backed by MessagePack.
 - [ ] **Group By**: Add support for the GROUP BY clause to group rows that have the same values in specified columns.
 
 ### Medium Priority - Enhanced WHERE Clause
-- [ ] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
-- [ ] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
+- [X] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
+- [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
 
 ### Lower Priority - Complex Constraints
 - [ ] **Foreign Keys**: Implement foreign key constraints with CASCADE behaviors.
@@ -43,9 +43,11 @@ The database is backed by MessagePack.
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
 - [X] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
 - [X] **Type System Consistency**: Centralized type validation/conversion with `_cast_value()` method, proper constraint validation, and comprehensive error handling.
+- [X] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
+- [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
 
 ## Improvements:
-
+X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators (AND, OR, NOT
 ### Critical - Code Quality Issues
 - [ ] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`).
 - [ ] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.

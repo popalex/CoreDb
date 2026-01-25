@@ -5,14 +5,17 @@ CoreDb is an educational in-memory SQL database implemented in Python with Messa
 
 ## Architecture
 
-### Three-Layer Design
+### Four-Layer Design
 1. **SQL Parser** ([coredb/sql_parser.py](coredb/sql_parser.py)) - Converts SQL strings to Query objects
 2. **Query Objects** ([coredb/query_objects.py](coredb/query_objects.py)) - Typed representations of SQL commands
-3. **Database Engine** ([coredb/database.py](coredb/database.py)) - Executes queries, manages storage
+3. **WHERE Clause Evaluator** ([coredb/where_clause.py](coredb/where_clause.py)) - Robust WHERE clause parsing and evaluation
+4. **Database Engine** ([coredb/database.py](coredb/database.py)) - Executes queries, manages storage
 
 ### Data Flow
 ```
 SQL string → SQLParser.parse() → Query object → Database.execute() → Result
+                                                      ↓
+                                        WHERE clause → WhereClauseEvaluator → Filtered rows
 ```
 
 ### Storage Model
@@ -55,7 +58,27 @@ All parsers in [coredb/sql_parser.py](coredb/sql_parser.py) follow:
 SQLParserError (base)
 ├── InvalidSQLStatementError (syntax/semantic errors)
 ├── IntegrityError (constraint violations)
-└── UnsupportedSQLOperationError (unimplemented features)
+├── UnsupportedSQLOperationError (unimplemented features)
+└── WhereClauseError (WHERE clause parsing/evaluation errors)
+```
+
+### WHERE Clause Evaluation
+- **Module**: [coredb/where_clause.py](coredb/where_clause.py) contains `WhereClauseEvaluator` class
+- **Comparison Operators**: `=`, `<`, `>`, `<=`, `>=`, `!=`, `<>`, `LIKE`, `IN`, `BETWEEN`
+- **Logical Operators**: `AND`, `OR`, `NOT` with proper precedence (NOT > AND > OR)
+- **Type-aware**: Integrates with centralized type system via `_cast_value()` for proper comparisons
+- **Pattern matching**: LIKE supports SQL wildcards (`%` = zero or more chars, `_` = one char)
+- **Expression tree**: Parses WHERE clauses into tree structure for complex nested conditions
+- **Parentheses**: Full support for controlling operator precedence with parentheses
+
+Example usage in [coredb/database.py](coredb/database.py):
+```python
+evaluator = WhereClauseEvaluator(
+    table=table_name,
+    get_column_metadata_fn=lambda tbl, col: self._get_column_metadata(tbl, col, current_state),
+    cast_value_fn=self._cast_value
+)
+filtered_rows = evaluator.evaluate(where_clause, rows)
 ```
 
 ## Testing Approach
@@ -64,6 +87,9 @@ SQLParserError (base)
 - `test_database.py` - Core CRUD operations, constraints, batch inserts
 - `test_sql_parser.py` - Parser validation, edge cases
 - `test_transactions.py` - Transaction isolation, rollback behavior
+- `test_type_system.py` - Centralized type system validation
+- `test_where_type_handling.py` - WHERE clause type coercion and edge cases
+- `test_where_clause.py` - Comprehensive WHERE clause operators and logical combinations
 
 ### Key Test Patterns
 - **Fixtures**: Use `@pytest.fixture` to create clean DB per test
@@ -100,6 +126,13 @@ The `examples/` directory contains demonstration scripts:
 - Add validation in `insert_row()` before row creation
 - See NOT NULL/UNIQUE implementations as examples
 
+**Add WHERE clause operator:**
+- Add operator to `_comparison_operators` list in `WhereClauseEvaluator.__init__()`
+- Implement `_compare_<operator>()` method in [coredb/where_clause.py](coredb/where_clause.py)
+- Add parsing logic in `_parse_comparison()` if needed
+- Write tests in `tests/test_where_clause.py`
+- Ensure type-aware comparison using `_cast_value()`
+
 ## Documentation Guidelines
 
 ### Updating README
@@ -129,8 +162,8 @@ When completing a feature from the TODO list:
 
 ## Known Limitations
 - No query optimizer (sequential scans for non-indexed columns)
-- WHERE clauses only support simple equality (`=`) and comparison operators
-- JOINs implemented but limited to INNER/LEFT on single conditions
+- JOINs implemented but limited to INNER/LEFT/RIGHT/CROSS on single conditions
+- No aggregate functions (COUNT, SUM, etc.) - see TODO in [readme.md](readme.md)
 - No aggregate functions (COUNT, SUM, etc.) - see TODO in [readme.md](readme.md)
 
 ## External Dependencies

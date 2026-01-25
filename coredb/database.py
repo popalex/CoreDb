@@ -14,6 +14,7 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   UpdateQuery)
 
 from .sql_parser import IntegrityError, InvalidSQLStatementError, SQLParser
+from .where_clause import WhereClauseEvaluator
 
 logger = logging.getLogger(__name__)
 
@@ -653,25 +654,36 @@ class Database:
             joined_rows = rows
 
         if where:
-            # Parse table-qualified WHERE clauses like "table.column=value"
-            # But don't split on decimal points in numbers
-            if '.' in where and '=' in where:
-                # Check if the dot appears before the equals sign (table.column=value)
-                dot_pos = where.index('.')
-                equals_pos = where.index('=')
-                if dot_pos < equals_pos:
-                    # This is a table-qualified column
-                    where_table = where.split('.')[0]
-                    where_condition = where.split('.', 1)[1]  # Split only on first dot
-                else:
-                    # Dot is in the value (decimal number), not in column name
-                    where_condition = where
-                    where_table = table
-            else:
-                where_condition = where
-                where_table = table if not join_table else where.split('.')[0] if '.' in where else table
-
-            filtered_rows = self._apply_where_filter(where_table, where_condition, joined_rows)
+            # Determine the table context for WHERE clause evaluation
+            where_table = table
+            if join_table and '.' in where:
+                # Extract table name from table-qualified column (e.g., "users.id")
+                # But check if dot is before any operator
+                first_dot = where.index('.')
+                # Look for common operators
+                op_positions = []
+                for op in ['<=', '>=', '!=', '<>', '=', '<', '>', ' LIKE ', ' IN ', ' BETWEEN ']:
+                    if op in where:
+                        op_positions.append(where.index(op))
+                
+                if op_positions and first_dot < min(op_positions):
+                    # Dot is in column name, not value
+                    where_table = where.split('.')[0].strip()
+            
+            # Use the new WhereClauseEvaluator for robust WHERE clause handling
+            current_state = self._transactions[-1] if self._transactions else {
+                'tables': self._tables,
+                'indexes': self._indexes,
+                'index_names': self._index_names,
+                'primary_keys': self._primary_keys
+            }
+            
+            evaluator = WhereClauseEvaluator(
+                table=where_table,
+                get_column_metadata_fn=lambda tbl, col: self._get_column_metadata(tbl, col, current_state),
+                cast_value_fn=self._cast_value
+            )
+            filtered_rows = evaluator.evaluate(where, joined_rows)
         else:
             filtered_rows = joined_rows
 
@@ -740,9 +752,14 @@ class Database:
             col['name']: col for col in current_state['tables'][table]['columns']
         }
 
-        # Filter rows based on the WHERE clause using type-aware filtering
+        # Filter rows based on the WHERE clause using WhereClauseEvaluator
         if where_clause:
-            target_rows = self._apply_where_filter(table, where_clause, rows)
+            evaluator = WhereClauseEvaluator(
+                table=table,
+                get_column_metadata_fn=lambda tbl, col: self._get_column_metadata(tbl, col, current_state),
+                cast_value_fn=self._cast_value
+            )
+            target_rows = evaluator.evaluate(where_clause, rows)
         else:
             # No WHERE clause means update all rows
             target_rows = rows
@@ -839,7 +856,15 @@ class Database:
         rows = current_state['tables'][table]['rows']
 
         # Identify rows to delete based on the WHERE clause
-        rows_to_delete = self._apply_where_filter(table, where_clause, rows)
+        if where_clause:
+            evaluator = WhereClauseEvaluator(
+                table=table,
+                get_column_metadata_fn=lambda tbl, col: self._get_column_metadata(tbl, col, current_state),
+                cast_value_fn=self._cast_value
+            )
+            rows_to_delete = evaluator.evaluate(where_clause, rows)
+        else:
+            rows_to_delete = []
 
         # Remove the rows
         for row in rows_to_delete:
@@ -924,74 +949,7 @@ class Database:
         if not self._transactions:  # Save only if not in a transaction
             self._save()
 
-    # def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
-    #     if where:
-    #         field, value = where.split('=')
-    #         field = field.strip()
-    #         value = value.strip().strip("'\"")
-
-    #         # Use index if available
-    #         if table in self._indexes and field in self._indexes[table]:
-    #             row_indices = self._indexes[table].get(field, {}).get(value, [])
-    #             return [rows[i] for i in row_indices]
-    #         else:
-    #             return [row for row in rows if str(row.get(field)) == value]
-    #     return rows
-
-    def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
-        """
-        Filter rows based on WHERE clause with proper type handling.
-        
-        Args:
-            table: Table name
-            where: WHERE clause string (e.g., "id=5" or "name='John'")
-            rows: List of row dictionaries to filter
-            
-        Returns:
-            Filtered list of rows matching the WHERE condition
-        """
-        if not where:
-            return rows
-        
-        # Handle NULL comparisons
-        if ' = NULL' in where or ' = null' in where.lower():
-            field = where.split('=')[0].strip()
-            return [row for row in rows if row.get(field) is None]
-        
-        # Parse WHERE clause
-        field, value = where.split('=')
-        field = field.strip()
-        value = value.strip().strip("'\"")
-        
-        # Get column metadata to determine the correct type for comparison
-        current_state = self._transactions[-1] if self._transactions else {
-            'tables': self._tables,
-            'indexes': self._indexes,
-            'index_names': self._index_names,
-            'primary_keys': self._primary_keys
-        }
-        
-        # Determine the actual column name (handle table.column prefix)
-        column_name = field.split('.')[-1] if '.' in field else field
-        
-        # Get column type and cast the WHERE value to match
-        try:
-            col_metadata = self._get_column_metadata(table, column_name, current_state)
-            col_type = col_metadata['type']
-            # Cast the WHERE value to the column's type for proper comparison
-            typed_value = self._cast_value(value, col_type, column_name)
-        except (InvalidSQLStatementError, KeyError):
-            # If column doesn't exist or can't be cast, fall back to string comparison
-            typed_value = value
-        
-        # Filter rows with type-aware comparison
-        filtered_rows = []
-        for row in rows:
-            # Check if the field is prefixed with the table name
-            prefixed_field = f"{table}.{field}"
-            if prefixed_field in row and row[prefixed_field] == typed_value:
-                filtered_rows.append(row)
-            elif field in row and row[field] == typed_value:
-                filtered_rows.append(row)
-        
-        return filtered_rows
+    # DEPRECATED: _apply_where_filter has been replaced by WhereClauseEvaluator
+    # The old implementation only supported equality comparisons and had fragile string splitting.
+    # The new WhereClauseEvaluator supports all comparison operators (<, >, <=, >=, !=, LIKE, IN, BETWEEN)
+    # and logical operators (AND, OR, NOT) with proper expression parsing.

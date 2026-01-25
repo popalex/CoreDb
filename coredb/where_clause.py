@@ -1,0 +1,521 @@
+"""
+WHERE Clause Evaluator for CoreDb.
+
+This module provides robust WHERE clause parsing and evaluation with support for:
+- Comparison operators: =, <, >, <=, >=, !=, LIKE, IN, BETWEEN
+- Logical operators: AND, OR, NOT
+- Type-aware comparisons using the centralized type system
+"""
+
+import re
+from typing import Any, Dict, List, Optional, Callable
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class WhereClauseError(Exception):
+    """Base exception for WHERE clause errors."""
+    pass
+
+
+class WhereClauseEvaluator:
+    """
+    Evaluates WHERE clauses with support for multiple operators and logical combinations.
+    
+    Examples:
+        - Simple: "id = 5"
+        - Comparison: "age > 18"
+        - String matching: "name LIKE 'John%'"
+        - Multiple conditions: "age > 18 AND status = 'active'"
+        - Complex: "(age > 18 OR status = 'admin') AND deleted = 0"
+    """
+    
+    def __init__(self, table: str, get_column_metadata_fn: Callable, cast_value_fn: Callable):
+        """
+        Initialize the WHERE clause evaluator.
+        
+        Args:
+            table: Table name for column metadata lookup
+            get_column_metadata_fn: Function to get column metadata (name, type, constraints)
+            cast_value_fn: Function to cast values to proper types
+        """
+        self.table = table
+        self._get_column_metadata = get_column_metadata_fn
+        self._cast_value = cast_value_fn
+        
+        # Operator precedence: NOT > AND > OR
+        self._logical_operators = ['OR', 'AND', 'NOT']
+        
+        # Comparison operators (order matters - check longer ones first)
+        self._comparison_operators = ['<=', '>=', '!=', '<>', '<', '>', '=', 'LIKE', 'IN', 'BETWEEN']
+    
+    def evaluate(self, where_clause: str, rows: List[Dict]) -> List[Dict]:
+        """
+        Evaluate a WHERE clause against a list of rows.
+        
+        Args:
+            where_clause: WHERE clause string (e.g., "age > 18 AND status = 'active'")
+            rows: List of row dictionaries to filter
+            
+        Returns:
+            Filtered list of rows matching the WHERE condition
+        """
+        if not where_clause or not rows:
+            return rows
+        
+        # Parse the WHERE clause into an expression tree
+        try:
+            expr_tree = self._parse_expression(where_clause)
+            # Evaluate the expression tree against each row
+            return [row for row in rows if self._eval_expression(expr_tree, row)]
+        except Exception as e:
+            logger.error(f"Error evaluating WHERE clause '{where_clause}': {e}")
+            raise WhereClauseError(f"Invalid WHERE clause: {e}")
+    
+    def _parse_expression(self, expr: str) -> Dict:
+        """
+        Parse a WHERE expression into a tree structure.
+        
+        Returns a dict representing the expression tree:
+        - Comparison: {'op': '=', 'left': 'column', 'right': 'value'}
+        - Logical: {'op': 'AND', 'left': {...}, 'right': {...}}
+        - Unary: {'op': 'NOT', 'expr': {...}}
+        """
+        expr = expr.strip()
+        
+        # Handle parentheses - find outermost level
+        if expr.startswith('(') and expr.endswith(')'):
+            # Check if these are the outermost matching parens
+            depth = 0
+            for i, char in enumerate(expr):
+                if char == '(':
+                    depth += 1
+                elif char == ')':
+                    depth -= 1
+                    if depth == 0 and i < len(expr) - 1:
+                        # Not outermost parens, break
+                        break
+            else:
+                # Outermost parens, strip them
+                return self._parse_expression(expr[1:-1])
+        
+        # Check if this is a BETWEEN expression before splitting on AND
+        # BETWEEN takes precedence over logical AND
+        if re.search(r'\bBETWEEN\b', expr, re.IGNORECASE):
+            # This is likely a BETWEEN expression, parse it as a comparison
+            return self._parse_comparison(expr)
+        
+        # Try to split on OR (lowest precedence)
+        or_split = self._split_on_logical_operator(expr, 'OR')
+        if or_split:
+            left, right = or_split
+            return {
+                'op': 'OR',
+                'left': self._parse_expression(left),
+                'right': self._parse_expression(right)
+            }
+        
+        # Try to split on AND
+        and_split = self._split_on_logical_operator(expr, 'AND')
+        if and_split:
+            left, right = and_split
+            return {
+                'op': 'AND',
+                'left': self._parse_expression(left),
+                'right': self._parse_expression(right)
+            }
+        
+        # Handle NOT (highest precedence for logical operators)
+        if expr.upper().startswith('NOT '):
+            return {
+                'op': 'NOT',
+                'expr': self._parse_expression(expr[4:])
+            }
+        
+        # Must be a comparison expression
+        return self._parse_comparison(expr)
+    
+    def _split_on_logical_operator(self, expr: str, operator: str) -> Optional[tuple]:
+        """
+        Split expression on a logical operator, respecting parentheses.
+        
+        Returns (left, right) if operator found at top level, None otherwise.
+        """
+        depth = 0
+        in_quotes = False
+        quote_char = None
+        i = 0
+        
+        while i < len(expr):
+            char = expr[i]
+            
+            # Handle quotes
+            if char in ('"', "'"):
+                if not in_quotes:
+                    in_quotes = True
+                    quote_char = char
+                elif char == quote_char:
+                    in_quotes = False
+                    quote_char = None
+            
+            # Only process outside quotes
+            if not in_quotes:
+                if char == '(':
+                    depth += 1
+                elif char == ')':
+                    depth -= 1
+                elif depth == 0:
+                    # Check for operator at top level
+                    remaining = expr[i:]
+                    pattern = r'^\s+' + operator + r'\s+'
+                    match = re.match(pattern, remaining, re.IGNORECASE)
+                    if match:
+                        left = expr[:i]
+                        right = expr[i + len(match.group()):]
+                        return (left.strip(), right.strip())
+            
+            i += 1
+        
+        return None
+    
+    def _parse_comparison(self, expr: str) -> Dict:
+        """
+        Parse a comparison expression like "age > 18" or "name LIKE 'John%'".
+        
+        Returns: {'op': operator, 'left': column, 'right': value}
+        For BETWEEN: {'op': 'BETWEEN', 'left': column, 'right': (low, high)}
+        For IN: {'op': 'IN', 'left': column, 'right': [values]}
+        """
+        expr = expr.strip()
+        
+        # Special handling for BETWEEN: "age BETWEEN 18 AND 65"
+        between_match = re.match(r'(.+?)\s+BETWEEN\s+(.+?)\s+AND\s+(.+)', expr, re.IGNORECASE)
+        if between_match:
+            column = between_match.group(1).strip()
+            low = self._parse_value(between_match.group(2).strip())
+            high = self._parse_value(between_match.group(3).strip())
+            return {'op': 'BETWEEN', 'left': column, 'right': (low, high)}
+        
+        # Special handling for IN: "status IN ('active', 'pending')"
+        in_match = re.match(r'(.+?)\s+IN\s+\((.+)\)', expr, re.IGNORECASE)
+        if in_match:
+            column = in_match.group(1).strip()
+            values_str = in_match.group(2)
+            # Parse comma-separated values
+            values = []
+            current_value = ""
+            in_quotes = False
+            quote_char = None
+            
+            for char in values_str:
+                if char in ('"', "'"):
+                    if not in_quotes:
+                        in_quotes = True
+                        quote_char = char
+                    elif char == quote_char:
+                        in_quotes = False
+                        quote_char = None
+                    current_value += char
+                elif char == ',' and not in_quotes:
+                    values.append(self._parse_value(current_value.strip()))
+                    current_value = ""
+                else:
+                    current_value += char
+            
+            if current_value.strip():
+                values.append(self._parse_value(current_value.strip()))
+            
+            return {'op': 'IN', 'left': column, 'right': values}
+        
+        # Regular comparison operators
+        for op in self._comparison_operators:
+            if op in ['LIKE', 'IN', 'BETWEEN']:
+                # These are handled specially above or with word boundaries
+                pattern = r'(.+?)\s+' + op + r'\s+(.+)'
+                match = re.match(pattern, expr, re.IGNORECASE)
+                if match:
+                    return {
+                        'op': op.upper(),
+                        'left': match.group(1).strip(),
+                        'right': self._parse_value(match.group(2).strip())
+                    }
+            else:
+                # Symbol operators like =, <, >, etc.
+                if op in expr:
+                    # Find the operator position (not inside quotes)
+                    pos = self._find_operator_position(expr, op)
+                    if pos >= 0:
+                        left = expr[:pos].strip()
+                        right = expr[pos + len(op):].strip()
+                        return {
+                            'op': op,
+                            'left': left,
+                            'right': self._parse_value(right)
+                        }
+        
+        raise WhereClauseError(f"Invalid comparison expression: {expr}")
+    
+    def _find_operator_position(self, expr: str, operator: str) -> int:
+        """Find position of operator outside of quotes."""
+        in_quotes = False
+        quote_char = None
+        
+        for i in range(len(expr) - len(operator) + 1):
+            char = expr[i]
+            
+            # Handle quotes
+            if char in ('"', "'"):
+                if not in_quotes:
+                    in_quotes = True
+                    quote_char = char
+                elif char == quote_char:
+                    in_quotes = False
+                    quote_char = None
+            
+            # Check for operator outside quotes
+            if not in_quotes and expr[i:i+len(operator)] == operator:
+                return i
+        
+        return -1
+    
+    def _parse_value(self, value_str: str) -> Any:
+        """
+        Parse a value string, handling quotes and NULL.
+        
+        Args:
+            value_str: Value string (e.g., "'John'", "123", "NULL")
+            
+        Returns:
+            Parsed value (str, int, float, or None)
+        """
+        value_str = value_str.strip()
+        
+        # Handle NULL
+        if value_str.upper() == 'NULL':
+            return None
+        
+        # Handle quoted strings
+        if (value_str.startswith("'") and value_str.endswith("'")) or \
+           (value_str.startswith('"') and value_str.endswith('"')):
+            return value_str[1:-1]
+        
+        # Try to parse as number
+        try:
+            if '.' in value_str:
+                return float(value_str)
+            else:
+                return int(value_str)
+        except ValueError:
+            # Return as string
+            return value_str
+    
+    def _eval_expression(self, expr_tree: Dict, row: Dict) -> bool:
+        """
+        Evaluate an expression tree against a row.
+        
+        Args:
+            expr_tree: Parsed expression tree
+            row: Row dictionary
+            
+        Returns:
+            True if row matches the expression, False otherwise
+        """
+        op = expr_tree['op']
+        
+        # Logical operators
+        if op == 'AND':
+            return self._eval_expression(expr_tree['left'], row) and \
+                   self._eval_expression(expr_tree['right'], row)
+        
+        if op == 'OR':
+            return self._eval_expression(expr_tree['left'], row) or \
+                   self._eval_expression(expr_tree['right'], row)
+        
+        if op == 'NOT':
+            return not self._eval_expression(expr_tree['expr'], row)
+        
+        # Comparison operators
+        return self._eval_comparison(expr_tree, row)
+    
+    def _eval_comparison(self, expr: Dict, row: Dict) -> bool:
+        """
+        Evaluate a comparison expression against a row.
+        
+        Args:
+            expr: Comparison expression dict
+            row: Row dictionary
+            
+        Returns:
+            True if comparison is true, False otherwise
+        """
+        op = expr['op']
+        column = expr['left']
+        value = expr['right']
+        
+        # Handle table-qualified column names
+        column_name = column.split('.')[-1] if '.' in column else column
+        
+        # Get the actual row value
+        # Try both prefixed and non-prefixed versions
+        prefixed_column = f"{self.table}.{column_name}"
+        if prefixed_column in row:
+            row_value = row[prefixed_column]
+        elif column in row:
+            row_value = row[column]
+        elif column_name in row:
+            row_value = row[column_name]
+        else:
+            # Column not found
+            return False
+        
+        # Get column metadata for type casting
+        try:
+            col_metadata = self._get_column_metadata(self.table, column_name)
+            col_type = col_metadata['type']
+        except Exception:
+            # If we can't get metadata, proceed without type casting
+            col_type = None
+        
+        # Handle different operators
+        if op == '=':
+            return self._compare_equal(row_value, value, col_type, column_name)
+        
+        elif op in ('!=', '<>'):
+            return not self._compare_equal(row_value, value, col_type, column_name)
+        
+        elif op == '<':
+            return self._compare_less_than(row_value, value, col_type, column_name)
+        
+        elif op == '>':
+            return self._compare_greater_than(row_value, value, col_type, column_name)
+        
+        elif op == '<=':
+            equal = self._compare_equal(row_value, value, col_type, column_name)
+            less = self._compare_less_than(row_value, value, col_type, column_name)
+            return equal or less
+        
+        elif op == '>=':
+            equal = self._compare_equal(row_value, value, col_type, column_name)
+            greater = self._compare_greater_than(row_value, value, col_type, column_name)
+            return equal or greater
+        
+        elif op == 'LIKE':
+            return self._compare_like(row_value, value)
+        
+        elif op == 'IN':
+            return self._compare_in(row_value, value, col_type, column_name)
+        
+        elif op == 'BETWEEN':
+            low, high = value
+            return self._compare_between(row_value, low, high, col_type, column_name)
+        
+        else:
+            raise WhereClauseError(f"Unsupported operator: {op}")
+    
+    def _compare_equal(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
+        """Compare for equality with type awareness."""
+        # Handle NULL comparisons
+        if row_value is None or compare_value is None:
+            return row_value is None and compare_value is None
+        
+        # Cast compare_value to match column type if possible
+        if col_type:
+            try:
+                typed_value = self._cast_value(compare_value, col_type, column_name)
+                return row_value == typed_value
+            except Exception:
+                pass
+        
+        # Fall back to direct comparison
+        return row_value == compare_value
+    
+    def _compare_less_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
+        """Compare less than with type awareness."""
+        # NULL is not less than anything
+        if row_value is None or compare_value is None:
+            return False
+        
+        # Cast and compare
+        if col_type:
+            try:
+                typed_value = self._cast_value(compare_value, col_type, column_name)
+                return row_value < typed_value
+            except Exception:
+                pass
+        
+        return row_value < compare_value
+    
+    def _compare_greater_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
+        """Compare greater than with type awareness."""
+        # NULL is not greater than anything
+        if row_value is None or compare_value is None:
+            return False
+        
+        # Cast and compare
+        if col_type:
+            try:
+                typed_value = self._cast_value(compare_value, col_type, column_name)
+                return row_value > typed_value
+            except Exception:
+                pass
+        
+        return row_value > compare_value
+    
+    def _compare_like(self, row_value: Any, pattern: str) -> bool:
+        """
+        Compare using LIKE pattern matching.
+        
+        Supports SQL LIKE patterns:
+        - % matches zero or more characters
+        - _ matches exactly one character
+        """
+        if row_value is None:
+            return False
+        
+        # Convert row value to string
+        row_str = str(row_value)
+        
+        # Convert SQL LIKE pattern to regex
+        # First replace % and _ with placeholders, then escape, then convert back
+        pattern = pattern.replace('%', '\x00PERCENT\x00')  # Temporary placeholder
+        pattern = pattern.replace('_', '\x00UNDERSCORE\x00')  # Temporary placeholder
+        pattern = re.escape(pattern)  # Escape regex special characters
+        pattern = pattern.replace('\x00PERCENT\x00', '.*')  # % -> .*
+        pattern = pattern.replace('\x00UNDERSCORE\x00', '.')  # _ -> .
+        pattern = '^' + pattern + '$'  # Anchor to match full string
+        
+        return bool(re.match(pattern, row_str, re.IGNORECASE))
+    
+    def _compare_in(self, row_value: Any, values: List[Any], col_type: Optional[str], column_name: str) -> bool:
+        """Compare if row value is in a list of values."""
+        # Handle NULL - NULL IN (...) is always false
+        if row_value is None:
+            return None in values
+        
+        # Cast values to proper type and check membership
+        if col_type:
+            try:
+                typed_values = [self._cast_value(v, col_type, column_name) if v is not None else None for v in values]
+                return row_value in typed_values
+            except Exception:
+                pass
+        
+        return row_value in values
+    
+    def _compare_between(self, row_value: Any, low: Any, high: Any, col_type: Optional[str], column_name: str) -> bool:
+        """Compare if row value is between low and high (inclusive)."""
+        # NULL is not between anything
+        if row_value is None:
+            return False
+        
+        # Cast and compare
+        if col_type:
+            try:
+                typed_low = self._cast_value(low, col_type, column_name)
+                typed_high = self._cast_value(high, col_type, column_name)
+                return typed_low <= row_value <= typed_high
+            except Exception:
+                pass
+        
+        return low <= row_value <= high
