@@ -5,6 +5,7 @@ Handles SELECT queries with support for joins, filtering, ordering, and paginati
 """
 
 import logging
+import re
 from typing import List, Optional, Tuple
 
 from ..exceptions import InvalidSQLStatementError
@@ -80,11 +81,24 @@ class QueryExecutor(BaseExecutor):
             # If no join table, then the joined rows are the same as the main table
             joined_rows = rows
 
-        # Apply WHERE clause filtering
+        # Apply WHERE clause filtering (with index optimization for simple equality)
         if where:
-            filtered_rows = self._apply_where_filter(
-                where, joined_rows, table, join_table, current_state
-            )
+            # Try to use index for simple equality conditions (no joins)
+            if not join_table:
+                indexed_rows = self._try_index_lookup(table, where, rows, current_state)
+                if indexed_rows is not None:
+                    # Index was used successfully
+                    filtered_rows = indexed_rows
+                    logger.debug(f"Used index for WHERE clause: {where}")
+                else:
+                    # Fall back to full scan
+                    filtered_rows = self._apply_where_filter(
+                        where, joined_rows, table, join_table, current_state
+                    )
+            else:
+                filtered_rows = self._apply_where_filter(
+                    where, joined_rows, table, join_table, current_state
+                )
         else:
             filtered_rows = joined_rows
 
@@ -223,6 +237,73 @@ class QueryExecutor(BaseExecutor):
             cast_value_fn=self.type_system.cast_value
         )
         return evaluator.evaluate(where, rows)
+    
+    def _try_index_lookup(self, table: str, where: str, rows: List[dict], 
+                          current_state: dict) -> Optional[List[dict]]:
+        """
+        Try to use an index for a simple equality condition.
+        
+        Only works for simple conditions like "column = 'value'" or "column = value".
+        Returns None if index cannot be used (complex WHERE, no index, etc.)
+        
+        Args:
+            table: Table name
+            where: WHERE clause string
+            rows: All rows in the table
+            current_state: Current database state
+            
+        Returns:
+            List of matching rows if index was used, None otherwise
+        """
+        # Only handle simple equality: column = value (no AND/OR)
+        where_upper = where.upper()
+        if ' AND ' in where_upper or ' OR ' in where_upper or ' NOT ' in where_upper:
+            return None
+        
+        # Match patterns like: column = 'value' or column = value or column='value'
+        # Be careful not to match <=, >=, !=, <>
+        match = re.match(
+            r"^\s*(\w+)\s*=\s*(.+?)\s*$",
+            where,
+            re.IGNORECASE
+        )
+        
+        if not match:
+            return None
+        
+        column = match.group(1)
+        value_str = match.group(2).strip()
+        
+        # Check if we have an index on this column
+        indexes = current_state.get('indexes', {})
+        if table not in indexes or column not in indexes[table]:
+            return None
+        
+        # Parse the value (strip quotes if present)
+        if (value_str.startswith("'") and value_str.endswith("'")) or \
+           (value_str.startswith('"') and value_str.endswith('"')):
+            lookup_value = value_str[1:-1]
+        else:
+            # Try to convert to number if it looks like one
+            try:
+                if '.' in value_str:
+                    lookup_value = float(value_str)
+                else:
+                    lookup_value = int(value_str)
+            except ValueError:
+                lookup_value = value_str
+        
+        # Get column type and cast the lookup value
+        column_meta = self.type_system.get_column_metadata(table, column, current_state)
+        if column_meta:
+            lookup_value = self.type_system.cast_value(lookup_value, column_meta['type'], column)
+        
+        # Use the index to get row indices
+        index = indexes[table][column]
+        row_indices = index.get(lookup_value, [])
+        
+        # Return the matching rows
+        return [rows[i] for i in row_indices if i < len(rows)]
     
     def _apply_ordering(self, result: List[Tuple], columns: List[str], 
                        order_by: str, order_direction: str) -> List[Tuple]:
