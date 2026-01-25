@@ -50,7 +50,7 @@ The database is backed by MessagePack.
 
 ## Improvements:
 ### Critical - Code Quality Issues
-- [ ] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
+- [X] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
 
 ### High Priority - Robustness
 - [ ] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
@@ -60,6 +60,7 @@ The database is backed by MessagePack.
 - [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
 
 ### High Priority - Performance
+- [ ] **True Lazy Copy-On-Write**: Current implementation copies all tables on first `get_current_state()` call in a transaction. Should copy only the specific table being accessed/modified (true per-table lazy loading).
 - [ ] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
 - [ ] **Join Optimization**: Implement hash joins for equi-joins and sort-merge joins (current nested loop is O(n*m)).
 - [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.

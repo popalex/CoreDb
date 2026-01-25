@@ -47,8 +47,8 @@ class DDLExecutor(BaseExecutor):
         if table in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} already exists")
 
-        # Add the table schema to the current state
-        current_state['tables'][table] = {
+        # Create table schema
+        table_schema = {
             'columns': [
                 {
                     'name': name,
@@ -62,6 +62,12 @@ class DDLExecutor(BaseExecutor):
             'rows': [],
             'primary_keys': []
         }
+        
+        # Add the table using transaction-aware method
+        self.transactions.add_table(table, table_schema)
+        
+        # Refresh current state to get the new table
+        current_state = self.get_current_state()
 
         # Initialize primary keys
         for col, _, isPK, _, _ in columns:
@@ -73,7 +79,7 @@ class DDLExecutor(BaseExecutor):
             if isUnique:
                 self.index_manager.create_index(table, col, current_state, f"{table}_{col}_unique_idx")
 
-        logger.debug(f"Table {table} created with schema: {current_state['tables'][table]}")
+        logger.debug(f"Table {table} created")
 
         self.save_if_not_in_transaction()
     
@@ -91,13 +97,24 @@ class DDLExecutor(BaseExecutor):
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        # Remove the table and its associated indexes
-        del current_state['tables'][table]
+        # Remove the table using transaction-aware method
+        self.transactions.remove_table(table)
+        
+        # Remove associated indexes
         if table in current_state['indexes']:
-            del current_state['indexes'][table]
+            if self.transactions.is_in_transaction():
+                # In transaction - mark indexes as deleted
+                current_txn = self.transactions.transaction_stack[-1]
+                current_txn['modified_indexes'][table] = {}  # Empty dict signals deletion
+            else:
+                del self.storage.indexes[table]
         
         # Remove primary key if exists
         if table in current_state.get('primary_keys', {}):
-            del current_state['primary_keys'][table]
+            if self.transactions.is_in_transaction():
+                current_txn = self.transactions.transaction_stack[-1]
+                current_txn['modified_primary_keys'][table] = None
+            else:
+                del self.storage.primary_keys[table]
 
         self.save_if_not_in_transaction()

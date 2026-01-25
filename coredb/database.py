@@ -54,7 +54,7 @@ class Database:
         self.storage.load()
         
         self.transactions = TransactionManager(self.storage)
-        self.index_manager = IndexManager(self.storage)
+        self.index_manager = IndexManager(self.storage, self.transactions)
         self.type_system = TypeSystem()
         self.constraint_validator = ConstraintValidator(self.type_system)
         

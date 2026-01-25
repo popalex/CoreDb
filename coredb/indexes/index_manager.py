@@ -18,14 +18,16 @@ class IndexManager:
     Manages database indexes for performance optimization.
     """
     
-    def __init__(self, storage_engine):
+    def __init__(self, storage_engine, transaction_manager=None):
         """
         Initialize index manager.
         
         Args:
             storage_engine: StorageEngine instance
+            transaction_manager: TransactionManager instance (optional, for transaction support)
         """
         self.storage = storage_engine
+        self.transactions = transaction_manager
     
     def create_primary_key(self, table_name: str, column_name: str, current_state: dict):
         """
@@ -51,8 +53,11 @@ class IndexManager:
         # Sort the table by the primary key
         current_state['tables'][table_name]['rows'].sort(key=lambda x: x[column_name])
 
-        # Add the primary key to the primary_keys
-        current_state['primary_keys'][table_name] = column_name
+        # Add the primary key using transaction-aware method
+        if self.transactions:
+            self.transactions.add_primary_key(table_name, column_name)
+        else:
+            current_state['primary_keys'][table_name] = column_name
 
     def create_index(self, table_name: str, column_name: str, current_state: dict, 
                     index_name: Optional[str] = None):
@@ -80,21 +85,24 @@ class IndexManager:
         if not index_name:
             index_name = f"{table_name}_{column_name}_idx"
 
-        # Initialize index structure for the table if it doesn't exist
-        if table_name not in current_state['indexes']:
-            current_state['indexes'][table_name] = {}
-
         # Create the index
         index = defaultdict(list)
-        current_state['index_names'][index_name] = (table_name, column_name)
 
         rows = current_state['tables'][table_name]['rows']
         for i, row in enumerate(rows):
             value = row.get(column_name)
             index[value].append(i)
 
-        # Store the index
-        current_state['indexes'][table_name][column_name] = dict(index)
+        # Store the index using transaction-aware methods
+        if self.transactions:
+            self.transactions.add_index_to_table(table_name, column_name, dict(index))
+            self.transactions.add_index_name(index_name, table_name, column_name)
+        else:
+            # Not in transaction - modify storage directly
+            if table_name not in current_state['indexes']:
+                current_state['indexes'][table_name] = {}
+            current_state['indexes'][table_name][column_name] = dict(index)
+            current_state['index_names'][index_name] = (table_name, column_name)
 
     def update_index(self, table_name: str, row_index: int, row: dict, current_state: dict):
         """
