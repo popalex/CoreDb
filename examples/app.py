@@ -28,7 +28,7 @@ def benchmark_query(database):
 
     # With index
     # database.execute("CREATE INDEX idx_users_email ON users(email);")
-    database.execute("CREATE INDEX ON users (email)")
+    database.execute("CREATE INDEX idx_users_email ON users (email)")
     start_with_index = time.perf_counter()
     database.execute("SELECT * FROM users WHERE email = 'test@example.com'")
     duration_with_index = time.perf_counter() - start_with_index
@@ -48,14 +48,14 @@ db.execute("INSERT INTO users VALUES (3, 'Alice Smith', 'alice@example.com'), (4
 
 print("Before delete:")
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
-print(db._tables)
+print(f"Tables: {db.tables()}")
 
 # Delete a user
 db.execute("DELETE FROM users WHERE name='John Doe'")
 
 print("After delete:")
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
-print(db._tables)
+print(f"Tables: {db.tables()}")
 
 # no_index_time, with_index_time = benchmark_query(db)
 # print(f"Query time without index: {no_index_time}")

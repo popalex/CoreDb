@@ -2,6 +2,7 @@ import logging
 import re
 from typing import List, Optional, Tuple, Union
 
+from coredb.exceptions import (InvalidSQLStatementError, UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   CommitTransactionQuery, CreateIndexQuery,
                                   CreateTableQuery, DeleteQuery,
@@ -10,28 +11,6 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   UpdateQuery)
 
 logger = logging.getLogger(__name__)
-
-class SQLParserError(Exception):
-    """Base class for SQL parser errors."""
-    pass
-
-class InvalidSQLStatementError(SQLParserError):
-    """Exception raised for invalid SQL statements."""
-    def __init__(self, message="Invalid SQL statement"):
-        self.message = message
-        super().__init__(self.message)
-
-class IntegrityError(SQLParserError):
-    """Exception raised for integrity errors."""
-    def __init__(self, message="Integrity error"):
-        self.message = message
-        super().__init__(self.message)
-
-class UnsupportedSQLOperationError(SQLParserError):
-    """Exception raised for unsupported SQL operations."""
-    def __init__(self, operation):
-        self.message = f"Unsupported SQL operation: {operation}"
-        super().__init__(self.message)
 
 class SQLParser:
     def parse(self, sql: str) -> Query:

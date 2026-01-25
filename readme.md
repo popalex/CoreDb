@@ -45,11 +45,10 @@ The database is backed by MessagePack.
 - [X] **Type System Consistency**: Centralized type validation/conversion with `_cast_value()` method, proper constraint validation, and comprehensive error handling.
 - [X] **Comparison Operators**: Extend WHERE clause to support `<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`.
 - [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
+- [X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators 
 
 ## Improvements:
-X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators (AND, OR, NOT
 ### Critical - Code Quality Issues
-- [ ] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`).
 - [ ] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
 - [ ] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
 

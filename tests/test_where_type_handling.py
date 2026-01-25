@@ -9,7 +9,7 @@ import os
 import pytest
 
 from coredb.database import Database
-from coredb.sql_parser import InvalidSQLStatementError
+from coredb.exceptions import InvalidSQLStatementError
 
 DB_NAME = 'test_where_types.db'
 

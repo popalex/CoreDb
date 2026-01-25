@@ -11,12 +11,9 @@ import re
 from typing import Any, Dict, List, Optional, Callable
 import logging
 
+from coredb.exceptions import WhereClauseError
+
 logger = logging.getLogger(__name__)
-
-
-class WhereClauseError(Exception):
-    """Base exception for WHERE clause errors."""
-    pass
 
 
 class WhereClauseEvaluator:

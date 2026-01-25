@@ -1,0 +1,298 @@
+"""
+DML Executor for CoreDb.
+
+Handles Data Manipulation Language operations (INSERT, UPDATE, DELETE).
+"""
+
+import logging
+from typing import Dict, List, Optional
+
+from ..exceptions import InvalidSQLStatementError
+from .base_executor import BaseExecutor
+
+logger = logging.getLogger(__name__)
+
+
+class DMLExecutor(BaseExecutor):
+    """
+    Executes DML (Data Manipulation Language) operations.
+    """
+    
+    def __init__(self, storage_engine, transaction_manager, index_manager, 
+                 type_system, constraint_validator, where_evaluator_class, 
+                 max_batch_size: int = 4000, log_values: bool = False):
+        """
+        Initialize DML executor.
+        
+        Args:
+            storage_engine: StorageEngine instance
+            transaction_manager: TransactionManager instance
+            index_manager: IndexManager instance
+            type_system: TypeSystem instance
+            constraint_validator: ConstraintValidator instance
+            where_evaluator_class: WhereClauseEvaluator class (not instance)
+            max_batch_size: Maximum batch insert size
+            log_values: Whether to log values during insert operations
+        """
+        super().__init__(storage_engine, transaction_manager)
+        self.index_manager = index_manager
+        self.type_system = type_system
+        self.constraint_validator = constraint_validator
+        self.where_evaluator_class = where_evaluator_class
+        self.max_batch_size = max_batch_size
+        self.log_values = log_values
+    
+    def insert(self, table: str, columns: List, values: List):
+        """
+        Insert multiple rows into a table (batch insert).
+        
+        Args:
+            table: Table name
+            columns: List of column names
+            values: List of value lists (each inner list is one row)
+        """
+        logger.debug(f"Inserting values into table {table}")
+
+        if self.log_values:
+            logger.debug(f"Values: {values}")
+
+        if len(values) > self.max_batch_size:
+            raise InvalidSQLStatementError(
+                f"Batch insert exceeds the maximum limit of {self.max_batch_size} rows"
+            )
+
+        for value in values:
+            self.insert_row(table, columns, value, save=False)
+        
+        self.save_if_not_in_transaction()
+    
+    def insert_row(self, table: str, columns: List = None, values: List = [], save: bool = True):
+        """
+        Insert a row into the specified table with proper type casting and constraint validation.
+        
+        Args:
+            table: Table name
+            columns: List of column names (if None, uses all columns in order)
+            values: List of values to insert
+            save: Whether to persist changes to disk
+        """
+        current_state = self.get_current_state()
+
+        if table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Table {table} does not exist")
+
+        # If no columns specified, use all table columns in order
+        if columns is None:
+            columns = [col['name'] for col in current_state['tables'][table]['columns']]
+
+        # Validate number of columns matches values
+        if len(columns) != len(values):
+            raise InvalidSQLStatementError(
+                f"Column count mismatch: expected {len(columns)} values, got {len(values)}"
+            )
+
+        # Get column metadata
+        column_metadata = {
+            col['name']: col for col in current_state['tables'][table]['columns']
+        }
+        
+        # Check for missing NOT NULL columns
+        for col_def in current_state['tables'][table]['columns']:
+            if col_def['not_null'] and col_def['name'] not in columns:
+                raise InvalidSQLStatementError(
+                    f"Column {col_def['name']} has NOT NULL constraint but no value provided"
+                )
+
+        # Process and validate each value
+        processed_row = {}
+        for col, val in zip(columns, values):
+            if col not in column_metadata:
+                raise InvalidSQLStatementError(f"Column {col} does not exist in table {table}")
+            
+            col_type = column_metadata[col]['type']
+            
+            # Cast value to correct type
+            casted_value = self.type_system.cast_value(val, col_type, col)
+            
+            # Validate constraints
+            self.constraint_validator.validate_constraints(
+                table, col, casted_value, current_state, is_insert=True
+            )
+            
+            processed_row[col] = casted_value
+        
+        # Validate primary key if exists
+        if table in current_state.get('primary_keys', {}):
+            pk_column = current_state['primary_keys'][table]
+            if pk_column in processed_row:
+                self.constraint_validator.validate_primary_key(
+                    table, pk_column, processed_row[pk_column], current_state
+                )
+
+        # Add the row to the table
+        row_index = len(current_state['tables'][table]['rows'])
+        current_state['tables'][table]['rows'].append(processed_row)
+
+        # Update indexes if they exist
+        if table in current_state.get('indexes', {}):
+            for column_name in current_state['indexes'][table]:
+                index = current_state['indexes'][table][column_name]
+                value = processed_row.get(column_name)
+                if value not in index:
+                    index[value] = []
+                index[value].append(row_index)
+        
+        # If there is a primary key, maintain sorted order
+        if table in current_state.get('primary_keys', {}):
+            pk_column = current_state['primary_keys'][table]
+            try:
+                current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+            except (KeyError, TypeError) as e:
+                logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+        
+        if save:
+            self.save_if_not_in_transaction()
+    
+    def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None):
+        """
+        Updates rows in the specified table with proper type casting and constraint validation.
+
+        Args:
+            table: Table name
+            set_clause: Dictionary of columns and their new values
+            where_clause: SQL-like WHERE clause for filtering rows (e.g., "id=5")
+        """
+        logger.debug(f"Updating table {table} with set clause {set_clause}")
+        
+        current_state = self.get_current_state()
+
+        if table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Table {table} does not exist")
+
+        rows = current_state['tables'][table]['rows']
+
+        # Get column metadata
+        column_metadata = {
+            col['name']: col for col in current_state['tables'][table]['columns']
+        }
+
+        # Filter rows based on the WHERE clause using WhereClauseEvaluator
+        if where_clause:
+            evaluator = self.where_evaluator_class(
+                table=table,
+                get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, current_state),
+                cast_value_fn=self.type_system.cast_value
+            )
+            target_rows = evaluator.evaluate(where_clause, rows)
+        else:
+            # No WHERE clause means update all rows
+            target_rows = rows
+
+        if not target_rows:
+            logger.debug(f"No rows matched WHERE clause for update")
+            return
+
+        # Process and validate new values
+        processed_updates = {}
+        for col, value in set_clause.items():
+            if col not in column_metadata:
+                raise InvalidSQLStatementError(f"Column {col} does not exist in table {table}")
+            
+            col_type = column_metadata[col]['type']
+            
+            # Cast value to correct type
+            casted_value = self.type_system.cast_value(value, col_type, col)
+            
+            processed_updates[col] = casted_value
+        
+        # Validate constraints for each target row
+        for row in target_rows:
+            for col, new_value in processed_updates.items():
+                # For constraint validation, we need to exclude the current row
+                self.constraint_validator.validate_constraints(
+                    table, col, new_value, current_state, 
+                    is_insert=False, existing_row=row
+                )
+            
+            # Validate primary key if being updated
+            if table in current_state.get('primary_keys', {}):
+                pk_column = current_state['primary_keys'][table]
+                if pk_column in processed_updates:
+                    new_pk_value = processed_updates[pk_column]
+                    # Only validate if PK is actually changing
+                    if row[pk_column] != new_pk_value:
+                        self.constraint_validator.validate_primary_key(
+                            table, pk_column, new_pk_value, current_state, existing_row=row
+                        )
+        
+        # Apply updates to target rows
+        for row in target_rows:
+            for col, new_value in processed_updates.items():
+                row[col] = new_value
+
+        # Update indexes if necessary
+        if table in current_state.get('indexes', {}):
+            for col in processed_updates.keys():
+                if col in current_state['indexes'][table]:
+                    # Rebuild index for this column (could be optimized to incremental update)
+                    current_state['indexes'][table][col] = {}
+                    for i, row in enumerate(rows):
+                        value = row.get(col)
+                        if value not in current_state['indexes'][table][col]:
+                            current_state['indexes'][table][col][value] = []
+                        current_state['indexes'][table][col][value].append(i)
+
+        # Maintain primary key sort order if exists
+        if table in current_state.get('primary_keys', {}):
+            pk_column = current_state['primary_keys'][table]
+            try:
+                current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+            except (KeyError, TypeError) as e:
+                logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+
+        self.save_if_not_in_transaction()
+    
+    def delete(self, table: str, where_clause: str):
+        """
+        Deletes rows from the specified table.
+
+        Args:
+            table: The name of the table
+            where_clause: A SQL-like WHERE clause for filtering rows (e.g., "id=5")
+        """
+        logger.debug(f"Deleting rows from table {table} with WHERE clause: {where_clause}")
+
+        current_state = self.get_current_state()
+
+        if table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Table {table} does not exist")
+
+        rows = current_state['tables'][table]['rows']
+
+        # Identify rows to delete based on the WHERE clause
+        if where_clause:
+            evaluator = self.where_evaluator_class(
+                table=table,
+                get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, current_state),
+                cast_value_fn=self.type_system.cast_value
+            )
+            rows_to_delete = evaluator.evaluate(where_clause, rows)
+        else:
+            rows_to_delete = []
+
+        # Remove the rows
+        for row in rows_to_delete:
+            rows.remove(row)
+
+        # Update indexes if necessary
+        if table in current_state.get('indexes', {}):
+            for col in current_state['indexes'][table]:
+                index = current_state['indexes'][table][col]
+                for row in rows_to_delete:
+                    value = row.get(col)
+                    if value in index:
+                        index[value] = [i for i in index[value] if rows[i] != row]
+                        if not index[value]:  # Clean up empty lists
+                            del index[value]
+
+        self.save_if_not_in_transaction()

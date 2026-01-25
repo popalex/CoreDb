@@ -8,8 +8,7 @@ import os
 import pytest
 
 from coredb.database import Database
-from coredb.sql_parser import InvalidSQLStatementError
-from coredb.where_clause import WhereClauseError
+from coredb.exceptions import InvalidSQLStatementError, WhereClauseError
 
 DB_NAME = 'test_where.db'
 

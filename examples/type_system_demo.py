@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from coredb.database import Database
-from coredb.sql_parser import InvalidSQLStatementError, IntegrityError
+from coredb.exceptions import InvalidSQLStatementError, IntegrityError
 
 def print_separator(title):
     """Print a formatted separator with title."""
@@ -58,7 +58,7 @@ def main():
     try:
         db.execute("INSERT INTO inventory VALUES (1, 'not_a_number')")
     except InvalidSQLStatementError as e:
-        print(f"\n✓ Caught error with clear message:\n  {e}")
+        print(f"\n[OK] Caught error with clear message:\n  {e}")
     
     # Example 3: NULL Handling
     print_separator("Example 3: Enhanced NULL Handling")
@@ -80,14 +80,14 @@ def main():
     
     print("Inserting valid data with NOT NULL constraints:")
     db.execute("INSERT INTO users VALUES (1, 'alice', 'Software Engineer')")
-    print("  ✓ Success: All NOT NULL columns have values")
+    print("  [OK] Success: All NOT NULL columns have values")
     
     print("\nAttempting to insert NULL into NOT NULL column:")
     print("  INSERT INTO users VALUES (NULL, 'bob', 'Designer')")
     try:
         db.execute("INSERT INTO users VALUES (NULL, 'bob', 'Designer')")
     except InvalidSQLStatementError as e:
-        print(f"  ✓ Caught error: {e}")
+        print(f"  [OK] Caught error: {e}")
     
     # Example 5: UNIQUE Constraint Validation
     print_separator("Example 5: UNIQUE Constraint Validation")
@@ -95,20 +95,20 @@ def main():
     
     print("Inserting first record:")
     db.execute("INSERT INTO accounts VALUES (1, 'user@example.com')")
-    print("  ✓ Success")
+    print("  [OK] Success")
     
     print("\nAttempting to insert duplicate email:")
     print("  INSERT INTO accounts VALUES (2, 'user@example.com')")
     try:
         db.execute("INSERT INTO accounts VALUES (2, 'user@example.com')")
     except IntegrityError as e:
-        print(f"  ✓ Caught error: {e}")
+        print(f"  [OK] Caught error: {e}")
     
     print("\nUNIQUE constraint allows multiple NULL values:")
     db.execute("INSERT INTO accounts VALUES (2, NULL)")
     db.execute("INSERT INTO accounts VALUES (3, NULL)")
     result = db.execute("SELECT * FROM accounts")
-    print(f"  ✓ Successfully inserted multiple NULLs: {result}")
+    print(f"  [OK] Successfully inserted multiple NULLs: {result}")
     
     # Example 6: PRIMARY KEY Validation
     print_separator("Example 6: PRIMARY KEY Validation")
@@ -116,19 +116,19 @@ def main():
     
     print("Inserting with string value for primary key (auto-cast to int):")
     db.execute("INSERT INTO orders VALUES ('100', 1, 299.99)")
-    print("  ✓ Success: '100' cast to int")
+    print("  [OK] Success: '100' cast to int")
     
     print("\nAttempting to insert duplicate primary key:")
     try:
         db.execute("INSERT INTO orders VALUES (100, 2, 399.99)")
     except IntegrityError as e:
-        print(f"  ✓ Caught error: {e}")
+        print(f"  [OK] Caught error: {e}")
     
     print("\nAttempting to insert NULL as primary key:")
     try:
         db.execute("INSERT INTO orders VALUES (NULL, 3, 499.99)")
     except IntegrityError as e:
-        print(f"  ✓ Caught error: {e}")
+        print(f"  [OK] Caught error: {e}")
     
     # Example 7: Type Coercion in Updates
     print_separator("Example 7: Type Coercion in UPDATE Operations")
@@ -160,7 +160,7 @@ def main():
     db.execute("INSERT INTO employees VALUES ('101', 'alice@company.com', '5', '75000.50')")
     result = db.execute("SELECT * FROM employees")
     if result:
-        print(f"  ✓ Success: {result[0]}")
+        print(f"  [OK] Success: {result[0]}")
     
     print("\nTesting constraint violations:")
     
@@ -169,52 +169,52 @@ def main():
     try:
         db.execute("INSERT INTO employees VALUES (101, 'bob@company.com', 5, 70000.00)")
     except IntegrityError as e:
-        print(f"     ✓ Blocked: {e}")
+        print(f"     [OK] Blocked: {e}")
     
     # Unique violation
     print("  2. Duplicate unique email:")
     try:
         db.execute("INSERT INTO employees VALUES (102, 'alice@company.com', 6, 80000.00)")
     except IntegrityError as e:
-        print(f"     ✓ Blocked: {e}")
+        print(f"     [OK] Blocked: {e}")
     
     # NOT NULL violation
     print("  3. NULL in NOT NULL column:")
     try:
         db.execute("INSERT INTO employees VALUES (103, 'charlie@company.com', NULL, 65000.00)")
     except InvalidSQLStatementError as e:
-        print(f"     ✓ Blocked: {e}")
+        print(f"     [OK] Blocked: {e}")
     
     print_separator("Summary of Improvements")
     print("""
 Key Improvements Made:
 
-1. ✓ Centralized Type System
+1. [OK] Centralized Type System
    - Single `_cast_value()` method handles all type conversions
    - Consistent behavior across INSERT and UPDATE operations
    - Support for int, float, str, and bool types
 
-2. ✓ Better Error Messages  
+2. [OK] Better Error Messages  
    - Clear indication of what value failed conversion
    - Specifies the column name and expected type
    - Helpful for debugging type-related issues
 
-3. ✓ Robust Constraint Validation
+3. [OK] Robust Constraint Validation
    - `_validate_constraints()` for NOT NULL and UNIQUE checks
    - `_validate_primary_key()` for PRIMARY KEY validation
    - Proper handling of edge cases (e.g., updating to same value)
 
-4. ✓ Improved NULL Handling
+4. [OK] Improved NULL Handling
    - Recognizes NULL, null, 'NULL' as NULL values
    - Strips quotes and whitespace before processing
    - Handles NULL correctly in constraints
 
-5. ✓ Type Preservation
+5. [OK] Type Preservation
    - Values stored with correct Python types
    - No more scattered type coercion logic
    - Boolean support for future enhancements
 
-6. ✓ Comprehensive Testing
+6. [OK] Comprehensive Testing
    - 33 new tests covering all type system functionality
    - 180 total tests passing
    - Edge cases and error conditions fully tested

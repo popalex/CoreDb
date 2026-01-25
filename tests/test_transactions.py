@@ -1,6 +1,7 @@
 import pytest
 from coredb.database import Database
-from coredb.sql_parser import SQLParser, SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
+from coredb.exceptions import SQLParserError, InvalidSQLStatementError, UnsupportedSQLOperationError
+from coredb.sql_parser import SQLParser
 import os
 
 DB_NAME = 'test_database_trans.db'

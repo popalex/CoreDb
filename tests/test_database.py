@@ -3,12 +3,12 @@ import os
 import pytest
 
 from coredb.database import Database
+from coredb.exceptions import (IntegrityError, InvalidSQLStatementError,
+                               SQLParserError, UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition, CommitTransactionQuery, CreateIndexQuery, CreateTableQuery,
                                   DeleteQuery, DropIndexQuery, DropTableQuery, InsertQuery, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
-from coredb.sql_parser import (IntegrityError, InvalidSQLStatementError,
-                               SQLParser, SQLParserError,
-                               UnsupportedSQLOperationError)
+from coredb.sql_parser import SQLParser
 
 DB_NAME = 'test_database.db'
 _MAX_ROWS = 4000
@@ -272,13 +272,13 @@ def test_unsupported_sql_operation(db):
         
 def test_save_creates_file(db):
     # Ensure the database file is created after saving
-    db._save()
+    db.storage.save()
     assert os.path.exists(DB_NAME)
 
 def test_save_persists_data(db):
     # Insert test data and save
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
-    db._save()
+    db.storage.save()
     
     # Create new db instance pointing to same file
     new_db = Database(DB_NAME)
@@ -290,7 +290,7 @@ def test_save_persists_data(db):
 def test_save_persists_indexes(db):
     # Create index and save
     db.execute("CREATE INDEX ix_email ON users (email)")
-    db._save()
+    db.storage.save()
     
     # Create new db instance pointing to same file
     new_db = Database(DB_NAME)

@@ -13,7 +13,7 @@ import os
 import pytest
 
 from coredb.database import Database
-from coredb.sql_parser import IntegrityError, InvalidSQLStatementError
+from coredb.exceptions import IntegrityError, InvalidSQLStatementError
 
 DB_NAME = 'test_type_system.db'
 
@@ -60,9 +60,9 @@ class TestTypeCasting:
         db.execute("CREATE TABLE test (id int, flag int)")
         # Note: SQL parser doesn't support boolean literals yet, 
         # so we test the internal method directly
-        casted = db._cast_value(True, 'int', 'flag')
+        casted = db.type_system.cast_value(True, 'int', 'flag')
         assert casted == 1
-        casted = db._cast_value(False, 'int', 'flag')
+        casted = db.type_system.cast_value(False, 'int', 'flag')
         assert casted == 0
     
     def test_cast_to_string(self, db):
@@ -284,53 +284,50 @@ class TestInternalMethods:
     """Test internal type system methods directly."""
     
     def test_get_column_metadata(self, db):
-        """Test _get_column_metadata retrieves correct metadata."""
+        """Test get_column_metadata retrieves correct metadata."""
         db.execute("CREATE TABLE test (id int primary key, email str unique not null)")
         
-        current_state = {'tables': db._tables, 'indexes': db._indexes, 
-                        'index_names': db._index_names, 'primary_keys': db._primary_keys}
+        current_state = db.transactions.get_current_state()
         
-        metadata = db._get_column_metadata('test', 'id', current_state)
+        metadata = db.type_system.get_column_metadata('test', 'id', current_state)
         assert metadata['type'] == 'int'
         assert metadata['primary_key'] == True
         
-        metadata = db._get_column_metadata('test', 'email', current_state)
+        metadata = db.type_system.get_column_metadata('test', 'email', current_state)
         assert metadata['type'] == 'str'
         assert metadata['unique'] == True
         assert metadata['not_null'] == True
     
     def test_get_column_metadata_invalid_table(self, db):
-        """Test _get_column_metadata raises error for invalid table."""
-        current_state = {'tables': db._tables, 'indexes': db._indexes,
-                        'index_names': db._index_names, 'primary_keys': db._primary_keys}
+        """Test get_column_metadata raises error for invalid table."""
+        current_state = db.transactions.get_current_state()
         
         with pytest.raises(InvalidSQLStatementError, match="does not exist"):
-            db._get_column_metadata('nonexistent', 'id', current_state)
+            db.type_system.get_column_metadata('nonexistent', 'id', current_state)
     
     def test_get_column_metadata_invalid_column(self, db):
-        """Test _get_column_metadata raises error for invalid column."""
+        """Test get_column_metadata raises error for invalid column."""
         db.execute("CREATE TABLE test (id int)")
-        current_state = {'tables': db._tables, 'indexes': db._indexes,
-                        'index_names': db._index_names, 'primary_keys': db._primary_keys}
+        current_state = db.transactions.get_current_state()
         
         with pytest.raises(InvalidSQLStatementError, match="does not exist"):
-            db._get_column_metadata('test', 'nonexistent', current_state)
+            db.type_system.get_column_metadata('test', 'nonexistent', current_state)
     
     def test_cast_value_bool_variations(self, db):
-        """Test _cast_value handles various boolean representations."""
+        """Test cast_value handles various boolean representations."""
         # True values
         for val in ['true', 'True', 'TRUE', 't', 'T', 'yes', 'Yes', 'y', 'Y', '1', 1, True]:
-            result = db._cast_value(val, 'bool')
+            result = db.type_system.cast_value(val, 'bool')
             assert result == True, f"Failed for {val}"
         
         # False values
         for val in ['false', 'False', 'FALSE', 'f', 'F', 'no', 'No', 'n', 'N', '0', 0, False, '']:
-            result = db._cast_value(val, 'bool')
+            result = db.type_system.cast_value(val, 'bool')
             assert result == False, f"Failed for {val}"
     
     def test_cast_value_preserves_types(self, db):
-        """Test _cast_value preserves correct Python types."""
-        assert type(db._cast_value('42', 'int')) == int
-        assert type(db._cast_value('3.14', 'float')) == float
-        assert type(db._cast_value(42, 'str')) == str
-        assert type(db._cast_value('true', 'bool')) == bool
+        """Test cast_value preserves correct Python types."""
+        assert type(db.type_system.cast_value('42', 'int')) == int
+        assert type(db.type_system.cast_value('3.14', 'float')) == float
+        assert type(db.type_system.cast_value(42, 'str')) == str
+        assert type(db.type_system.cast_value('true', 'bool')) == bool

@@ -5,46 +5,104 @@ CoreDb is an educational in-memory SQL database implemented in Python with Messa
 
 ## Architecture
 
-### Four-Layer Design
+### Modular Design (Refactored January 2026)
+CoreDb now follows a clean separation of concerns with specialized modules:
+
 1. **SQL Parser** ([coredb/sql_parser.py](coredb/sql_parser.py)) - Converts SQL strings to Query objects
 2. **Query Objects** ([coredb/query_objects.py](coredb/query_objects.py)) - Typed representations of SQL commands
 3. **WHERE Clause Evaluator** ([coredb/where_clause.py](coredb/where_clause.py)) - Robust WHERE clause parsing and evaluation
-4. **Database Engine** ([coredb/database.py](coredb/database.py)) - Executes queries, manages storage
+4. **Database Orchestrator** ([coredb/database.py](coredb/database.py)) - Slim coordinator delegating to specialized components
+5. **Specialized Components**:
+   - **Storage Engine** ([coredb/storage/](coredb/storage/)) - MessagePack persistence and file I/O
+   - **Transaction Manager** ([coredb/transactions/](coredb/transactions/)) - Transaction lifecycle and isolation
+   - **Index Manager** ([coredb/indexes/](coredb/indexes/)) - Index creation, updates, and lookups
+   - **Type System** ([coredb/validation/type_system.py](coredb/validation/type_system.py)) - Type casting and conversion
+   - **Constraint Validator** ([coredb/validation/constraints.py](coredb/validation/constraints.py)) - NOT NULL, UNIQUE, PRIMARY KEY validation
+   - **Executors** ([coredb/executors/](coredb/executors/)) - DDL, DML, and Query execution
+   - **Exceptions** ([coredb/exceptions.py](coredb/exceptions.py)) - Centralized exception classes
 
 ### Data Flow
 ```
-SQL string → SQLParser.parse() → Query object → Database.execute() → Result
+SQL string → SQLParser.parse() → Query object → Database.execute() → Executor → Result
                                                       ↓
-                                        WHERE clause → WhereClauseEvaluator → Filtered rows
+                                     StorageEngine ← TransactionManager → Current State
+                                           ↓
+                                     IndexManager, TypeSystem, Constraints
 ```
+
+### Component Responsibilities
+
+#### Database (Orchestrator)
+- **File**: [coredb/database.py](coredb/database.py) (~230 lines)
+- **Role**: Main entry point, delegates to specialized components
+- **Key Methods**: `execute()`, `tables()`, `indexes()`, `primary_key()`
+- **Pattern**: Composition-based - initializes and coordinates all managers/executors
+
+#### Storage Engine  
+- **File**: [coredb/storage/storage_engine.py](coredb/storage/storage_engine.py)
+- **Role**: Persistence layer for database state
+- **Key Methods**: `load()`, `save()`, `get_state()`, `set_state()`
+- **Format**: MessagePack binary serialization
+
+#### Transaction Manager
+- **File**: [coredb/transactions/transaction_manager.py](coredb/transactions/transaction_manager.py)
+- **Role**: Manages transaction lifecycle with copy-on-write snapshots
+- **Key Methods**: `begin_transaction()`, `commit_transaction()`, `rollback_transaction()`, `get_current_state()`
+- **Pattern**: Stack-based nested transactions with state snapshots
+
+#### Index Manager
+- **File**: [coredb/indexes/index_manager.py](coredb/indexes/index_manager.py)
+- **Role**: Index creation, updates, and primary key management
+- **Key Methods**: `create_index()`, `create_primary_key()`, `drop_index()`, `update_index()`
+- **Structure**: Hash-based indexes mapping values to row indices
+
+#### Type System
+- **File**: [coredb/validation/type_system.py](coredb/validation/type_system.py)
+- **Role**: Centralized type casting and conversion
+- **Key Methods**: `cast_value()`, `get_column_metadata()`
+- **Supported Types**: int, float, str, bool with NULL handling
+
+#### Constraint Validator
+- **File**: [coredb/validation/constraints.py](coredb/validation/constraints.py)
+- **Role**: Validates NOT NULL, UNIQUE, and PRIMARY KEY constraints
+- **Key Methods**: `validate_constraints()`, `validate_primary_key()`
+- **Integration**: Works with TypeSystem for type-aware validation
+
+#### Executors
+- **Base**: [coredb/executors/base_executor.py](coredb/executors/base_executor.py)
+- **DDL Executor**: [coredb/executors/ddl_executor.py](coredb/executors/ddl_executor.py) - CREATE/DROP TABLE
+- **DML Executor**: [coredb/executors/dml_executor.py](coredb/executors/dml_executor.py) - INSERT/UPDATE/DELETE
+- **Query Executor**: [coredb/executors/query_executor.py](coredb/executors/query_executor.py) - SELECT with JOINs
+- **Pattern**: Each executor focuses on specific SQL operation types
 
 ### Storage Model
 - **In-memory**: Dictionary-based tables with rows stored as dicts
 - **Persistence**: MessagePack serialization (switched from JSON for performance)
-- **State structure**: `{tables: {...}, indexes: {...}, index_names: {...}}`
+- **State structure**: `{tables: {...}, indexes: {...}, index_names: {...}, primary_keys: {...}}`
 - **Indexes**: Hash-based lookups mapping values to row indices
 
 ## Critical Patterns
 
 ### Transaction Implementation
-- Uses **copy-on-write snapshots** - each transaction level maintains a full state copy
-- Stack-based: `self._transactions` is a list of state dictionaries
+- Uses **copy-on-write snapshots** managed by TransactionManager
+- Stack-based: `transaction_stack` is a list of state dictionaries
 - Nested transactions merge up on commit, discard on rollback
-- All operations check `if self._transactions` to operate on transaction state vs. main state
-- **Only commit** to outermost transaction triggers `_save()`
+- All operations get current state via `transaction_manager.get_current_state()`
+- **Only commit** to outermost transaction triggers `storage.save()`
 
-Example from [coredb/database.py](coredb/database.py):
+Example pattern:
 ```python
-current_state = self._transactions[-1] if self._transactions else {
-    'tables': self._tables, 'indexes': self._indexes, ...
-}
+current_state = self.transactions.get_current_state()
+# Work with current_state (transaction or storage)
+# ...
+self.save_if_not_in_transaction()  # Executors handle this
 ```
 
 ### Index Management
-- **Primary keys**: Automatically maintain sorted order (see `create_primary_key()`)
-- **Regular indexes**: Hash maps in `self._indexes[table][column][value] = [row_indices]`
-- **Unique constraints**: Special indexes enforced during insert
-- Indexes require manual rebuilding after updates (see `_update_index()`)
+- **Primary keys**: Automatically maintain sorted order via `IndexManager.create_primary_key()`
+- **Regular indexes**: Hash maps in `indexes[table][column][value] = [row_indices]`
+- **Unique constraints**: Special indexes enforced during insert via ConstraintValidator
+- Indexes require manual rebuilding after updates (see `IndexManager.update_index()`)
 
 ### Query Parsing Pattern
 All parsers in [coredb/sql_parser.py](coredb/sql_parser.py) follow:
@@ -54,6 +112,7 @@ All parsers in [coredb/sql_parser.py](coredb/sql_parser.py) follow:
 4. Raise `InvalidSQLStatementError` for syntax errors
 
 ### Error Hierarchy
+All exceptions now in [coredb/exceptions.py](coredb/exceptions.py):
 ```
 SQLParserError (base)
 ├── InvalidSQLStatementError (syntax/semantic errors)
@@ -62,21 +121,26 @@ SQLParserError (base)
 └── WhereClauseError (WHERE clause parsing/evaluation errors)
 ```
 
+**Import Pattern**: Always import exceptions from `coredb.exceptions`, not from `coredb.sql_parser`
+```python
+from coredb.exceptions import InvalidSQLStatementError, IntegrityError
+```
+
 ### WHERE Clause Evaluation
 - **Module**: [coredb/where_clause.py](coredb/where_clause.py) contains `WhereClauseEvaluator` class
 - **Comparison Operators**: `=`, `<`, `>`, `<=`, `>=`, `!=`, `<>`, `LIKE`, `IN`, `BETWEEN`
 - **Logical Operators**: `AND`, `OR`, `NOT` with proper precedence (NOT > AND > OR)
-- **Type-aware**: Integrates with centralized type system via `_cast_value()` for proper comparisons
+- **Type-aware**: Integrates with TypeSystem via callbacks for proper comparisons
 - **Pattern matching**: LIKE supports SQL wildcards (`%` = zero or more chars, `_` = one char)
 - **Expression tree**: Parses WHERE clauses into tree structure for complex nested conditions
 - **Parentheses**: Full support for controlling operator precedence with parentheses
 
-Example usage in [coredb/database.py](coredb/database.py):
+Example usage in executors:
 ```python
 evaluator = WhereClauseEvaluator(
     table=table_name,
-    get_column_metadata_fn=lambda tbl, col: self._get_column_metadata(tbl, col, current_state),
-    cast_value_fn=self._cast_value
+    get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, current_state),
+    cast_value_fn=self.type_system.cast_value
 )
 filtered_rows = evaluator.evaluate(where_clause, rows)
 ```
@@ -117,21 +181,32 @@ The `examples/` directory contains demonstration scripts:
 1. Create Query class in [coredb/query_objects.py](coredb/query_objects.py)
 2. Add `_parse_<command>()` in [coredb/sql_parser.py](coredb/sql_parser.py)
 3. Add handler in `Database.execute()` dispatcher
-4. Implement method in [coredb/database.py](coredb/database.py)
-5. Write tests in `tests/test_database.py`
+4. Implement method in appropriate executor ([coredb/executors/](coredb/executors/))
+   - DDL operations → `DDLExecutor` 
+   - Data manipulation → `DMLExecutor`
+   - Queries → `QueryExecutor`
+5. Write tests in `tests/test_database.py` or create new test file
 6. **Update README**: Mark the feature as completed by checking the box `[X]` - do NOT remove the line from TODO section, just move it to Completed section
 
 **Add constraint:**
-- Modify column metadata in `create_table()`
-- Add validation in `insert_row()` before row creation
-- See NOT NULL/UNIQUE implementations as examples
+- Modify column metadata in `DDLExecutor.create_table()`
+- Add validation in `ConstraintValidator` class
+- Update `DMLExecutor.insert_row()` to call new validation
+- Write tests in `tests/test_type_system.py`
 
 **Add WHERE clause operator:**
 - Add operator to `_comparison_operators` list in `WhereClauseEvaluator.__init__()`
 - Implement `_compare_<operator>()` method in [coredb/where_clause.py](coredb/where_clause.py)
 - Add parsing logic in `_parse_comparison()` if needed
 - Write tests in `tests/test_where_clause.py`
-- Ensure type-aware comparison using `_cast_value()`
+- Ensure type-aware comparison using TypeSystem
+
+**Accessing components in tests:**
+- Storage: `db.storage.save()`, `db.storage.load()`
+- Transactions: `db.transactions.get_current_state()`, `db.transactions.is_in_transaction()`
+- Type System: `db.type_system.cast_value()`, `db.type_system.get_column_metadata()`
+- Index Manager: `db.index_manager.create_index()`
+- Executors: `db.ddl_executor`, `db.dml_executor`, `db.query_executor`
 
 ## Documentation Guidelines
 
@@ -146,19 +221,48 @@ When completing a feature from the TODO list:
 
 ### Code Style
 - Use `logger.debug()` liberally (already configured at module level)
-- Private methods prefixed with `_` (e.g., `_save()`, `_load()`)
 - Type hints required for public methods
 - Docstrings use Google style with Args/Returns
+- Component methods are public (no leading underscore on new code)
+- Legacy private methods exist in old code but new code should use composition
 
 ### Naming
 - Tables/columns: lowercase identifiers
 - Index names: `{table}_{column}_idx` or custom via `CREATE INDEX ix_name`
 - Query objects: PascalCase ending in "Query"
+- Managers/Executors: PascalCase (e.g., `StorageEngine`, `TypeSystem`)
+- Module files: snake_case (e.g., `storage_engine.py`, `type_system.py`)
+
+### Module Organization
+The codebase follows a clear module structure:
+```
+coredb/
+├── database.py              # Main orchestrator (230 lines)
+├── exceptions.py            # All exceptions
+├── sql_parser.py            # SQL parsing
+├── query_objects.py         # Query representations  
+├── where_clause.py          # WHERE evaluation
+├── storage/                 # Persistence
+│   └── storage_engine.py
+├── transactions/            # Transaction management
+│   └── transaction_manager.py
+├── indexes/                 # Index operations
+│   └── index_manager.py
+├── validation/              # Type system and constraints
+│   ├── type_system.py
+│   └── constraints.py
+└── executors/               # SQL execution
+    ├── base_executor.py
+    ├── ddl_executor.py
+    ├── dml_executor.py
+    └── query_executor.py
+```
 
 ### State Management Rules
-1. **Always** check `if self._transactions` before modifying state
-2. **Never** call `_save()` inside transactions
+1. **Always** get current state via `transaction_manager.get_current_state()`
+2. **Never** call `storage.save()` inside transactions - use `save_if_not_in_transaction()`
 3. **Rebuild indexes** after bulk operations (not automatic)
+4. **Public API**: Database class provides convenience methods that delegate to components
 
 ## Known Limitations
 - No query optimizer (sequential scans for non-indexed columns)

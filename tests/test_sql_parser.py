@@ -1,13 +1,14 @@
 import pytest
 
+from coredb.exceptions import (InvalidSQLStatementError,
+                               UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   CommitTransactionQuery, CreateIndexQuery,
                                   CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
                                   Query, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
-from coredb.sql_parser import (InvalidSQLStatementError, SQLParser,
-                               UnsupportedSQLOperationError)
+from coredb.sql_parser import SQLParser
 
 
 @pytest.fixture
