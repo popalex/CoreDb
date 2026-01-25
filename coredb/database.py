@@ -165,6 +165,168 @@ class Database:
 
         logger.debug("Transaction rolled back")
 
+    # Type System Methods
+    def _get_column_metadata(self, table: str, column: str, current_state: dict) -> dict:
+        """
+        Get metadata for a specific column.
+        
+        Args:
+            table: Table name
+            column: Column name
+            current_state: Current database state
+            
+        Returns:
+            Dictionary with column metadata (type, not_null, unique, primary_key)
+        """
+        if table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Table {table} does not exist")
+        
+        for col_def in current_state['tables'][table]['columns']:
+            if col_def['name'] == column:
+                return col_def
+        
+        raise InvalidSQLStatementError(f"Column {column} does not exist in table {table}")
+
+    def _cast_value(self, value: Any, target_type: str, column_name: str = None) -> Any:
+        """
+        Cast a value to the specified type with proper validation.
+        
+        Args:
+            value: The value to cast (can be string, int, float, bool, or None)
+            target_type: Target type name ('int', 'float', 'str', 'bool')
+            column_name: Optional column name for better error messages
+            
+        Returns:
+            The value cast to the target type
+            
+        Raises:
+            InvalidSQLStatementError: If the value cannot be cast to the target type
+        """
+        col_desc = f"column '{column_name}'" if column_name else "value"
+        
+        # Handle NULL values
+        if value is None:
+            return None
+        
+        # Handle string representation of NULL
+        if isinstance(value, str) and value.upper() == 'NULL':
+            return None
+        
+        # Strip quotes from string values if present
+        if isinstance(value, str):
+            value = value.strip().strip("'\"")
+            # Re-check for NULL after stripping
+            if value.upper() == 'NULL':
+                return None
+        
+        # Perform type casting with validation
+        try:
+            if target_type == 'int':
+                # Handle boolean to int conversion
+                if isinstance(value, bool):
+                    return int(value)
+                # Handle empty string
+                if isinstance(value, str) and value == '':
+                    raise ValueError("Empty string cannot be converted to int")
+                return int(value)
+                
+            elif target_type == 'float':
+                # Handle boolean to float conversion
+                if isinstance(value, bool):
+                    return float(value)
+                # Handle empty string
+                if isinstance(value, str) and value == '':
+                    raise ValueError("Empty string cannot be converted to float")
+                return float(value)
+                
+            elif target_type == 'bool':
+                # Handle various boolean representations
+                if isinstance(value, bool):
+                    return value
+                if isinstance(value, (int, float)):
+                    return bool(value)
+                if isinstance(value, str):
+                    value_lower = value.lower()
+                    if value_lower in ('true', '1', 't', 'yes', 'y'):
+                        return True
+                    elif value_lower in ('false', '0', 'f', 'no', 'n', ''):
+                        return False
+                    else:
+                        raise ValueError(f"Cannot convert '{value}' to boolean")
+                        
+            elif target_type == 'str':
+                # Everything can be converted to string
+                if isinstance(value, bool):
+                    return str(value).lower()
+                return str(value)
+                
+            else:
+                raise InvalidSQLStatementError(f"Unsupported type: {target_type}")
+                
+        except (ValueError, TypeError) as e:
+            raise InvalidSQLStatementError(
+                f"Cannot convert {col_desc} value '{value}' to type {target_type}: {str(e)}"
+            )
+    
+    def _validate_constraints(self, table: str, column: str, value: Any, 
+                            current_state: dict, is_insert: bool = True,
+                            existing_row: dict = None) -> None:
+        """
+        Validate NOT NULL and UNIQUE constraints for a column value.
+        
+        Args:
+            table: Table name
+            column: Column name
+            value: Value to validate
+            current_state: Current database state
+            is_insert: True if this is an insert operation, False for update
+            existing_row: For updates, the row being updated (to exclude from unique check)
+            
+        Raises:
+            InvalidSQLStatementError: If NOT NULL constraint is violated
+            IntegrityError: If UNIQUE constraint is violated
+        """
+        col_metadata = self._get_column_metadata(table, column, current_state)
+        
+        # Check NOT NULL constraint
+        if col_metadata['not_null'] and value is None:
+            raise InvalidSQLStatementError(f"Column {column} cannot be NULL")
+        
+        # Check UNIQUE constraint
+        if col_metadata['unique'] and value is not None:
+            existing_values = [
+                row[column] for row in current_state['tables'][table]['rows']
+                if row is not existing_row  # Exclude current row for updates
+            ]
+            if value in existing_values:
+                raise IntegrityError(f"UNIQUE constraint violated for column {column}: value '{value}' already exists")
+    
+    def _validate_primary_key(self, table: str, pk_column: str, pk_value: Any,
+                             current_state: dict, existing_row: dict = None) -> None:
+        """
+        Validate primary key constraint.
+        
+        Args:
+            table: Table name
+            pk_column: Primary key column name
+            pk_value: Primary key value to validate
+            current_state: Current database state
+            existing_row: For updates, the row being updated (to exclude from PK check)
+            
+        Raises:
+            IntegrityError: If primary key constraint is violated
+        """
+        if pk_value is None:
+            raise IntegrityError(f"Primary key {pk_column} cannot be NULL")
+        
+        existing_pk_values = [
+            row[pk_column] for row in current_state['tables'][table]['rows']
+            if row is not existing_row  # Exclude current row for updates
+        ]
+        
+        if pk_value in existing_pk_values:
+            raise IntegrityError(f"Primary key violation: value '{pk_value}' already exists in column {pk_column}")
+
     def create_table(self, table: str, columns: list):
         """
         Creates a new table in the database.
@@ -323,8 +485,15 @@ class Database:
   
 
     def insert_row(self, table: str, columns: list = None, values: list = [], save: bool = True):
-        # logger.debug(f"Inserting values into table {table}: {values}")
-
+        """
+        Insert a row into the specified table with proper type casting and constraint validation.
+        
+        Args:
+            table: Table name
+            columns: List of column names (if None, uses all columns in order)
+            values: List of values to insert
+            save: Whether to persist changes to disk
+        """
         # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
@@ -340,73 +509,70 @@ class Database:
         if columns is None:
             columns = [col['name'] for col in current_state['tables'][table]['columns']]
 
-        # Check if the number of columns matches the number of values
+        # Validate number of columns matches values
         if len(columns) != len(values):
-            raise InvalidSQLStatementError("Number of columns does not match number of values")
+            raise InvalidSQLStatementError(
+                f"Column count mismatch: expected {len(columns)} values, got {len(values)}"
+            )
 
-        # Get column types from table definition
-        column_types = {col['name']: col['type'] for col in current_state['tables'][table]['columns']}
-        nullable_columns = [col['name'] for col in current_state['tables'][table]['columns'] if not col['not_null']]
-        # unique_columns = [col['name'] for col in current_state['tables'][table]['columns'] if col['unique']]
-
-        # Check for NOT NULL constraints
+        # Get column metadata
+        column_metadata = {
+            col['name']: col for col in current_state['tables'][table]['columns']
+        }
+        
+        # Check for missing NOT NULL columns
         for col_def in current_state['tables'][table]['columns']:
             if col_def['not_null'] and col_def['name'] not in columns:
-                raise InvalidSQLStatementError(f"Column {col_def['name']} cannot be NULL")
+                raise InvalidSQLStatementError(
+                    f"Column {col_def['name']} has NOT NULL constraint but no value provided"
+                )
 
-        # Check for UNIQUE constraints   
-        for col_def in current_state['tables'][table]['columns']:
-            if col_def['unique'] and col_def['name'] in columns:
-                if values[columns.index(col_def['name'])].strip("'\"") in [row[col_def['name']] for row in current_state['tables'][table]['rows']]:
-                    raise IntegrityError(f"Column {col_def['name']} must be unique")
-
-
-        # Process values based on column types
-        processed_values = []
+        # Process and validate each value
+        processed_row = {}
         for col, val in zip(columns, values):
-            # Strip quotes and convert to correct type
-            # only if the value is a string
-            val = val.strip().strip("'\"") if isinstance(val, str) else val
-            if val is None or val.upper() == 'NULL':
-                val = None
-            elif column_types[col] == 'int':
-                processed_values.append(int(val))
-            elif column_types[col] == 'float':
-                processed_values.append(float(val))
-            else:
-                processed_values.append(val)
-
-            # Check for NOT NULL constraint
-            if col not in nullable_columns and val is None:
-                raise InvalidSQLStatementError(f"Column {col} cannot be NULL")
-
-        # Create the row dictionary
-        row = dict(zip(columns, processed_values))
+            if col not in column_metadata:
+                raise InvalidSQLStatementError(f"Column {col} does not exist in table {table}")
+            
+            col_type = column_metadata[col]['type']
+            
+            # Cast value to correct type
+            casted_value = self._cast_value(val, col_type, col)
+            
+            # Validate constraints
+            self._validate_constraints(table, col, casted_value, current_state, is_insert=True)
+            
+            processed_row[col] = casted_value
         
-        # Before adding the row, check if it violates the primary key constraint
+        # Validate primary key if exists
         if table in current_state['primary_keys']:
-            primary_key = current_state['primary_keys'][table]
-            if row.get(primary_key) in [r.get(primary_key) for r in current_state['tables'][table]['rows']]:
-                raise IntegrityError("Primary key violation")
+            pk_column = current_state['primary_keys'][table]
+            if pk_column in processed_row:
+                self._validate_primary_key(
+                    table, pk_column, processed_row[pk_column], current_state
+                )
 
         # Add the row to the table
         row_index = len(current_state['tables'][table]['rows'])
-        current_state['tables'][table]['rows'].append(row)
+        current_state['tables'][table]['rows'].append(processed_row)
 
         # Update indexes if they exist
         if table in current_state['indexes']:
             for column_name in current_state['indexes'][table]:
                 index = current_state['indexes'][table][column_name]
-                value = row.get(column_name)
+                value = processed_row.get(column_name)
                 if value not in index:
                     index[value] = []
                 index[value].append(row_index)
         
-        # If there is a primary key, reorganize the table by the primary key
+        # If there is a primary key, maintain sorted order
         if table in current_state['primary_keys']:
-            current_state['tables'][table]['rows'].sort(key=lambda x: x[current_state['primary_keys'][table]])
+            pk_column = current_state['primary_keys'][table]
+            try:
+                current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+            except (KeyError, TypeError) as e:
+                logger.warning(f"Could not sort by primary key {pk_column}: {e}")
         
-        if save:
+        if save and not self._transactions:
             self._save()
     
     def select(self, table: str, columns: list, join_type: Optional[str] = None, join_table: Optional[str] = None, join_condition: Optional[str] = None, where: Optional[Dict] = None, order_by: Optional[str] = None, order_direction: str = 'ASC', limit: Optional[int] = None, offset: Optional[int] = None) -> List[Tuple]:
@@ -487,8 +653,23 @@ class Database:
             joined_rows = rows
 
         if where:
-            where_condition = where.split('.')[1] if '.' in where else where
-            where_table = where.split('.')[0] if join_table else table
+            # Parse table-qualified WHERE clauses like "table.column=value"
+            # But don't split on decimal points in numbers
+            if '.' in where and '=' in where:
+                # Check if the dot appears before the equals sign (table.column=value)
+                dot_pos = where.index('.')
+                equals_pos = where.index('=')
+                if dot_pos < equals_pos:
+                    # This is a table-qualified column
+                    where_table = where.split('.')[0]
+                    where_condition = where.split('.', 1)[1]  # Split only on first dot
+                else:
+                    # Dot is in the value (decimal number), not in column name
+                    where_condition = where
+                    where_table = table
+            else:
+                where_condition = where
+                where_table = table if not join_table else where.split('.')[0] if '.' in where else table
 
             filtered_rows = self._apply_where_filter(where_table, where_condition, joined_rows)
         else:
@@ -532,15 +713,16 @@ class Database:
     
     def update(self, table: str, set_clause: Dict, where_clause: Optional[Dict] = None) -> None:
         """
-        Updates rows in the specified table.
+        Updates rows in the specified table with proper type casting and constraint validation.
 
         Args:
-            table (str): The name of the table to update.
-            set_clause (Dict[str, Any]): A dictionary of columns and their new values.
-            where_clause (Optional[str]): A SQL-like WHERE clause for filtering rows (e.g., "id=5").
+            table: Table name
+            set_clause: Dictionary of columns and their new values
+            where_clause: SQL-like WHERE clause for filtering rows (e.g., "id=5")
         """
         logger.debug(f"Updating table {table} with set clause {set_clause}")
-            # Use the current transaction state or the main database
+        
+        # Use the current transaction state or the main database
         current_state = self._transactions[-1] if self._transactions else {
             'tables': self._tables,
             'indexes': self._indexes,
@@ -553,74 +735,82 @@ class Database:
 
         rows = current_state['tables'][table]['rows']
 
-        # Check for NOT NULL constraints
-        for col_def in current_state['tables'][table]['columns']:
-            if col_def['not_null'] and col_def['name'] in set_clause and set_clause[col_def['name']] is None:
-                raise InvalidSQLStatementError(f"Column {col_def['name']} cannot be NULL")
+        # Get column metadata
+        column_metadata = {
+            col['name']: col for col in current_state['tables'][table]['columns']
+        }
 
-        # Check for UNIQUE constraints
-        for col_def in current_state['tables'][table]['columns']:
-            if col_def['unique'] and col_def['name'] in set_clause:
-                if set_clause[col_def['name']].strip("'\"") in [row[col_def['name']] for row in rows]:
-                    raise IntegrityError(f"Column {col_def['name']} must be unique")
-
-        # Filter rows based on the WHERE clause
+        # Filter rows based on the WHERE clause using type-aware filtering
         if where_clause:
-            where_col, where_val = map(str.strip, where_clause.split('='))
-            where_val = where_val.strip("'\"")
-
-            # Use index if available
-            if table in current_state.get('indexes', {}) and where_col in current_state['indexes'][table]:
-                row_indices = current_state['indexes'][table][where_col].get(where_val, [])
-                target_rows = [rows[i] for i in row_indices]
-            else:
-                # Fallback to full table scan
-                target_rows = [row for row in rows if str(row.get(where_col)) == where_val]
+            target_rows = self._apply_where_filter(table, where_clause, rows)
         else:
             # No WHERE clause means update all rows
             target_rows = rows
 
-        # Get column types from table definition
-        column_types = {col['name']: col['type'] for col in current_state['tables'][table]['columns']}
-                
-        # Before updating the rows, check if the primary key is violated
-        if table in current_state['primary_keys']:
-            primary_key = current_state['primary_keys'][table]
-            new_values = {col: value for col, value in set_clause.items() if col in target_rows[0]}
-            # Fix int and float types
-            for col, value in new_values.items():
-                if column_types[col] == 'int':
-                    new_values[col] = int(value)
-                elif column_types[col] == 'float':
-                    new_values[col] = float(value)
-            for row in target_rows:
-                if row.get(primary_key) != new_values.get(primary_key) and new_values.get(primary_key) in [r.get(primary_key) for r in current_state['tables'][table]['rows']]:
-                    raise IntegrityError("Primary key violation")
-                
-        # Update the selected rows
+        if not target_rows:
+            logger.debug(f"No rows matched WHERE clause for update")
+            return
+
+        # Process and validate new values
+        processed_updates = {}
+        for col, value in set_clause.items():
+            if col not in column_metadata:
+                raise InvalidSQLStatementError(f"Column {col} does not exist in table {table}")
+            
+            col_type = column_metadata[col]['type']
+            
+            # Cast value to correct type
+            casted_value = self._cast_value(value, col_type, col)
+            
+            processed_updates[col] = casted_value
+        
+        # Validate constraints for each target row
         for row in target_rows:
-            for col, value in set_clause.items():
-                if col in row:
-                    if column_types[col] == 'int':
-                        row[col] = int(value)
-                    elif column_types[col] == 'float':
-                        row[col] = float(value)
-                    else:
-                        row[col] = value
+            for col, new_value in processed_updates.items():
+                # For constraint validation, we need to exclude the current row
+                self._validate_constraints(
+                    table, col, new_value, current_state, 
+                    is_insert=False, existing_row=row
+                )
+            
+            # Validate primary key if being updated
+            if table in current_state['primary_keys']:
+                pk_column = current_state['primary_keys'][table]
+                if pk_column in processed_updates:
+                    new_pk_value = processed_updates[pk_column]
+                    # Only validate if PK is actually changing
+                    if row[pk_column] != new_pk_value:
+                        self._validate_primary_key(
+                            table, pk_column, new_pk_value, current_state, existing_row=row
+                        )
+        
+        # Apply updates to target rows
+        for row in target_rows:
+            for col, new_value in processed_updates.items():
+                row[col] = new_value
 
         # Update indexes if necessary
         if table in current_state.get('indexes', {}):
-            for col in set_clause.keys():
+            for col in processed_updates.keys():
                 if col in current_state['indexes'][table]:
+                    # Rebuild index for this column (could be optimized to incremental update)
+                    current_state['indexes'][table][col] = {}
                     for i, row in enumerate(rows):
-                        if row in target_rows:
-                            value = row.get(col)
-                            current_state['indexes'][table][col][value] = current_state['indexes'][table][col].get(value, [])
-                            if i not in current_state['indexes'][table][col][value]:
-                                current_state['indexes'][table][col][value].append(i)
+                        value = row.get(col)
+                        if value not in current_state['indexes'][table][col]:
+                            current_state['indexes'][table][col][value] = []
+                        current_state['indexes'][table][col][value].append(i)
 
+        # Maintain primary key sort order if exists
         if table in current_state['primary_keys']:
-            current_state['tables'][table]['rows'].sort(key=lambda x: x[current_state['primary_keys'][table]])
+            pk_column = current_state['primary_keys'][table]
+            try:
+                current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+            except (KeyError, TypeError) as e:
+                logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+
+        if not self._transactions:
+            self._save()
 
         if not self._transactions:  # Save only if not in a transaction
             self._save()
@@ -749,24 +939,59 @@ class Database:
     #     return rows
 
     def _apply_where_filter(self, table: str, where: Optional[Dict], rows: list) -> list:
-        if where:
-            if ' = NULL' in where:
-                field = where.split('=')[0].strip()
-                filtered_rows = [row for row in rows if row.get(field) is None]
-                return filtered_rows
-            else:
-                field, value = where.split('=')
-                field = field.strip()
-                value = value.strip().strip("'\"")
-    
-            filtered_rows = []
-            for row in rows:
-                # Check if the field is prefixed with the table name
-                prefixed_field = f"{table}.{field}"
-                if prefixed_field in row and row[prefixed_field] == value:
-                    filtered_rows.append(row)
-                elif field in row and row[field] == value:
-                    filtered_rows.append(row)
-    
-            return filtered_rows
-        return rows
+        """
+        Filter rows based on WHERE clause with proper type handling.
+        
+        Args:
+            table: Table name
+            where: WHERE clause string (e.g., "id=5" or "name='John'")
+            rows: List of row dictionaries to filter
+            
+        Returns:
+            Filtered list of rows matching the WHERE condition
+        """
+        if not where:
+            return rows
+        
+        # Handle NULL comparisons
+        if ' = NULL' in where or ' = null' in where.lower():
+            field = where.split('=')[0].strip()
+            return [row for row in rows if row.get(field) is None]
+        
+        # Parse WHERE clause
+        field, value = where.split('=')
+        field = field.strip()
+        value = value.strip().strip("'\"")
+        
+        # Get column metadata to determine the correct type for comparison
+        current_state = self._transactions[-1] if self._transactions else {
+            'tables': self._tables,
+            'indexes': self._indexes,
+            'index_names': self._index_names,
+            'primary_keys': self._primary_keys
+        }
+        
+        # Determine the actual column name (handle table.column prefix)
+        column_name = field.split('.')[-1] if '.' in field else field
+        
+        # Get column type and cast the WHERE value to match
+        try:
+            col_metadata = self._get_column_metadata(table, column_name, current_state)
+            col_type = col_metadata['type']
+            # Cast the WHERE value to the column's type for proper comparison
+            typed_value = self._cast_value(value, col_type, column_name)
+        except (InvalidSQLStatementError, KeyError):
+            # If column doesn't exist or can't be cast, fall back to string comparison
+            typed_value = value
+        
+        # Filter rows with type-aware comparison
+        filtered_rows = []
+        for row in rows:
+            # Check if the field is prefixed with the table name
+            prefixed_field = f"{table}.{field}"
+            if prefixed_field in row and row[prefixed_field] == typed_value:
+                filtered_rows.append(row)
+            elif field in row and row[field] == typed_value:
+                filtered_rows.append(row)
+        
+        return filtered_rows

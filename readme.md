@@ -42,11 +42,11 @@ The database is backed by MessagePack.
 - [X] Constraints: NOT NULL and UNIQUE constraints
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
 - [X] **Limit and Offset**: Implement LIMIT and OFFSET clauses to control the number of rows returned by a query.
+- [X] **Type System Consistency**: Centralized type validation/conversion with `_cast_value()` method, proper constraint validation, and comprehensive error handling.
 
 ## Improvements:
 
 ### Critical - Code Quality Issues
-- [ ] **Type System Consistency**: Centralize type validation/conversion in a `_cast_value(value, column_type)` method to fix scattered type coercion across insert/update methods.
 - [ ] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`).
 - [ ] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
 - [ ] **Transaction Memory Optimization**: Current full deep-copy on BEGIN TRANSACTION creates massive overhead (400K rows test). Implement copy-on-write at row level or delta tracking.
