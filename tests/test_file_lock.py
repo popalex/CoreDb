@@ -407,7 +407,7 @@ class TestDatabaseLockingParameters:
         """Test that Database has locking enabled by default."""
         from coredb.database import Database
         
-        db = Database(temp_db_file)
+        db = Database(temp_db_file, enable_backups=False)
         assert db.storage.use_locking is True
         assert db.storage.lock_timeout == 30.0
     
@@ -415,26 +415,26 @@ class TestDatabaseLockingParameters:
         """Test Database with custom lock timeout."""
         from coredb.database import Database
         
-        db = Database(temp_db_file, lock_timeout=5.0)
+        db = Database(temp_db_file, lock_timeout=5.0, enable_backups=False)
         assert db.storage.lock_timeout == 5.0
     
     def test_database_locking_disabled(self, temp_db_file):
         """Test Database with locking disabled."""
         from coredb.database import Database
         
-        db = Database(temp_db_file, use_locking=False)
+        db = Database(temp_db_file, use_locking=False, enable_backups=False)
         assert db.storage.use_locking is False
     
     def test_database_operations_with_locking(self, temp_db_file):
         """Test that database operations work correctly with locking."""
         from coredb.database import Database
         
-        db = Database(temp_db_file, use_locking=True)
+        db = Database(temp_db_file, use_locking=True, enable_backups=False)
         db.execute("CREATE TABLE test (id int, name str)")
         db.execute("INSERT INTO test VALUES (1, 'Alice')")
         
         # Reload and verify
-        db2 = Database(temp_db_file, use_locking=True)
+        db2 = Database(temp_db_file, use_locking=True, enable_backups=False)
         result = db2.execute("SELECT * FROM test")
         assert len(result) == 1
         # Result is a QueryResult with dict rows

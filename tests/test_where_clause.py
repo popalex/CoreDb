@@ -18,7 +18,7 @@ def db():
     """Create a clean database for each test."""
     if os.path.exists(DB_NAME):
         os.remove(DB_NAME)
-    db = Database(DB_NAME)
+    db = Database(DB_NAME, enable_backups=False)
     yield db
     if os.path.exists(DB_NAME):
         os.remove(DB_NAME)

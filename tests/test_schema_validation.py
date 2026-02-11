@@ -19,7 +19,7 @@ def db():
     os.remove(db_path)  # Remove the empty file so Database can initialize properly
     
     try:
-        test_db = Database(db_path)
+        test_db = Database(db_path, enable_backups=False)
         
         # Create test tables
         test_db.execute("CREATE TABLE users (id int, name str, email str)")

@@ -11,7 +11,7 @@ def db():
     # Initialize the database with a file
     if os.path.exists(DB_NAME):
         os.remove(DB_NAME)
-    db = Database(DB_NAME)
+    db = Database(DB_NAME, enable_backups=False)
     db.execute("CREATE TABLE users (id int, name str, email str)")
     return db
 
