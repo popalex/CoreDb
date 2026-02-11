@@ -46,9 +46,10 @@ SQL string → SQLParser.parse() → Query object → Database.execute() → Exe
 
 #### Transaction Manager
 - **File**: [coredb/transactions/transaction_manager.py](coredb/transactions/transaction_manager.py)
-- **Role**: Manages transaction lifecycle with copy-on-write snapshots
-- **Key Methods**: `begin_transaction()`, `commit_transaction()`, `rollback_transaction()`, `get_current_state()`
-- **Pattern**: Stack-based nested transactions with state snapshots
+- **Role**: Manages transaction lifecycle with True Lazy Copy-On-Write
+- **Key Methods**: `begin_transaction()`, `commit_transaction()`, `rollback_transaction()`, `get_current_state()`, `get_table_for_write()`, `get_indexes_for_write()`
+- **Pattern**: Stack-based nested transactions. READ operations return zero-copy references via `LazyTablesDict`/`LazyIndexesDict` proxies. WRITE operations deep-copy only the specific table being mutated via `get_table_for_write()`.
+- **Lazy State**: [coredb/transactions/lazy_state.py](coredb/transactions/lazy_state.py) — `LazyTablesDict` and `LazyIndexesDict` proxy classes
 
 #### Index Manager
 - **File**: [coredb/indexes/index_manager.py](coredb/indexes/index_manager.py)
@@ -84,18 +85,29 @@ SQL string → SQLParser.parse() → Query object → Database.execute() → Exe
 ## Critical Patterns
 
 ### Transaction Implementation
-- Uses **copy-on-write snapshots** managed by TransactionManager
-- Stack-based: `transaction_stack` is a list of state dictionaries
+- Uses **True Lazy Copy-On-Write** managed by TransactionManager
+- Stack-based: `transaction_stack` is a list of modification dictionaries
+- READ operations get zero-copy references via `LazyTablesDict` / `LazyIndexesDict` proxies
+- WRITE operations deep-copy only the specific table being mutated via `get_table_for_write()`
 - Nested transactions merge up on commit, discard on rollback
-- All operations get current state via `transaction_manager.get_current_state()`
 - **Only commit** to outermost transaction triggers `storage.save()`
 
-Example pattern:
+Example pattern for READ (SELECT):
 ```python
-current_state = self.transactions.get_current_state()
-# Work with current_state (transaction or storage)
-# ...
-self.save_if_not_in_transaction()  # Executors handle this
+current_state = self.get_current_state()
+# current_state['tables'][table] returns reference — no copy
+rows = current_state['tables'][table]['rows']
+```
+
+Example pattern for WRITE (INSERT/UPDATE/DELETE):
+```python
+current_state = self.get_current_state()
+# Validate against read references first...
+# Then get a writable deep-copy for the specific table:
+writable_table = self.get_table_for_write(table)
+writable_table['rows'].append(new_row)
+# For index updates:
+writable_indexes = self.get_indexes_for_write(table)
 ```
 
 ### Index Management
@@ -151,6 +163,7 @@ filtered_rows = evaluator.evaluate(where_clause, rows)
 - `test_database.py` - Core CRUD operations, constraints, batch inserts
 - `test_sql_parser.py` - Parser validation, edge cases
 - `test_transactions.py` - Transaction isolation, rollback behavior
+- `test_lazy_cow.py` - True Lazy Copy-On-Write: zero-copy reads, per-table writes, nested transactions
 - `test_type_system.py` - Centralized type system validation
 - `test_where_type_handling.py` - WHERE clause type coercion and edge cases
 - `test_where_clause.py` - Comprehensive WHERE clause operators and logical combinations
@@ -245,7 +258,8 @@ coredb/
 ├── storage/                 # Persistence
 │   └── storage_engine.py
 ├── transactions/            # Transaction management
-│   └── transaction_manager.py
+│   ├── transaction_manager.py
+│   └── lazy_state.py
 ├── indexes/                 # Index operations
 │   └── index_manager.py
 ├── validation/              # Type system and constraints

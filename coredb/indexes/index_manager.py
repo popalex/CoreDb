@@ -156,16 +156,11 @@ class IndexManager:
         """
         logger.debug(f"Dropping index {index_name}")
 
-        # Look up the index in the global index_names (not current_state)
-        # because index_names is stored at the storage level
-        if index_name not in self.storage.index_names and index_name not in current_state.get('index_names', {}):
+        # Look up the index name in current state (includes transaction overlay)
+        if index_name not in current_state.get('index_names', {}):
             raise InvalidSQLStatementError(f"Index {index_name} does not exist")
         
-        # Get table and column from whichever index_names has it
-        if index_name in current_state.get('index_names', {}):
-            table_name, column_name = current_state['index_names'][index_name]
-        else:
-            table_name, column_name = self.storage.index_names[index_name]
+        table_name, column_name = current_state['index_names'][index_name]
 
         if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
@@ -173,18 +168,29 @@ class IndexManager:
         if table_name not in current_state['indexes'] or column_name not in current_state['indexes'][table_name]:
             raise InvalidSQLStatementError(f"Index on column {column_name} in table {table_name} does not exist")
 
-        # Remove the index
-        del current_state['indexes'][table_name][column_name]
-        
-        # Remove from index_names
-        if index_name in current_state.get('index_names', {}):
-            del current_state['index_names'][index_name]
-        if index_name in self.storage.index_names:
-            del self.storage.index_names[index_name]
-
-        # If no more indexes exist for the table, clean up the table's index entry
-        if not current_state['indexes'][table_name]:
-            del current_state['indexes'][table_name]
+        # Remove the index using transaction-aware operations
+        if self.transactions and self.transactions.is_in_transaction():
+            # Get a writable copy of the indexes for this table
+            writable_indexes = self.transactions.get_indexes_for_write(table_name)
+            if column_name in writable_indexes:
+                del writable_indexes[column_name]
+            
+            # Mark the index name as deleted in the transaction
+            current_txn = self.transactions.transaction_stack[-1]
+            current_txn['modified_index_names'][index_name] = None
+            
+            # If no more indexes, mark table indexes as empty (signals deletion)
+            if not writable_indexes:
+                current_txn['modified_indexes'][table_name] = {}
+        else:
+            # Not in transaction — modify storage directly
+            if table_name in self.storage.indexes:
+                if column_name in self.storage.indexes[table_name]:
+                    del self.storage.indexes[table_name][column_name]
+                if not self.storage.indexes[table_name]:
+                    del self.storage.indexes[table_name]
+            if index_name in self.storage.index_names:
+                del self.storage.index_names[index_name]
         
         return DropIndexResult(index_name=index_name)    
     def remove_from_indexes(self, table_name: str, row_index: int, row: dict, current_state: dict):

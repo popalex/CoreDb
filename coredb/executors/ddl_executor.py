@@ -109,13 +109,21 @@ class DDLExecutor(BaseExecutor):
         # Remove the table using transaction-aware method
         self.transactions.remove_table(table)
         
-        # Remove associated indexes
+        # Remove associated indexes and their names
         if table in current_state['indexes']:
             if self.transactions.is_in_transaction():
-                # In transaction - mark indexes as deleted
                 current_txn = self.transactions.transaction_stack[-1]
-                current_txn['modified_indexes'][table] = {}  # Empty dict signals deletion
+                # Mark indexes as deleted
+                current_txn['modified_indexes'][table] = {}
+                # Mark associated index names as deleted
+                for idx_name, (tbl, _col) in list(current_state.get('index_names', {}).items()):
+                    if tbl == table:
+                        current_txn['modified_index_names'][idx_name] = None
             else:
+                # Remove index names pointing to this table
+                for idx_name, (tbl, _col) in list(self.storage.index_names.items()):
+                    if tbl == table:
+                        del self.storage.index_names[idx_name]
                 del self.storage.indexes[table]
         
         # Remove primary key if exists

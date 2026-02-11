@@ -82,7 +82,7 @@ The database is backed by MessagePack.
 - [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
 
 ### High Priority - Performance
-- [ ] **True Lazy Copy-On-Write**: Current implementation copies all tables on first `get_current_state()` call in a transaction. Should copy only the specific table being accessed/modified (true per-table lazy loading).
+- [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
 - [ ] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
 - [ ] **Join Optimization**: Implement hash joins for equi-joins and sort-merge joins (current nested loop is O(n*m)).
 - [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.

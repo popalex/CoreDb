@@ -1,8 +1,10 @@
 """
 Transaction Manager for CoreDb.
 
-Handles transaction lifecycle with copy-on-write optimization for isolation.
-Uses delta tracking to minimize memory overhead during transactions.
+Handles transaction lifecycle with True Lazy Copy-On-Write optimization.
+Read operations (SELECT) access data through references — zero copy overhead.
+Write operations (INSERT/UPDATE/DELETE) deep-copy only the specific table
+being modified, and only on first mutation.
 """
 
 import copy
@@ -11,6 +13,7 @@ from typing import Optional
 
 from ..exceptions import InvalidSQLStatementError
 from ..result import TransactionResult
+from .lazy_state import LazyTablesDict, LazyIndexesDict
 
 logger = logging.getLogger(__name__)
 
@@ -18,13 +21,16 @@ logger = logging.getLogger(__name__)
 class TransactionManager:
     """
     Manages database transactions with nested transaction support.
-    Uses copy-on-write optimization: only copies data when modified (delta tracking).
     
-    This avoids the massive overhead of full deep-copy on BEGIN TRANSACTION.
+    Uses True Lazy Copy-On-Write:
+    - READ operations get zero-copy references (no deep copy at all)
+    - WRITE operations deep-copy only the specific table being mutated
+    - Untouched tables are never copied, regardless of transaction size
+    
     Each transaction tracks:
-    - modified_tables: Tables that have been modified (lazy deep copy)
-    - modified_indexes: Indexes that have been modified (lazy deep copy)
-    - parent_state: Reference to parent state (no copy until modification)
+    - modified_tables: Tables that have been deep-copied for mutation
+    - modified_indexes: Indexes that have been deep-copied for mutation
+    - parent_state: Reference to parent state (never copied)
     """
     
     def __init__(self, storage_engine):
@@ -39,22 +45,20 @@ class TransactionManager:
     
     def begin_transaction(self) -> TransactionResult:
         """
-        Start a new transaction with copy-on-write optimization.
-        No data is copied until it's modified.
+        Start a new transaction with True Lazy Copy-On-Write.
+        No data is copied at all — copies happen only on first write to each table.
         
         Returns:
             TransactionResult with action='begin', success=True, and current depth
         """
-        logger.debug("Starting a new transaction (copy-on-write)")
+        logger.debug("Starting a new transaction (true lazy copy-on-write)")
         
-        # Create a transaction layer that references parent state
-        # but doesn't copy it yet (copy-on-write)
+        # Create a transaction layer — nothing is copied here
         transaction_state = {
-            'modified_tables': {},      # Tables modified in this transaction
-            'modified_indexes': {},     # Indexes modified in this transaction
-            'modified_index_names': {}, # Index names modified in this transaction
+            'modified_tables': {},       # Tables deep-copied on first write
+            'modified_indexes': {},      # Indexes deep-copied on first write
+            'modified_index_names': {},  # Index names modified in this transaction
             'modified_primary_keys': {}, # Primary keys modified in this transaction
-            'parent_state': self._get_parent_state()  # Reference to parent (no copy)
         }
         
         self.transaction_stack.append(transaction_state)
@@ -62,25 +66,6 @@ class TransactionManager:
         logger.debug(f"Transaction stack depth: {depth}")
         
         return TransactionResult(action='begin', success=True, transaction_depth=depth)
-    
-    def _get_parent_state(self) -> dict:
-        """
-        Get reference to the parent state (no copy).
-        
-        Returns:
-            Parent transaction state or storage state
-        """
-        if self.transaction_stack:
-            # Return the previous transaction in the stack
-            return self.transaction_stack[-1]
-        else:
-            # Return the storage state
-            return {
-                'tables': self.storage.tables,
-                'indexes': self.storage.indexes,
-                'index_names': self.storage.index_names,
-                'primary_keys': self.storage.primary_keys
-            }
     
     def commit_transaction(self) -> TransactionResult:
         """
@@ -99,12 +84,12 @@ class TransactionManager:
         current_state = self.transaction_stack.pop()
         
         if len(self.transaction_stack) == 0:
-            # Outermost transaction - apply changes to storage and save
+            # Outermost transaction — apply changes to storage and save
             self._apply_modifications_to_storage(current_state)
             self.storage.save()
             logger.debug("Outermost transaction committed and saved to disk")
         else:
-            # Nested transaction - merge modifications into parent
+            # Nested transaction — merge modifications into parent
             parent_state = self.transaction_stack[-1]
             self._merge_modifications(current_state, parent_state)
             logger.debug("Nested transaction committed and merged into parent")
@@ -115,6 +100,7 @@ class TransactionManager:
     def _apply_modifications_to_storage(self, txn_state: dict):
         """
         Apply transaction modifications to storage.
+        Only modified tables/indexes are touched — untouched data is already correct.
         
         Args:
             txn_state: Transaction state with modifications
@@ -122,16 +108,13 @@ class TransactionManager:
         # Apply modified tables
         for table_name, table_data in txn_state.get('modified_tables', {}).items():
             if table_data.get('__deleted__', False):
-                # Table was deleted - remove from storage
                 self.storage.tables.pop(table_name, None)
             else:
-                # Table was added or modified
                 self.storage.tables[table_name] = table_data
         
         # Apply modified indexes
         for table_name, table_indexes in txn_state.get('modified_indexes', {}).items():
             if not table_indexes:
-                # Empty dict means indexes were deleted
                 self.storage.indexes.pop(table_name, None)
             else:
                 if table_name not in self.storage.indexes:
@@ -142,7 +125,6 @@ class TransactionManager:
         # Apply modified index names
         for index_name, index_info in txn_state.get('modified_index_names', {}).items():
             if index_info is None:
-                # Index was dropped
                 self.storage.index_names.pop(index_name, None)
             else:
                 self.storage.index_names[index_name] = index_info
@@ -150,7 +132,6 @@ class TransactionManager:
         # Apply modified primary keys
         for table_name, pk_column in txn_state.get('modified_primary_keys', {}).items():
             if pk_column is None:
-                # Primary key was removed (table dropped)
                 self.storage.primary_keys.pop(table_name, None)
             else:
                 self.storage.primary_keys[table_name] = pk_column
@@ -170,7 +151,6 @@ class TransactionManager:
         # Merge modified indexes
         for table_name, table_indexes in child_state.get('modified_indexes', {}).items():
             if not table_indexes:
-                # Empty dict means indexes were deleted
                 parent_state['modified_indexes'][table_name] = {}
             else:
                 if table_name not in parent_state['modified_indexes']:
@@ -207,12 +187,16 @@ class TransactionManager:
         
         return TransactionResult(action='rollback', success=True, transaction_depth=depth)
     
+    # =========================================================================
+    # State Access — True Lazy Copy-On-Write
+    # =========================================================================
+    
     def get_current_state(self) -> dict:
         """
         Get the current working state (transaction or storage).
         
-        For transactions: Returns a proxy state that will trigger copy-on-write
-        when modifications are made.
+        For transactions: Returns a proxy with lazy dict wrappers.
+        Read access through this state is zero-copy (references only).
         
         For non-transactions: Returns storage state directly.
         
@@ -220,53 +204,24 @@ class TransactionManager:
             Dictionary containing current tables, indexes, index_names, and primary_keys
         """
         if self.transaction_stack:
-            # Return a state proxy that uses copy-on-write
-            return self._create_state_proxy()
+            return self._create_lazy_state_proxy()
         else:
-            # Not in transaction - return storage state directly
             return self.storage.get_state()
     
-    def _create_state_proxy(self) -> dict:
+    def _create_lazy_state_proxy(self) -> dict:
         """
-        Create a state proxy that provides a merged view WITHOUT copying.
-        Copy-on-write happens only when data is actually modified.
+        Create a lazy state proxy using LazyTablesDict and LazyIndexesDict.
+        
+        Read access returns references — zero copy.
+        Write mutations require get_table_for_write() / get_indexes_for_write().
         
         Returns:
-            State dictionary with merged view (references, not copies)
+            State dictionary with lazy proxies
         """
-        current_txn = self.transaction_stack[-1]
+        txn_index = len(self.transaction_stack) - 1
         
-        # Create a complete merged view of tables (using references)
-        tables_proxy = {}
-        indexes_proxy = {}
+        # Build merged view of index_names (small metadata — always merged eagerly)
         index_names_proxy = {}
-        primary_keys_proxy = {}
-        
-        # Build merged view of all tables (from storage + all transaction layers)
-        all_table_names = set(self.storage.tables.keys())
-        for txn in self.transaction_stack:
-            all_table_names.update(txn.get('modified_tables', {}).keys())
-        
-        for table_name in all_table_names:
-            # Get the most recent version of this table (returns reference, not copy)
-            table_data = self._get_table_reference_from_stack(table_name)
-            # Skip deleted tables (marked with __deleted__)
-            if table_data is not None and not table_data.get('__deleted__', False):
-                tables_proxy[table_name] = table_data
-        
-        # Build merged view of indexes (using references)
-        all_index_tables = set()
-        if self.storage.indexes:
-            all_index_tables.update(self.storage.indexes.keys())
-        for txn in self.transaction_stack:
-            all_index_tables.update(txn.get('modified_indexes', {}).keys())
-        
-        for table_name in all_index_tables:
-            table_indexes = self._get_index_reference_from_stack(table_name)
-            if table_indexes:
-                indexes_proxy[table_name] = table_indexes
-        
-        # Build merged view of index names
         if self.storage.index_names:
             index_names_proxy.update(self.storage.index_names)
         for txn in self.transaction_stack:
@@ -276,7 +231,8 @@ class TransactionManager:
                 else:
                     index_names_proxy[idx_name] = idx_info
         
-        # Build merged view of primary keys
+        # Build merged view of primary_keys (small metadata — always merged eagerly)
+        primary_keys_proxy = {}
         if self.storage.primary_keys:
             primary_keys_proxy.update(self.storage.primary_keys)
         for txn in self.transaction_stack:
@@ -287,104 +243,137 @@ class TransactionManager:
                     primary_keys_proxy[table_name] = pk_col
         
         return {
-            'tables': tables_proxy,
-            'indexes': indexes_proxy,
+            'tables': LazyTablesDict(self, txn_index),
+            'indexes': LazyIndexesDict(self, txn_index),
             'index_names': index_names_proxy,
-            'primary_keys': primary_keys_proxy
+            'primary_keys': primary_keys_proxy,
         }
     
-    def _get_table_reference_from_stack(self, table_name: str):
+    def get_table_for_write(self, table_name: str) -> dict:
         """
-        Get a reference to the most recent version of a table.
+        Get a table deep-copied for mutation (INSERT/UPDATE/DELETE).
         
-        For transactions: Returns a copy (copy-on-first-access) to prevent
-        accidental modification of parent transaction or storage.
+        First call for a given table deep-copies it into modified_tables.
+        Subsequent calls return the already-copied version.
         
-        For non-transactions: Returns direct storage reference.
+        This is the heart of True Lazy Copy-On-Write:
+        only the table being written to gets copied.
         
         Args:
-            table_name: Name of the table
+            table_name: Name of the table to get for writing
             
         Returns:
-            Table data (copy for transactions, reference otherwise)
+            Deep-copied table data dict (safe to mutate)
+            
+        Raises:
+            InvalidSQLStatementError: If table doesn't exist
         """
         if not self.transaction_stack:
-            # No transaction - return storage reference directly
-            return self.storage.tables.get(table_name)
+            # Not in transaction — return storage table directly
+            if table_name not in self.storage.tables:
+                raise InvalidSQLStatementError(f"Table {table_name} does not exist")
+            return self.storage.tables[table_name]
         
         current_txn = self.transaction_stack[-1]
+        txn_index = len(self.transaction_stack) - 1
         
-        # Check if already copied/modified in current transaction
+        # Already copied in this transaction?
         if table_name in current_txn['modified_tables']:
-            return current_txn['modified_tables'][table_name]
+            data = current_txn['modified_tables'][table_name]
+            if data.get('__deleted__', False):
+                raise InvalidSQLStatementError(f"Table {table_name} does not exist")
+            return data
         
-        # Not yet accessed in this transaction - need to copy on first access
-        # Search backwards through transaction stack for most recent version
-        source_table = None
-        for i in range(len(self.transaction_stack) - 2, -1, -1):
-            txn = self.transaction_stack[i]
-            if table_name in txn.get('modified_tables', {}):
-                source_table = txn['modified_tables'][table_name]
-                break
+        # Find the source (read-only reference from parents)
+        source = self._find_table_in_parents(table_name, txn_index)
+        if source is None or source.get('__deleted__', False):
+            raise InvalidSQLStatementError(f"Table {table_name} does not exist")
         
-        # If not found in any parent transaction, get from storage
-        if source_table is None:
-            source_table = self.storage.tables.get(table_name)
-        
-        if source_table is None:
-            return None
-        
-        # Copy on first access to prevent modifying parent/storage
-        table_copy = copy.deepcopy(source_table)
+        # Deep-copy on first write access
+        table_copy = copy.deepcopy(source)
         current_txn['modified_tables'][table_name] = table_copy
-        logger.debug(f"Copy-on-first-access: Copied table '{table_name}' (transaction access)")
+        logger.debug(f"Copy-on-write: deep-copied table '{table_name}' for mutation")
+        
         return table_copy
     
-    def _get_index_reference_from_stack(self, table_name: str) -> dict:
+    def get_indexes_for_write(self, table_name: str) -> dict:
         """
-        Get a reference to the most recent version of indexes for a table.
-        
-        For transactions: Returns a copy (copy-on-first-access).
-        For non-transactions: Returns direct storage reference.
+        Get indexes for a table, deep-copied for mutation.
         
         Args:
             table_name: Name of the table
             
         Returns:
-            Dictionary of indexes for the table
+            Deep-copied indexes dict for this table (safe to mutate), or empty dict
         """
         if not self.transaction_stack:
-            # No transaction - return storage reference directly
-            if table_name in self.storage.indexes:
-                return self.storage.indexes[table_name]
-            return {}
+            if table_name not in self.storage.indexes:
+                self.storage.indexes[table_name] = {}
+            return self.storage.indexes[table_name]
         
         current_txn = self.transaction_stack[-1]
+        txn_index = len(self.transaction_stack) - 1
         
-        # Check if already copied/modified in current transaction
-        if table_name in current_txn.get('modified_indexes', {}):
+        # Already copied?
+        if table_name in current_txn['modified_indexes']:
             return current_txn['modified_indexes'][table_name]
         
-        # Not yet accessed - copy on first access
-        source_indexes = None
-        for i in range(len(self.transaction_stack) - 2, -1, -1):
+        # Find source
+        source = self._find_indexes_in_parents(table_name, txn_index)
+        
+        if source:
+            indexes_copy = copy.deepcopy(source)
+        else:
+            indexes_copy = {}
+        
+        current_txn['modified_indexes'][table_name] = indexes_copy
+        logger.debug(f"Copy-on-write: deep-copied indexes for '{table_name}' for mutation")
+        
+        return indexes_copy
+    
+    # =========================================================================
+    # Parent Lookup Helpers (used by lazy proxies and get_*_for_write)
+    # =========================================================================
+    
+    def _find_table_in_parents(self, table_name: str, txn_index: int) -> Optional[dict]:
+        """
+        Find a table by searching parent transaction layers, then storage.
+        Returns a read-only reference (no copy).
+        
+        Args:
+            table_name: Table to find
+            txn_index: Current transaction index (searches layers below this)
+            
+        Returns:
+            Table data dict reference, or None if not found
+        """
+        # Search backwards through parent layers (below current)
+        for i in range(txn_index - 1, -1, -1):
             txn = self.transaction_stack[i]
-            if table_name in txn.get('modified_indexes', {}):
-                source_indexes = txn['modified_indexes'][table_name]
-                break
+            if table_name in txn['modified_tables']:
+                return txn['modified_tables'][table_name]
         
-        # If not found in any parent transaction, get from storage
-        if source_indexes is None and table_name in self.storage.indexes:
-            source_indexes = self.storage.indexes[table_name]
+        # Fall through to storage
+        return self.storage.tables.get(table_name)
+    
+    def _find_indexes_in_parents(self, table_name: str, txn_index: int) -> Optional[dict]:
+        """
+        Find indexes for a table by searching parent layers, then storage.
+        Returns a read-only reference (no copy).
         
-        if source_indexes:
-            # Copy on first access
-            indexes_copy = copy.deepcopy(source_indexes)
-            current_txn['modified_indexes'][table_name] = indexes_copy
-            logger.debug(f"Copy-on-first-access: Copied indexes for '{table_name}'")
-            return indexes_copy
+        Args:
+            table_name: Table whose indexes to find
+            txn_index: Current transaction index
+            
+        Returns:
+            Indexes dict reference, or None if not found
+        """
+        for i in range(txn_index - 1, -1, -1):
+            txn = self.transaction_stack[i]
+            if table_name in txn['modified_indexes']:
+                return txn['modified_indexes'][table_name]
         
-        return {}
+        return self.storage.indexes.get(table_name)
     
     def is_in_transaction(self) -> bool:
         """
@@ -395,7 +384,9 @@ class TransactionManager:
         """
         return len(self.transaction_stack) > 0
     
-    # Helper methods for DDL operations (CREATE/DROP TABLE)
+    # =========================================================================
+    # DDL Helpers (CREATE/DROP TABLE, indexes, primary keys)
+    # =========================================================================
     
     def add_table(self, table_name: str, table_schema: dict):
         """
@@ -420,13 +411,6 @@ class TransactionManager:
         """
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
-            # Mark table as deleted by adding it to modified_tables with None
-            # Or better: we can use a special marker or just not include it
-            # For simplicity, let's add an empty dict that signals deletion
-            # Actually, let's just ensure it's not in the view
-            # We need to track deletions explicitly
-            
-            # Add a deletion marker
             current_txn['modified_tables'][table_name] = {'__deleted__': True}
         else:
             if table_name in self.storage.tables:
@@ -444,7 +428,13 @@ class TransactionManager:
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             if table_name not in current_txn['modified_indexes']:
-                current_txn['modified_indexes'][table_name] = {}
+                # Need to copy existing indexes first if they exist
+                txn_index = len(self.transaction_stack) - 1
+                source = self._find_indexes_in_parents(table_name, txn_index)
+                if source:
+                    current_txn['modified_indexes'][table_name] = copy.deepcopy(source)
+                else:
+                    current_txn['modified_indexes'][table_name] = {}
             current_txn['modified_indexes'][table_name][column_name] = index_data
         else:
             if table_name not in self.storage.indexes:

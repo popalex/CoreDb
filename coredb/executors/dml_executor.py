@@ -87,9 +87,12 @@ class DMLExecutor(BaseExecutor):
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
+        # Read metadata from current state (zero-copy read reference)
+        table_meta = current_state['tables'][table]
+
         # If no columns specified, use all table columns in order
         if columns is None:
-            columns = [col['name'] for col in current_state['tables'][table]['columns']]
+            columns = [col['name'] for col in table_meta['columns']]
 
         # Validate number of columns matches values
         if len(columns) != len(values):
@@ -99,11 +102,11 @@ class DMLExecutor(BaseExecutor):
 
         # Get column metadata
         column_metadata = {
-            col['name']: col for col in current_state['tables'][table]['columns']
+            col['name']: col for col in table_meta['columns']
         }
         
         # Check for missing NOT NULL columns
-        for col_def in current_state['tables'][table]['columns']:
+        for col_def in table_meta['columns']:
             if col_def['not_null'] and col_def['name'] not in columns:
                 raise InvalidSQLStatementError(
                     f"Column {col_def['name']} has NOT NULL constraint but no value provided"
@@ -135,36 +138,41 @@ class DMLExecutor(BaseExecutor):
                     table, pk_column, processed_row[pk_column], current_state
                 )
 
+        # --- Copy-on-write: get mutable table for actual mutation ---
+        writable_table = self.get_table_for_write(table)
+
         # Add the row to the table
-        current_state['tables'][table]['rows'].append(processed_row)
+        writable_table['rows'].append(processed_row)
 
         # If there is a primary key, maintain sorted order
         has_primary_key = table in current_state.get('primary_keys', {})
         if has_primary_key:
             pk_column = current_state['primary_keys'][table]
             try:
-                current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+                writable_table['rows'].sort(key=lambda x: x[pk_column])
             except (KeyError, TypeError) as e:
                 logger.warning(f"Could not sort by primary key {pk_column}: {e}")
 
         # Update/rebuild indexes after potential re-sorting
         if table in current_state.get('indexes', {}):
+            # Get mutable indexes for this table
+            writable_indexes = self.get_indexes_for_write(table)
             if has_primary_key:
                 # Rebuild all indexes since row positions changed due to sorting
-                rows = current_state['tables'][table]['rows']
-                for column_name in current_state['indexes'][table]:
+                rows = writable_table['rows']
+                for column_name in writable_indexes:
                     index = {}
                     for i, row in enumerate(rows):
                         value = row.get(column_name)
                         if value not in index:
                             index[value] = []
                         index[value].append(i)
-                    current_state['indexes'][table][column_name] = index
+                    writable_indexes[column_name] = index
             else:
                 # No primary key, just append to existing indexes
-                row_index = len(current_state['tables'][table]['rows']) - 1
-                for column_name in current_state['indexes'][table]:
-                    index = current_state['indexes'][table][column_name]
+                row_index = len(writable_table['rows']) - 1
+                for column_name in writable_indexes:
+                    index = writable_indexes[column_name]
                     value = processed_row.get(column_name)
                     if value not in index:
                         index[value] = []
@@ -192,11 +200,13 @@ class DMLExecutor(BaseExecutor):
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        rows = current_state['tables'][table]['rows']
+        # --- Copy-on-write: get mutable table for actual mutation ---
+        writable_table = self.get_table_for_write(table)
+        rows = writable_table['rows']
 
         # Get column metadata
         column_metadata = {
-            col['name']: col for col in current_state['tables'][table]['columns']
+            col['name']: col for col in writable_table['columns']
         }
 
         # Filter rows based on the WHERE clause using WhereClauseEvaluator
@@ -267,8 +277,12 @@ class DMLExecutor(BaseExecutor):
 
         # Update indexes incrementally for updated columns
         if table in current_state.get('indexes', {}):
+            # Get mutable indexes
+            writable_indexes = self.get_indexes_for_write(table)
+            # Refresh current_state to see writable indexes
+            current_state_fresh = self.get_current_state()
             for col in processed_updates.keys():
-                if col in current_state['indexes'][table]:
+                if col in writable_indexes:
                     # Use incremental update for each affected row
                     for row in target_rows:
                         row_index = rows.index(row)
@@ -278,7 +292,7 @@ class DMLExecutor(BaseExecutor):
                         # Only update if value actually changed
                         if old_value != new_value:
                             self.index_manager.update_index_incremental(
-                                table, col, row_index, old_value, new_value, current_state
+                                table, col, row_index, old_value, new_value, current_state_fresh
                             )
 
         # Maintain primary key sort order if exists
@@ -289,18 +303,19 @@ class DMLExecutor(BaseExecutor):
             if pk_column in processed_updates:
                 # Primary key changed, need to re-sort and rebuild indexes
                 try:
-                    current_state['tables'][table]['rows'].sort(key=lambda x: x[pk_column])
+                    writable_table['rows'].sort(key=lambda x: x[pk_column])
                     
                     # Rebuild all indexes since row positions changed
                     if table in current_state.get('indexes', {}):
-                        for column_name in current_state['indexes'][table]:
+                        writable_indexes = self.get_indexes_for_write(table)
+                        for column_name in writable_indexes:
                             index = {}
                             for i, row in enumerate(rows):
                                 value = row.get(column_name)
                                 if value not in index:
                                     index[value] = []
                                 index[value].append(i)
-                            current_state['indexes'][table][column_name] = index
+                            writable_indexes[column_name] = index
                 except (KeyError, TypeError) as e:
                     logger.warning(f"Could not sort by primary key {pk_column}: {e}")
 
@@ -326,7 +341,9 @@ class DMLExecutor(BaseExecutor):
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        rows = current_state['tables'][table]['rows']
+        # --- Copy-on-write: get mutable table for actual mutation ---
+        writable_table = self.get_table_for_write(table)
+        rows = writable_table['rows']
 
         # Identify rows to delete based on the WHERE clause
         if where_clause:
@@ -356,14 +373,15 @@ class DMLExecutor(BaseExecutor):
         # For DELETE, rebuild indexes is simpler and more reliable than 
         # trying to track shifts incrementally
         if table in current_state.get('indexes', {}):
-            for column_name in current_state['indexes'][table]:
+            writable_indexes = self.get_indexes_for_write(table)
+            for column_name in writable_indexes:
                 index = {}
                 for i, row in enumerate(rows):
                     value = row.get(column_name)
                     if value not in index:
                         index[value] = []
                     index[value].append(i)
-                current_state['indexes'][table][column_name] = index
+                writable_indexes[column_name] = index
 
         self.save_if_not_in_transaction()
         
