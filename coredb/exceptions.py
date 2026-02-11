@@ -101,3 +101,45 @@ class DatabaseLockTimeoutError(DatabaseLockError):
             f"Failed to acquire database lock within {timeout} seconds",
             filename=filename
         )
+
+
+class CorruptionError(SQLParserError):
+    """Raised when database corruption is detected."""
+    
+    def __init__(self, message: str, file_path: str = None, 
+                 backup_available: bool = False, sql: str = None):
+        self.file_path = file_path
+        self.backup_available = backup_available
+        super().__init__(message, sql=sql)
+    
+    def with_sql(self, sql: str) -> "CorruptionError":
+        """Return a new exception with SQL context added."""
+        return CorruptionError(self.message, file_path=self.file_path,
+                              backup_available=self.backup_available, sql=sql)
+
+
+class BackupError(SQLParserError):
+    """Raised when backup operations fail."""
+    
+    def __init__(self, message: str, file_path: str = None, sql: str = None):
+        self.file_path = file_path
+        super().__init__(message, sql=sql)
+    
+    def with_sql(self, sql: str) -> "BackupError":
+        """Return a new exception with SQL context added."""
+        return BackupError(self.message, file_path=self.file_path, sql=sql)
+
+
+class RecoveryError(SQLParserError):
+    """Raised when recovery attempts fail."""
+    
+    def __init__(self, message: str, file_path: str = None, 
+                 attempted_backups: int = 0, sql: str = None):
+        self.file_path = file_path
+        self.attempted_backups = attempted_backups
+        super().__init__(message, sql=sql)
+    
+    def with_sql(self, sql: str) -> "RecoveryError":
+        """Return a new exception with SQL context added."""
+        return RecoveryError(self.message, file_path=self.file_path,
+                           attempted_backups=self.attempted_backups, sql=sql)

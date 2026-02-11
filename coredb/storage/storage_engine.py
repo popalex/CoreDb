@@ -3,6 +3,7 @@ Storage Engine for CoreDb.
 
 Handles database persistence using MessagePack serialization.
 Includes cross-platform file locking for concurrent access protection.
+Includes checksum verification and automatic backup/recovery.
 """
 
 import logging
@@ -13,6 +14,10 @@ from typing import Optional
 import msgpack
 
 from .file_lock import FileLock, FileLockError, FileLockTimeoutError
+from .checksum_manager import ChecksumManager
+from .backup_manager import BackupManager
+from .recovery_manager import RecoveryManager
+from ..exceptions import CorruptionError
 
 logger = logging.getLogger(__name__)
 
@@ -23,13 +28,18 @@ class StorageEngine:
     
     Uses cross-platform file locking to prevent database corruption
     from concurrent access. Supports both Windows and Unix-like systems.
+    Includes checksum verification and automatic backup/recovery.
     """
     
     def __init__(
         self, 
         filename: str, 
         lock_timeout: Optional[float] = 30.0,
-        use_locking: bool = True
+        use_locking: bool = True,
+        enable_backups: bool = True,
+        backup_retention: int = 5,
+        enable_checksums: bool = True,
+        auto_recover: bool = True
     ):
         """
         Initialize storage engine.
@@ -38,25 +48,45 @@ class StorageEngine:
             filename: Path to the database file
             lock_timeout: Maximum time to wait for file lock (None for infinite, 0 for non-blocking)
             use_locking: Whether to use file locking (can be disabled for testing)
+            enable_backups: Create backups before writes
+            backup_retention: Number of backups to keep
+            enable_checksums: Add/verify checksums for integrity
+            auto_recover: Attempt auto-recovery on corruption detection
         """
         self.filename = filename
         self.lock_timeout = lock_timeout
         self.use_locking = use_locking
+        self.enable_backups = enable_backups
+        self.backup_retention = backup_retention
+        self.enable_checksums = enable_checksums
+        self.auto_recover = auto_recover
+        
+        # Initialize state
         self.tables = {}
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        
+        # Initialize corruption detection managers
+        self.checksum_manager = ChecksumManager()
+        self.backup_manager = BackupManager(retention=backup_retention)
+        self.recovery_manager = RecoveryManager(
+            checksum_manager=self.checksum_manager,
+            backup_manager=self.backup_manager
+        )
     
     def load(self):
         """
-        Load database state from MessagePack file.
+        Load database state from MessagePack file with corruption detection.
         
         If file doesn't exist, initializes empty database state.
         Uses shared (read) lock to allow concurrent reads.
+        Verifies checksums and attempts auto-recovery if corruption detected.
         
         Raises:
             FileLockTimeoutError: If lock cannot be acquired within timeout
             FileLockError: If locking fails for other reasons
+            CorruptionError: If corruption detected and recovery fails
         """
         try:
             if self.use_locking:
@@ -66,34 +96,99 @@ class StorageEngine:
                 self._load_from_file()
         except FileNotFoundError:
             logger.debug(f"Database file {self.filename} not found, initializing empty database")
-            self.tables = {}
-            self.indexes = {}
-            self.index_names = {}
-            self.primary_keys = {}
+            self._initialize_empty_state()
+    
+    def _initialize_empty_state(self):
+        """Initialize empty database state."""
+        self.tables = {}
+        self.indexes = {}
+        self.index_names = {}
+        self.primary_keys = {}
     
     def _load_from_file(self):
-        """Internal method to load data from file (called while holding lock)."""
+        """
+        Internal method to load data from file with corruption detection.
+        
+        Raises:
+            CorruptionError: If corruption detected and recovery fails
+        """
+        if not os.path.exists(self.filename):
+            raise FileNotFoundError(f"Database file not found: {self.filename}")
+        
         try:
             with open(self.filename, 'rb') as file:
-                data = msgpack.unpack(file, raw=False)
-                self.tables = data.get('tables', {})
-                self.indexes = data.get('indexes', {})
-                self.index_names = data.get('index_names', {})
-                self.primary_keys = data.get('primary_keys', {})
-                logger.debug(f"Database loaded from {self.filename}")
-        except FileNotFoundError:
-            logger.debug(f"Database file {self.filename} not found, initializing empty database")
-            self.tables = {}
-            self.indexes = {}
-            self.index_names = {}
-            self.primary_keys = {}
+                file_content = file.read()
+            
+            # Verify checksum if enabled
+            if self.enable_checksums:
+                if self.checksum_manager.has_checksum_header(file_content):
+                    # New format with checksum
+                    try:
+                        data, is_valid = self.checksum_manager.extract_and_verify(file_content)
+                        
+                        if not is_valid:
+                            logger.warning(f"Checksum verification failed for {self.filename}")
+                            
+                            if self.auto_recover:
+                                logger.info("Attempting automatic recovery...")
+                                if self.recovery_manager.auto_recover(self.filename):
+                                    # Retry loading after recovery
+                                    logger.info("Recovery successful, retrying load...")
+                                    return self._load_from_file()
+                                else:
+                                    backups = self.backup_manager.list_backups(self.filename)
+                                    raise CorruptionError(
+                                        f"Database corrupted and recovery failed: {self.filename}",
+                                        file_path=self.filename,
+                                        backup_available=len(backups) > 0
+                                    )
+                            else:
+                                raise CorruptionError(
+                                    f"Database corruption detected: {self.filename}",
+                                    file_path=self.filename,
+                                    backup_available=True
+                                )
+                    except ValueError as e:
+                        # Invalid header format
+                        logger.error(f"Invalid checksum header: {e}")
+                        raise CorruptionError(
+                            f"Invalid database format: {e}",
+                            file_path=self.filename
+                        )
+                else:
+                    # Old format without checksum
+                    logger.debug(f"Loading old format file (no checksum): {self.filename}")
+                    data = file_content
+            else:
+                # Checksums disabled
+                data = file_content
+            
+            # Deserialize MessagePack
+            state = msgpack.unpackb(data, raw=False)
+            self.tables = state.get('tables', {})
+            self.indexes = state.get('indexes', {})
+            self.index_names = state.get('index_names', {})
+            self.primary_keys = state.get('primary_keys', {})
+            logger.debug(f"Database loaded from {self.filename}")
+            
+        except msgpack.exceptions.ExtraData as e:
+            logger.error(f"MessagePack deserialization failed: {e}")
+            raise CorruptionError(
+                f"Database file corrupted (invalid MessagePack data): {self.filename}",
+                file_path=self.filename
+            )
+        except Exception as e:
+            if isinstance(e, CorruptionError):
+                raise
+            logger.error(f"Failed to load database: {e}")
+            raise
     
     def save(self):
         """
-        Save current database state to MessagePack file.
+        Save current database state to MessagePack file with backup and checksum.
         
         Uses exclusive (write) lock to prevent concurrent writes
-        and ensure data integrity.
+        and ensure data integrity. Creates backup before writing.
         
         Raises:
             FileLockTimeoutError: If lock cannot be acquired within timeout
@@ -106,26 +201,43 @@ class StorageEngine:
             self._save_to_file()
     
     def _save_to_file(self):
-        """Internal method to save data to file (called while holding lock).
+        """
+        Internal method to save data to file with backup and checksum.
         
         Uses atomic write pattern: write to temp file, then rename.
         This prevents partial writes from corrupting the database.
         """
+        # Create backup before save if enabled
+        if self.enable_backups and os.path.exists(self.filename):
+            try:
+                self.backup_manager.create_backup(self.filename)
+                self.backup_manager.cleanup_old_backups(self.filename, self.backup_retention)
+            except Exception as e:
+                logger.warning(f"Backup creation failed (continuing with save): {e}")
+        
+        # Serialize to MessagePack
         data = {
             'tables': self.tables,
             'indexes': self.indexes,
             'index_names': self.index_names,
             'primary_keys': self.primary_keys
         }
+        msgpack_data = msgpack.packb(data, use_bin_type=True)
+        
+        # Add checksum if enabled
+        if self.enable_checksums:
+            file_content = self.checksum_manager.add_checksum_header(msgpack_data)
+        else:
+            file_content = msgpack_data
         
         # Get directory of the database file
         dir_path = os.path.dirname(os.path.abspath(self.filename)) or '.'
         
-        # Write to temporary file first
+        # Write to temporary file first (atomic write)
         fd, temp_path = tempfile.mkstemp(dir=dir_path, suffix='.tmp')
         try:
             with os.fdopen(fd, 'wb') as file:
-                msgpack.pack(data, file)
+                file.write(file_content)
             
             # Atomic rename (on POSIX; on Windows, need to remove first)
             if os.name == 'nt':  # Windows

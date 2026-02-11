@@ -47,7 +47,11 @@ class Database:
         filename: str, 
         log_values: bool = False,
         lock_timeout: float = 30.0,
-        use_locking: bool = True
+        use_locking: bool = True,
+        enable_backups: bool = True,
+        backup_retention: int = 5,
+        enable_checksums: bool = True,
+        auto_recover: bool = True
     ):
         """
         Initialize database with all components.
@@ -57,11 +61,23 @@ class Database:
             log_values: Whether to log values during insert operations
             lock_timeout: Maximum time to wait for file lock in seconds (default 30.0)
             use_locking: Whether to use file locking for concurrent access protection (default True)
+            enable_backups: Create backups before writes (default True)
+            backup_retention: Number of backups to keep (default 5)
+            enable_checksums: Add/verify checksums for integrity (default True)
+            auto_recover: Attempt auto-recovery on corruption detection (default True)
         """
         logger.debug(f"Initializing database with file {filename}")
         
         # Core components
-        self.storage = StorageEngine(filename, lock_timeout=lock_timeout, use_locking=use_locking)
+        self.storage = StorageEngine(
+            filename, 
+            lock_timeout=lock_timeout, 
+            use_locking=use_locking,
+            enable_backups=enable_backups,
+            backup_retention=backup_retention,
+            enable_checksums=enable_checksums,
+            auto_recover=auto_recover
+        )
         self.storage.load()
         
         self.transactions = TransactionManager(self.storage)

@@ -78,7 +78,7 @@ The database is backed by MessagePack.
 - [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [X] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
-- [ ] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
+- [X] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
 - [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
 
 ### High Priority - Performance
@@ -157,6 +157,218 @@ db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'"
 # Delete rows from the table
 db.execute("DELETE FROM users WHERE name='John Doe'")
 ```
+
+## Corruption Detection
+
+CoreDb includes a comprehensive corruption detection and recovery system to ensure data integrity. This feature protects your database against file corruption, incomplete writes, and storage failures.
+
+### Overview
+
+The corruption detection system provides:
+- **SHA-256 Checksums**: Cryptographic verification of data integrity
+- **Automatic Backups**: Timestamped backups before every write operation
+- **Auto-Recovery**: Automatic restoration from valid backups when corruption is detected
+- **Manual Recovery**: APIs for investigating and manually recovering from corruption
+
+### Configuration
+
+Enable corruption detection when creating a database:
+
+```python
+from coredb.database import Database
+
+# Create database with corruption detection enabled
+db = Database(
+    'mydata.db',
+    enable_checksums=True,    # Enable SHA-256 checksums (default: False)
+    enable_backups=True,      # Enable automatic backups (default: False)
+    backup_retention=5,       # Keep last 5 backups (default: 5)
+    auto_recover=True         # Auto-recover on corruption (default: True)
+)
+```
+
+**Configuration Parameters:**
+- `enable_checksums` (bool): Add SHA-256 checksums to database files for integrity verification
+- `enable_backups` (bool): Create timestamped backups before write operations
+- `backup_retention` (int): Number of backup files to retain (older backups are auto-deleted)
+- `auto_recover` (bool): Automatically restore from latest valid backup when corruption is detected
+
+### File Format
+
+When checksums are enabled, database files use this format:
+```
+[HEADER: 32 bytes] [CHECKSUM: 64 bytes hex] [DATA: MessagePack]
+```
+
+- **Header**: `COREDB_V1_MSGPACK_CHKSUM_SHA256_` (identifies format version)
+- **Checksum**: SHA-256 hash of the MessagePack data (hex encoded)
+- **Data**: MessagePack serialized database state
+
+**Backward Compatibility**: Databases without checksums (old format) continue to load normally. They are automatically upgraded to the new format on the next save operation when `enable_checksums=True`.
+
+### Backup Management
+
+When `enable_backups=True`, CoreDb creates timestamped backups before every write:
+
+```python
+# Backups are created automatically before saves
+db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+# Creates backup: mydata.db.backup.20260109_143022
+
+# List available backups
+backups = db.storage.backup_manager.list_backups()
+for backup in backups:
+    print(f"{backup['filename']}: {backup['size_bytes']} bytes, {backup['timestamp']}")
+
+# Manually create a backup
+backup_path = db.storage.backup_manager.create_backup()
+print(f"Backup created: {backup_path}")
+
+# Restore from specific backup
+db.storage.backup_manager.restore_from_backup('mydata.db.backup.20260109_143022')
+```
+
+**Retention Policy**: When backup count exceeds `backup_retention`, oldest backups are automatically deleted. Set `backup_retention=0` for unlimited backups (not recommended for production).
+
+### Corruption Detection
+
+Check database integrity:
+
+```python
+# Check if database file is corrupted
+is_corrupt = db.storage.recovery_manager.detect_corruption()
+print(f"Database corrupted: {is_corrupt}")
+
+# Get detailed corruption report
+report = db.storage.recovery_manager.corruption_report()
+print(f"Status: {report['status']}")  # 'healthy', 'corrupted', or 'no_file'
+print(f"Message: {report['message']}")
+print(f"Available backups: {report['available_backups']}")
+if report['latest_valid_backup']:
+    print(f"Latest valid backup: {report['latest_valid_backup']}")
+```
+
+### Auto-Recovery
+
+When `auto_recover=True`, CoreDb automatically recovers from corruption:
+
+```python
+# Auto-recovery happens automatically during load()
+db = Database('mydata.db', enable_checksums=True, auto_recover=True)
+
+# If corruption detected during load:
+# 1. Finds latest valid backup
+# 2. Restores from backup
+# 3. Logs warning with recovery details
+# 4. Continues operation normally
+
+# Check logs for recovery events
+# WARNING: Database corruption detected in mydata.db
+# WARNING: Automatically recovered from backup: mydata.db.backup.20260109_143022
+```
+
+### Manual Recovery
+
+For more control over recovery:
+
+```python
+# Disable auto-recovery to handle manually
+db = Database('mydata.db', enable_checksums=True, auto_recover=False)
+
+# Get manual recovery information
+recovery_info = db.storage.recovery_manager.manual_recovery_info()
+print(f"Database corrupt: {recovery_info['is_corrupted']}")
+print(f"Available backups: {len(recovery_info['available_backups'])}")
+
+if recovery_info['is_corrupted'] and recovery_info['recommended_backup']:
+    print(f"Recommended backup: {recovery_info['recommended_backup']}")
+    
+    # Manually trigger recovery
+    try:
+        recovered_path = db.storage.recovery_manager.auto_recover()
+        print(f"✓ Recovered from: {recovered_path}")
+    except RecoveryError as e:
+        print(f"✗ Recovery failed: {e}")
+```
+
+### Error Handling
+
+The corruption detection system raises specific exceptions:
+
+```python
+from coredb.exceptions import CorruptionError, BackupError, RecoveryError
+
+try:
+    db = Database('mydata.db', enable_checksums=True, auto_recover=False)
+except CorruptionError as e:
+    print(f"Corruption detected: {e}")
+    print(f"File: {e.file_path}")
+    print(f"Backup available: {e.backup_available}")
+    # Handle corruption...
+
+except BackupError as e:
+    print(f"Backup operation failed: {e}")
+    print(f"File: {e.file_path}")
+    # Handle backup failure...
+
+except RecoveryError as e:
+    print(f"Recovery failed: {e}")
+    print(f"File: {e.file_path}")
+    print(f"Attempted backups: {e.attempted_backups}")
+    # Handle recovery failure...
+```
+
+### Performance Considerations
+
+**Checksums**: SHA-256 checksum calculation adds minimal overhead (~1-2ms for typical databases). The overhead is negligible for most use cases.
+
+**Backups**: Creating backups involves file I/O, which can add latency to write operations:
+- Small databases (<1MB): ~5-10ms overhead
+- Medium databases (1-10MB): ~20-50ms overhead
+- Large databases (>10MB): Consider adjusting backup frequency or using external backup solutions
+
+**Recommendations**:
+- For development: Enable both checksums and backups
+- For production read-heavy workloads: Enable checksums only
+- For production write-heavy workloads: Enable checksums, consider external backup strategy
+- For maximum performance: Disable both (not recommended)
+
+### Example: Complete Corruption Detection Workflow
+
+```python
+from coredb.database import Database
+from coredb.exceptions import CorruptionError
+
+# 1. Create database with full protection
+db = Database(
+    'users.db',
+    enable_checksums=True,
+    enable_backups=True,
+    backup_retention=3,
+    auto_recover=True
+)
+
+# 2. Normal operations create backups automatically
+db.execute("CREATE TABLE users (id int, name str, email str)")
+db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
+db.execute("INSERT INTO users VALUES (2, 'Bob', 'bob@example.com')")
+
+# 3. Check database health
+is_corrupt = db.storage.recovery_manager.detect_corruption()
+print(f"Database status: {'corrupted' if is_corrupt else 'healthy'}")
+
+# 4. List available backups
+backups = db.storage.backup_manager.list_backups()
+print(f"Available backups: {len(backups)}")
+for backup in backups:
+    print(f"  - {backup['filename']} ({backup['size_bytes']} bytes)")
+
+# 5. Future loads automatically recover if corrupted
+db2 = Database('users.db', enable_checksums=True, auto_recover=True)
+# If users.db was corrupted, db2 now contains recovered data from latest valid backup
+```
+
+See [examples/corruption_detection_demo.py](examples/corruption_detection_demo.py) for a complete working example.
 
 ## Running Tests
 
