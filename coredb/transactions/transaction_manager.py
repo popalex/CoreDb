@@ -10,6 +10,7 @@ import logging
 from typing import Optional
 
 from ..exceptions import InvalidSQLStatementError
+from ..result import TransactionResult
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,13 @@ class TransactionManager:
         self.storage = storage_engine
         self.transaction_stack = []  # Stack for nested transactions
     
-    def begin_transaction(self):
+    def begin_transaction(self) -> TransactionResult:
         """
         Start a new transaction with copy-on-write optimization.
         No data is copied until it's modified.
+        
+        Returns:
+            TransactionResult with action='begin', success=True, and current depth
         """
         logger.debug("Starting a new transaction (copy-on-write)")
         
@@ -54,7 +58,10 @@ class TransactionManager:
         }
         
         self.transaction_stack.append(transaction_state)
-        logger.debug(f"Transaction stack depth: {len(self.transaction_stack)}")
+        depth = len(self.transaction_stack)
+        logger.debug(f"Transaction stack depth: {depth}")
+        
+        return TransactionResult(action='begin', success=True, transaction_depth=depth)
     
     def _get_parent_state(self) -> dict:
         """
@@ -75,10 +82,13 @@ class TransactionManager:
                 'primary_keys': self.storage.primary_keys
             }
     
-    def commit_transaction(self):
+    def commit_transaction(self) -> TransactionResult:
         """
         Commit the current transaction.
         Merges modifications into parent transaction or storage.
+        
+        Returns:
+            TransactionResult with action='commit', success=True, and depth after commit
         
         Raises:
             InvalidSQLStatementError: If no transaction is in progress
@@ -98,6 +108,9 @@ class TransactionManager:
             parent_state = self.transaction_stack[-1]
             self._merge_modifications(current_state, parent_state)
             logger.debug("Nested transaction committed and merged into parent")
+        
+        depth = len(self.transaction_stack)
+        return TransactionResult(action='commit', success=True, transaction_depth=depth)
     
     def _apply_modifications_to_storage(self, txn_state: dict):
         """
@@ -173,10 +186,13 @@ class TransactionManager:
         for table_name, pk_column in child_state.get('modified_primary_keys', {}).items():
             parent_state['modified_primary_keys'][table_name] = pk_column
     
-    def rollback_transaction(self):
+    def rollback_transaction(self) -> TransactionResult:
         """
         Rollback the current transaction.
         Discards all changes made in the current transaction level.
+        
+        Returns:
+            TransactionResult with action='rollback', success=True, and depth after rollback
         
         Raises:
             InvalidSQLStatementError: If no transaction is in progress
@@ -186,7 +202,10 @@ class TransactionManager:
         
         # Simply discard the topmost transaction state (and all its modifications)
         self.transaction_stack.pop()
-        logger.debug(f"Transaction rolled back, stack depth: {len(self.transaction_stack)}")
+        depth = len(self.transaction_stack)
+        logger.debug(f"Transaction rolled back, stack depth: {depth}")
+        
+        return TransactionResult(action='rollback', success=True, transaction_depth=depth)
     
     def get_current_state(self) -> dict:
         """

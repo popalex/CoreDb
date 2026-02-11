@@ -588,3 +588,74 @@ class DropIndexResult:
     def __bool__(self) -> bool:
         """Return True (DROP INDEX always represents a completed operation)."""
         return True
+
+
+class TransactionResult:
+    """
+    Result object for transaction operations (BEGIN/COMMIT/ROLLBACK).
+    
+    Provides information about transaction state changes.
+    
+    Attributes:
+        action: The transaction action performed ('begin', 'commit', or 'rollback')
+        success: Whether the operation succeeded
+        transaction_depth: Current transaction nesting depth after the operation
+    
+    Example:
+        result = db.execute("BEGIN TRANSACTION")
+        print(f"Started transaction, depth={result.transaction_depth}")
+        
+        result = db.execute("COMMIT")
+        print(f"Committed transaction, success={result.success}")
+    """
+    
+    def __init__(self, action: str, success: bool, transaction_depth: int):
+        """
+        Initialize TransactionResult.
+        
+        Args:
+            action: The transaction action ('begin', 'commit', or 'rollback')
+            success: Whether the operation succeeded
+            transaction_depth: Current transaction nesting depth after the operation
+        """
+        if action not in ('begin', 'commit', 'rollback'):
+            raise ValueError(f"Invalid transaction action: {action}")
+        
+        self._action = action
+        self._success = success
+        self._transaction_depth = transaction_depth
+    
+    @property
+    def action(self) -> str:
+        """The transaction action performed ('begin', 'commit', or 'rollback')."""
+        return self._action
+    
+    @property
+    def success(self) -> bool:
+        """Whether the operation succeeded."""
+        return self._success
+    
+    @property
+    def transaction_depth(self) -> int:
+        """Current transaction nesting depth after the operation."""
+        return self._transaction_depth
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"TransactionResult(action='{self._action}', success={self._success}, transaction_depth={self._transaction_depth})"
+    
+    def __eq__(self, other) -> bool:
+        """Compare TransactionResult with another TransactionResult or None for backward compatibility."""
+        if isinstance(other, TransactionResult):
+            return (self._action == other._action and 
+                    self._success == other._success and 
+                    self._transaction_depth == other._transaction_depth)
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True if operation succeeded."""
+        return self._success
+

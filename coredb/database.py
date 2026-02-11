@@ -12,7 +12,8 @@ from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.result import (QueryResult, InsertResult, UpdateResult, DeleteResult,
-                          CreateTableResult, DropTableResult, CreateIndexResult, DropIndexResult)
+                          CreateTableResult, DropTableResult, CreateIndexResult, DropIndexResult,
+                          TransactionResult)
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   CreateIndexQuery, CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
@@ -194,15 +195,15 @@ class Database:
     
     # Direct API methods for backward compatibility and convenience
     
-    def begin_transaction(self):
+    def begin_transaction(self) -> TransactionResult:
         """Start a new transaction."""
         return self.transactions.begin_transaction()
     
-    def commit_transaction(self):
+    def commit_transaction(self) -> TransactionResult:
         """Commit the current transaction."""
         return self.transactions.commit_transaction()
     
-    def rollback_transaction(self):
+    def rollback_transaction(self) -> TransactionResult:
         """Rollback the current transaction."""
         return self.transactions.rollback_transaction()
     

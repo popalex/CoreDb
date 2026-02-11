@@ -35,9 +35,9 @@ The database is backed by MessagePack.
   - `DropIndexResult`: index_name
   - **Impact**: DDLExecutor, IndexManager, 39 new tests
 
-- [ ] **Phase 4 - Transaction Result Objects**: Replace `None` returns with result objects
+- [X] **Phase 4 - Transaction Result Objects**: Replace `None` returns with result objects
   - `TransactionResult`: action (begin/commit/rollback), success, transaction_depth
-  - **Impact**: TransactionManager, ~10 tests
+  - **Impact**: TransactionManager, 33 new tests
 
 ### High Priority - Quick Wins
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
