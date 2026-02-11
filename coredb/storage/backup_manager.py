@@ -45,8 +45,8 @@ class BackupManager:
                 file_path=source_file
             )
         
-        # Generate timestamped backup filename
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        # Generate timestamped backup filename (microseconds for uniqueness)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         backup_file = f"{source_file}.backup.{timestamp}"
         
         try:
@@ -147,7 +147,8 @@ class BackupManager:
         try:
             # Create backup of current file if it exists
             if os.path.exists(target_file):
-                corrupted_backup = f"{target_file}.corrupted.{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                corrupted_backup = f"{target_file}.corrupted.{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
+
                 shutil.copy2(target_file, corrupted_backup)
                 logger.info(f"Saved corrupted file to: {corrupted_backup}")
             

@@ -4,7 +4,6 @@ Tests for RecoveryManager - Database corruption detection and recovery.
 
 import os
 import tempfile
-import time
 import pytest
 from coredb.storage.checksum_manager import ChecksumManager
 from coredb.storage.backup_manager import BackupManager
@@ -118,9 +117,7 @@ class TestRecoveryManager:
         db_file = self._create_valid_file(b"Data")
         
         backup1 = self.backup_manager.create_backup(db_file)
-        time.sleep(0.01)
         backup2 = self.backup_manager.create_backup(db_file)
-        time.sleep(0.01)
         backup3 = self.backup_manager.create_backup(db_file)
         
         valid_backup = self.manager.find_latest_valid_backup(db_file)
@@ -133,7 +130,6 @@ class TestRecoveryManager:
         db_file = self._create_valid_file(b"Data")
         
         backup1 = self.backup_manager.create_backup(db_file)
-        time.sleep(2.1)
         backup2 = self.backup_manager.create_backup(db_file)
         
         # Corrupt the newer backup
@@ -149,7 +145,6 @@ class TestRecoveryManager:
         db_file = self._create_valid_file(b"Data")
         
         backup1 = self.backup_manager.create_backup(db_file)
-        time.sleep(2.1)
         backup2 = self.backup_manager.create_backup(db_file)
         
         # Corrupt both
@@ -202,7 +197,6 @@ class TestRecoveryManager:
         db_file = self._create_valid_file(b"Original")
         
         backup1 = self.backup_manager.create_backup(db_file)
-        time.sleep(2.1)
         backup2 = self.backup_manager.create_backup(db_file)
         
         # Corrupt newer backup
@@ -318,7 +312,6 @@ class TestRecoveryManager:
         db_file = self._create_valid_file(b"Data")
         
         backup1 = self.backup_manager.create_backup(db_file)
-        time.sleep(2.1)
         backup2 = self.backup_manager.create_backup(db_file)
 
         backups = self.manager.list_available_backups(db_file)

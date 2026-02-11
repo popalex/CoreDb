@@ -4,7 +4,6 @@ Tests for BackupManager - Automatic database backups with retention policy.
 
 import os
 import tempfile
-import time
 import pytest
 from coredb.storage.backup_manager import BackupManager
 from coredb.exceptions import BackupError
@@ -54,11 +53,10 @@ class TestBackupManager:
             self.manager.create_backup(nonexistent)
     
     def test_create_backup_timestamped(self):
-        """Test backup filenames include timestamps."""
+        """Test backup filenames include unique timestamps."""
         db_file = self._create_test_file()
         
         backup1 = self.manager.create_backup(db_file)
-        time.sleep(2.1)  # Windows filesystem has 2-second timestamp granularity
         backup2 = self.manager.create_backup(db_file)
         
         assert os.path.exists(backup1)
@@ -99,7 +97,6 @@ class TestBackupManager:
         for i in range(3):
             backup = self.manager.create_backup(db_file)
             created_backups.append(backup)
-            time.sleep(2.1)
 
         backups = self.manager.list_backups(db_file)
         assert len(backups) == 3
@@ -111,9 +108,7 @@ class TestBackupManager:
         db_file = self._create_test_file()
         
         backup1 = self.manager.create_backup(db_file)
-        time.sleep(2.1)
         backup2 = self.manager.create_backup(db_file)
-        time.sleep(2.1)
         backup3 = self.manager.create_backup(db_file)
 
         backups = self.manager.list_backups(db_file)
@@ -140,7 +135,6 @@ class TestBackupManager:
         db_file = self._create_test_file()
         
         self.manager.create_backup(db_file)
-        time.sleep(2.1)
         self.manager.create_backup(db_file)
 
         deleted_count = self.manager.cleanup_old_backups(db_file)
@@ -153,7 +147,6 @@ class TestBackupManager:
         
         for i in range(5):
             self.manager.create_backup(db_file)
-            time.sleep(2.1)
 
         deleted_count = self.manager.cleanup_old_backups(db_file)
         assert deleted_count == 2
@@ -167,7 +160,6 @@ class TestBackupManager:
         for i in range(5):
             backup = self.manager.create_backup(db_file)
             backups.append(backup)
-            time.sleep(2.1)
 
         self.manager.cleanup_old_backups(db_file, keep=3)
         remaining = self.manager.list_backups(db_file)
@@ -184,7 +176,6 @@ class TestBackupManager:
         
         for i in range(5):
             self.manager.create_backup(db_file)
-            time.sleep(2.1)
 
         deleted_count = self.manager.cleanup_old_backups(db_file, keep=2)
         assert deleted_count == 3
@@ -275,7 +266,6 @@ class TestBackupManager:
         
         for i in range(3):
             self.manager.create_backup(db_file)
-            time.sleep(2.1)
 
         total_size = self.manager.get_backup_size(db_file)
         assert total_size == len(content) * 3
@@ -288,13 +278,15 @@ class TestBackupManager:
         assert manager2.retention == 10
     
     def test_backup_naming_format(self):
-        """Test backup naming format."""
+        """Test backup naming format includes microseconds."""
         db_file = self._create_test_file()
         backup = self.manager.create_backup(db_file)
         
         assert ".backup." in backup
+        # Format: filename.backup.YYYYMMDD_HHMMSS_ffffff
         backup_name = os.path.basename(backup)
         parts = backup_name.split(".backup.")
         assert len(parts) == 2
         assert parts[0] == "test.db"
-        assert len(parts[1]) == 15  # YYYYMMDD_HHMMSS
+        # Timestamp: YYYYMMDD_HHMMSS_ffffff = 22 characters
+        assert len(parts[1]) == 22
