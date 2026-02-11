@@ -100,26 +100,25 @@ class LazyTablesDict(dict):
         return len(self._all_table_names())
     
     def __setitem__(self, table_name: str, value: dict):
-        """Direct assignment goes into modified_tables."""
-        txn = self._txn_manager.transaction_stack[self._txn_index]
-        txn['modified_tables'][table_name] = value
+        """Block direct writes — use TransactionManager.add_table() or get_table_for_write() instead."""
+        raise RuntimeError(
+            f"Cannot write to LazyTablesDict directly. "
+            f"Use TransactionManager.add_table() or get_table_for_write('{table_name}') instead."
+        )
     
     def __delitem__(self, table_name: str):
-        """Deletion marks table as deleted."""
-        if table_name not in self:
-            raise KeyError(table_name)
-        txn = self._txn_manager.transaction_stack[self._txn_index]
-        txn['modified_tables'][table_name] = {'__deleted__': True}
+        """Block direct deletes — use TransactionManager.remove_table() instead."""
+        raise RuntimeError(
+            f"Cannot delete from LazyTablesDict directly. "
+            f"Use TransactionManager.remove_table('{table_name}') instead."
+        )
     
     def pop(self, table_name: str, *args):
-        try:
-            val = self[table_name]
-            del self[table_name]
-            return val
-        except KeyError:
-            if args:
-                return args[0]
-            raise
+        """Block pop — use TransactionManager.remove_table() instead."""
+        raise RuntimeError(
+            f"Cannot pop from LazyTablesDict directly. "
+            f"Use TransactionManager.remove_table('{table_name}') instead."
+        )
     
     def _all_table_names(self) -> set:
         """Get all visible table names (merging all layers)."""
@@ -199,24 +198,25 @@ class LazyIndexesDict(dict):
         return len(self._all_index_table_names())
     
     def __setitem__(self, table_name: str, value: dict):
-        txn = self._txn_manager.transaction_stack[self._txn_index]
-        txn['modified_indexes'][table_name] = value
+        """Block direct writes — use TransactionManager.add_index_to_table() or get_indexes_for_write() instead."""
+        raise RuntimeError(
+            f"Cannot write to LazyIndexesDict directly. "
+            f"Use TransactionManager.add_index_to_table() or get_indexes_for_write('{table_name}') instead."
+        )
     
     def __delitem__(self, table_name: str):
-        if table_name not in self:
-            raise KeyError(table_name)
-        txn = self._txn_manager.transaction_stack[self._txn_index]
-        txn['modified_indexes'][table_name] = {}
+        """Block direct deletes — use get_indexes_for_write() instead."""
+        raise RuntimeError(
+            f"Cannot delete from LazyIndexesDict directly. "
+            f"Use get_indexes_for_write('{table_name}') instead."
+        )
     
     def pop(self, table_name: str, *args):
-        try:
-            val = self[table_name]
-            del self[table_name]
-            return val
-        except KeyError:
-            if args:
-                return args[0]
-            raise
+        """Block pop — use get_indexes_for_write() instead."""
+        raise RuntimeError(
+            f"Cannot pop from LazyIndexesDict directly. "
+            f"Use get_indexes_for_write('{table_name}') instead."
+        )
     
     def _all_index_table_names(self) -> set:
         names = set()

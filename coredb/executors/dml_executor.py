@@ -277,10 +277,8 @@ class DMLExecutor(BaseExecutor):
 
         # Update indexes incrementally for updated columns
         if table in current_state.get('indexes', {}):
-            # Get mutable indexes
+            # Get mutable indexes for this table
             writable_indexes = self.get_indexes_for_write(table)
-            # Refresh current_state to see writable indexes
-            current_state_fresh = self.get_current_state()
             for col in processed_updates.keys():
                 if col in writable_indexes:
                     # Use incremental update for each affected row
@@ -292,7 +290,7 @@ class DMLExecutor(BaseExecutor):
                         # Only update if value actually changed
                         if old_value != new_value:
                             self.index_manager.update_index_incremental(
-                                table, col, row_index, old_value, new_value, current_state_fresh
+                                table, col, row_index, old_value, new_value, writable_indexes
                             )
 
         # Maintain primary key sort order if exists

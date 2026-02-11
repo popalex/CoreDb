@@ -8,6 +8,7 @@ Verifies that:
 - Rollback discards only the copied data
 - Nested transactions work correctly with lazy proxies
 - Constraint validation works through lazy proxies
+- Write-protection guards block accidental mutation through proxies
 - Index operations work correctly through lazy proxies
 """
 
@@ -906,3 +907,127 @@ class TestEndToEndCorrectness:
         assert len(result) == 0
         
         db.commit_transaction()
+
+
+# ===========================================================================
+# Test: Write-Protection Guards
+# ===========================================================================
+
+class TestWriteProtectionGuards:
+    """Verify that lazy proxies block accidental direct writes."""
+    
+    def test_tables_proxy_blocks_setitem(self, db):
+        """LazyTablesDict should raise RuntimeError on __setitem__."""
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="Cannot write to LazyTablesDict"):
+            state['tables']['new_table'] = {'columns': [], 'rows': []}
+        
+        db.rollback_transaction()
+    
+    def test_tables_proxy_blocks_delitem(self, db):
+        """LazyTablesDict should raise RuntimeError on __delitem__."""
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="Cannot delete from LazyTablesDict"):
+            del state['tables']['users']
+        
+        db.rollback_transaction()
+    
+    def test_tables_proxy_blocks_pop(self, db):
+        """LazyTablesDict should raise RuntimeError on pop()."""
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="Cannot pop from LazyTablesDict"):
+            state['tables'].pop('users')
+        
+        db.rollback_transaction()
+    
+    def test_indexes_proxy_blocks_setitem(self, db):
+        """LazyIndexesDict should raise RuntimeError on __setitem__."""
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="Cannot write to LazyIndexesDict"):
+            state['indexes']['users'] = {'name': {}}
+        
+        db.rollback_transaction()
+    
+    def test_indexes_proxy_blocks_delitem(self, db):
+        """LazyIndexesDict should raise RuntimeError on __delitem__."""
+        db.execute("CREATE INDEX idx_name ON users (name)")
+        
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="Cannot delete from LazyIndexesDict"):
+            del state['indexes']['users']
+        
+        db.rollback_transaction()
+    
+    def test_indexes_proxy_blocks_pop(self, db):
+        """LazyIndexesDict should raise RuntimeError on pop()."""
+        db.execute("CREATE INDEX idx_name ON users (name)")
+        
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="Cannot pop from LazyIndexesDict"):
+            state['indexes'].pop('users')
+        
+        db.rollback_transaction()
+    
+    def test_error_message_includes_table_name(self, db):
+        """Error message should include the table name for debugging."""
+        db.begin_transaction()
+        state = db.transactions.get_current_state()
+        
+        with pytest.raises(RuntimeError, match="my_table"):
+            state['tables']['my_table'] = {}
+        
+        db.rollback_transaction()
+    
+    def test_proper_channels_still_work(self, db):
+        """TransactionManager methods should still work despite proxy guards."""
+        db.begin_transaction()
+        
+        # add_table goes through TransactionManager directly — should work
+        db.execute("CREATE TABLE logs (id INT, msg TEXT)")
+        state = db.transactions.get_current_state()
+        assert 'logs' in state['tables']
+        
+        # remove_table goes through TransactionManager directly — should work
+        db.execute("DROP TABLE logs")
+        state = db.transactions.get_current_state()
+        assert 'logs' not in state['tables']
+        
+        # get_table_for_write — should work
+        writable = db.transactions.get_table_for_write('users')
+        assert writable is not None
+        assert 'rows' in writable
+        
+        db.rollback_transaction()
+    
+    def test_create_primary_key_in_transaction_safe(self, db):
+        """create_primary_key should use get_table_for_write, not corrupt storage."""
+        original_rows = copy.deepcopy(db.storage.tables['users']['rows'])
+        
+        db.begin_transaction()
+        
+        # Create a new table and add PK inside the transaction
+        db.execute("CREATE TABLE logs (id INT PRIMARY KEY, msg TEXT)")
+        db.execute("INSERT INTO logs (id, msg) VALUES (3, 'third')")
+        db.execute("INSERT INTO logs (id, msg) VALUES (1, 'first')")
+        
+        # PK sort should work without corrupting storage
+        result = db.execute("SELECT * FROM logs")
+        ids = [r['id'] for r in result]
+        assert ids == [1, 3]  # Sorted by PK
+        
+        db.rollback_transaction()
+        
+        # Storage users should be completely untouched
+        assert db.storage.tables['users']['rows'] == original_rows
