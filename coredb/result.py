@@ -377,3 +377,214 @@ class DeleteResult:
     def __bool__(self) -> bool:
         """Return True (DELETE always represents a completed operation)."""
         return True
+
+
+class CreateTableResult:
+    """
+    Result object for CREATE TABLE operations.
+    
+    Provides information about the table created.
+    
+    Attributes:
+        table_name: Name of the created table
+        columns_created: Number of columns in the table
+    
+    Example:
+        result = db.execute("CREATE TABLE users (id int, name str)")
+        print(f"Created table '{result.table_name}' with {result.columns_created} columns")
+    """
+    
+    def __init__(self, table_name: str, columns_created: int):
+        """
+        Initialize CreateTableResult.
+        
+        Args:
+            table_name: Name of the created table
+            columns_created: Number of columns in the table
+        """
+        self._table_name = table_name
+        self._columns_created = columns_created
+    
+    @property
+    def table_name(self) -> str:
+        """Name of the created table."""
+        return self._table_name
+    
+    @property
+    def columns_created(self) -> int:
+        """Number of columns in the created table."""
+        return self._columns_created
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"CreateTableResult(table_name='{self._table_name}', columns_created={self._columns_created})"
+    
+    def __eq__(self, other) -> bool:
+        """Compare CreateTableResult with another CreateTableResult or None for backward compatibility."""
+        if isinstance(other, CreateTableResult):
+            return (self._table_name == other._table_name and 
+                    self._columns_created == other._columns_created)
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (CREATE TABLE always represents a completed operation)."""
+        return True
+
+
+class DropTableResult:
+    """
+    Result object for DROP TABLE operations.
+    
+    Provides information about the table dropped.
+    
+    Attributes:
+        table_name: Name of the dropped table
+    
+    Example:
+        result = db.execute("DROP TABLE users")
+        print(f"Dropped table '{result.table_name}'")
+    """
+    
+    def __init__(self, table_name: str):
+        """
+        Initialize DropTableResult.
+        
+        Args:
+            table_name: Name of the dropped table
+        """
+        self._table_name = table_name
+    
+    @property
+    def table_name(self) -> str:
+        """Name of the dropped table."""
+        return self._table_name
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"DropTableResult(table_name='{self._table_name}')"
+    
+    def __eq__(self, other) -> bool:
+        """Compare DropTableResult with another DropTableResult or None for backward compatibility."""
+        if isinstance(other, DropTableResult):
+            return self._table_name == other._table_name
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (DROP TABLE always represents a completed operation)."""
+        return True
+
+
+class CreateIndexResult:
+    """
+    Result object for CREATE INDEX operations.
+    
+    Provides information about the index created.
+    
+    Attributes:
+        index_name: Name of the created index
+        table_name: Name of the table the index is on
+        column_name: Name of the indexed column
+    
+    Example:
+        result = db.execute("CREATE INDEX idx_users_name ON users (name)")
+        print(f"Created index '{result.index_name}' on {result.table_name}.{result.column_name}")
+    """
+    
+    def __init__(self, index_name: str, table_name: str, column_name: str):
+        """
+        Initialize CreateIndexResult.
+        
+        Args:
+            index_name: Name of the created index
+            table_name: Name of the table the index is on
+            column_name: Name of the indexed column
+        """
+        self._index_name = index_name
+        self._table_name = table_name
+        self._column_name = column_name
+    
+    @property
+    def index_name(self) -> str:
+        """Name of the created index."""
+        return self._index_name
+    
+    @property
+    def table_name(self) -> str:
+        """Name of the table the index is on."""
+        return self._table_name
+    
+    @property
+    def column_name(self) -> str:
+        """Name of the indexed column."""
+        return self._column_name
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"CreateIndexResult(index_name='{self._index_name}', table_name='{self._table_name}', column_name='{self._column_name}')"
+    
+    def __eq__(self, other) -> bool:
+        """Compare CreateIndexResult with another CreateIndexResult or None for backward compatibility."""
+        if isinstance(other, CreateIndexResult):
+            return (self._index_name == other._index_name and 
+                    self._table_name == other._table_name and 
+                    self._column_name == other._column_name)
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (CREATE INDEX always represents a completed operation)."""
+        return True
+
+
+class DropIndexResult:
+    """
+    Result object for DROP INDEX operations.
+    
+    Provides information about the index dropped.
+    
+    Attributes:
+        index_name: Name of the dropped index
+    
+    Example:
+        result = db.execute("DROP INDEX idx_users_name")
+        print(f"Dropped index '{result.index_name}'")
+    """
+    
+    def __init__(self, index_name: str):
+        """
+        Initialize DropIndexResult.
+        
+        Args:
+            index_name: Name of the dropped index
+        """
+        self._index_name = index_name
+    
+    @property
+    def index_name(self) -> str:
+        """Name of the dropped index."""
+        return self._index_name
+    
+    def __repr__(self) -> str:
+        """Return string representation."""
+        return f"DropIndexResult(index_name='{self._index_name}')"
+    
+    def __eq__(self, other) -> bool:
+        """Compare DropIndexResult with another DropIndexResult or None for backward compatibility."""
+        if isinstance(other, DropIndexResult):
+            return self._index_name == other._index_name
+        elif other is None:
+            # Backward compatibility
+            return False
+        return False
+    
+    def __bool__(self) -> bool:
+        """Return True (DROP INDEX always represents a completed operation)."""
+        return True

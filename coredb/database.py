@@ -11,7 +11,8 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
-from coredb.result import QueryResult, InsertResult, UpdateResult, DeleteResult
+from coredb.result import (QueryResult, InsertResult, UpdateResult, DeleteResult,
+                          CreateTableResult, DropTableResult, CreateIndexResult, DropIndexResult)
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   CreateIndexQuery, CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
@@ -156,20 +157,22 @@ class Database:
             
             elif isinstance(parsed, CreateIndexQuery):
                 current_state = self.transactions.get_current_state()
-                self.index_manager.create_index(
+                result = self.index_manager.create_index(
                     parsed.table, parsed.column, current_state, parsed.index
                 )
                 if not self.transactions.is_in_transaction():
                     self.storage.save()
+                return result
             
             elif isinstance(parsed, DropTableQuery):
                 return self.ddl_executor.drop_table(parsed.table)
             
             elif isinstance(parsed, DropIndexQuery):
                 current_state = self.transactions.get_current_state()
-                self.index_manager.drop_index(parsed.index, current_state)
+                result = self.index_manager.drop_index(parsed.index, current_state)
                 if not self.transactions.is_in_transaction():
                     self.storage.save()
+                return result
             
             elif isinstance(parsed, BeginTransactionQuery):
                 return self.transactions.begin_transaction()
@@ -203,7 +206,7 @@ class Database:
         """Rollback the current transaction."""
         return self.transactions.rollback_transaction()
     
-    def create_table(self, table: str, columns: List):
+    def create_table(self, table: str, columns: List) -> CreateTableResult:
         """Create a new table."""
         return self.ddl_executor.create_table(table, columns)
     
@@ -214,12 +217,13 @@ class Database:
         if not self.transactions.is_in_transaction():
             self.storage.save()
     
-    def create_index(self, table_name: str, column_name: str, index_name: Optional[str] = None):
+    def create_index(self, table_name: str, column_name: str, index_name: Optional[str] = None) -> CreateIndexResult:
         """Create an index on a table column."""
         current_state = self.transactions.get_current_state()
-        self.index_manager.create_index(table_name, column_name, current_state, index_name)
+        result = self.index_manager.create_index(table_name, column_name, current_state, index_name)
         if not self.transactions.is_in_transaction():
             self.storage.save()
+        return result
     
     def insert(self, table: str, columns: List, values: List):
         """Insert rows into a table."""
@@ -248,13 +252,14 @@ class Database:
         """Delete rows from a table."""
         return self.dml_executor.delete(table, where_clause)
     
-    def drop_table(self, table: str, _=None):
+    def drop_table(self, table: str, _=None) -> DropTableResult:
         """Drop a table."""
         return self.ddl_executor.drop_table(table)
     
-    def drop_index(self, index_name: str):
+    def drop_index(self, index_name: str) -> DropIndexResult:
         """Drop an index."""
         current_state = self.transactions.get_current_state()
-        self.index_manager.drop_index(index_name, current_state)
+        result = self.index_manager.drop_index(index_name, current_state)
         if not self.transactions.is_in_transaction():
             self.storage.save()
+        return result

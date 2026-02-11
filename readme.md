@@ -28,12 +28,12 @@ The database is backed by MessagePack.
   - `UpdateResult`: rows_affected, rows_matched  
   - `DeleteResult`: rows_affected
 
-- [ ] **Phase 3 - DDL Result Objects**: Replace `None` returns with result objects
+- [X] **Phase 3 - DDL Result Objects**: Replace `None` returns with result objects
   - `CreateTableResult`: table_name, columns_created
   - `DropTableResult`: table_name
   - `CreateIndexResult`: index_name, table_name, column_name
   - `DropIndexResult`: index_name
-  - **Impact**: DDLExecutor, IndexManager, ~15 tests
+  - **Impact**: DDLExecutor, IndexManager, 39 new tests
 
 - [ ] **Phase 4 - Transaction Result Objects**: Replace `None` returns with result objects
   - `TransactionResult`: action (begin/commit/rollback), success, transaction_depth

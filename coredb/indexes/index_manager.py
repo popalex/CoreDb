@@ -9,6 +9,7 @@ from collections import defaultdict
 from typing import Optional
 
 from ..exceptions import InvalidSQLStatementError
+from ..result import CreateIndexResult, DropIndexResult
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class IndexManager:
             current_state['primary_keys'][table_name] = column_name
 
     def create_index(self, table_name: str, column_name: str, current_state: dict, 
-                    index_name: Optional[str] = None):
+                    index_name: Optional[str] = None) -> CreateIndexResult:
         """
         Creates an index on the specified column of a table.
 
@@ -69,6 +70,9 @@ class IndexManager:
             column_name: The column to index
             current_state: Current database state (for transaction support)
             index_name: The name of the index. If not provided, defaults to 'table_column_idx'
+            
+        Returns:
+            CreateIndexResult with index details
             
         Raises:
             InvalidSQLStatementError: If table or column doesn't exist
@@ -103,6 +107,12 @@ class IndexManager:
                 current_state['indexes'][table_name] = {}
             current_state['indexes'][table_name][column_name] = dict(index)
             current_state['index_names'][index_name] = (table_name, column_name)
+        
+        return CreateIndexResult(
+            index_name=index_name,
+            table_name=table_name,
+            column_name=column_name
+        )
 
     def update_index(self, table_name: str, row_index: int, row: dict, current_state: dict):
         """
@@ -130,13 +140,16 @@ class IndexManager:
                     current_state['indexes'][table_name][column_name][value] = []
                 current_state['indexes'][table_name][column_name][value].append(row_index)
 
-    def drop_index(self, index_name: str, current_state: dict):
+    def drop_index(self, index_name: str, current_state: dict) -> DropIndexResult:
         """
         Drops the index with the specified name.
 
         Args:
             index_name: The name of the index to drop
             current_state: Current database state (for transaction support)
+            
+        Returns:
+            DropIndexResult with index name
             
         Raises:
             InvalidSQLStatementError: If index doesn't exist
@@ -171,7 +184,9 @@ class IndexManager:
 
         # If no more indexes exist for the table, clean up the table's index entry
         if not current_state['indexes'][table_name]:
-            del current_state['indexes'][table_name]    
+            del current_state['indexes'][table_name]
+        
+        return DropIndexResult(index_name=index_name)    
     def remove_from_indexes(self, table_name: str, row_index: int, row: dict, current_state: dict):
         """
         Remove a row from all indexes of a table (for DELETE operations).

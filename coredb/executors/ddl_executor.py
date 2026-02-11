@@ -8,6 +8,7 @@ import logging
 from typing import List
 
 from ..exceptions import InvalidSQLStatementError
+from ..result import CreateTableResult, DropTableResult
 from .base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ class DDLExecutor(BaseExecutor):
         super().__init__(storage_engine, transaction_manager)
         self.index_manager = index_manager
     
-    def create_table(self, table: str, columns: List):
+    def create_table(self, table: str, columns: List) -> CreateTableResult:
         """
         Creates a new table in the database.
 
@@ -39,6 +40,9 @@ class DDLExecutor(BaseExecutor):
             columns: A list of tuples specifying column names, types, primary key status and not null status
                     Example: [("id", int, True, True, False), ("name", str, False, False, False)]
                     Format: (name, type, is_primary_key, is_not_null, is_unique)
+                    
+        Returns:
+            CreateTableResult with table name and column count
         """
         logger.debug(f"Creating table {table} with columns {columns}")
 
@@ -82,13 +86,18 @@ class DDLExecutor(BaseExecutor):
         logger.debug(f"Table {table} created")
 
         self.save_if_not_in_transaction()
+        
+        return CreateTableResult(table_name=table, columns_created=len(columns))
     
-    def drop_table(self, table: str, _=None):
+    def drop_table(self, table: str, _=None) -> DropTableResult:
         """
         Drops the specified table and all its associated data and indexes.
 
         Args:
             table: The name of the table to drop
+            
+        Returns:
+            DropTableResult with table name
         """
         logger.debug(f"Dropping table {table}")
 
@@ -118,3 +127,5 @@ class DDLExecutor(BaseExecutor):
                 del self.storage.primary_keys[table]
 
         self.save_if_not_in_transaction()
+        
+        return DropTableResult(table_name=table)
