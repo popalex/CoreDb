@@ -69,6 +69,7 @@ The database is backed by MessagePack.
 - [X] **Logical Operators**: Add support for AND, OR, NOT in WHERE clauses.
 - [X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators 
 - [X] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
+- [X] **Separation of Concerns**: Refactored Database class from 742 lines into modular architecture (~276 line orchestrator + specialized components: executors, storage, transactions, indexes, validation).
 
 ## Improvements:
 ### Critical - Code Quality Issues
@@ -88,13 +89,14 @@ The database is backed by MessagePack.
 - [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.
 
 ### Medium Priority - Architecture
-- [ ] **Separation of Concerns**: Refactor 742-line Database class into:
-  - `QueryExecutor` - handles query execution
-  - `StorageEngine` - handles persistence  
-  - `IndexManager` - manages indexes
-  - `TransactionManager` - transaction lifecycle
-- [ ] **Configuration Management**: Move magic numbers (`_MAX_BATCH_INSERT_SIZE = 4000`) to config file.
-- [ ] **Structured Logging**: Add query execution timing and consistent debug logging across all operations.
+- [X] **Separation of Concerns**: Refactored into modular architecture — Database class (~276 lines) orchestrates specialized components:
+  - `QueryExecutor`, `DDLExecutor`, `DMLExecutor` - SQL execution by operation type
+  - `StorageEngine` - MessagePack persistence with checksums/backups
+  - `IndexManager` - index creation, updates, and primary key management
+  - `TransactionManager` - transaction lifecycle with True Lazy Copy-On-Write
+  - `TypeSystem`, `ConstraintValidator`, `SchemaValidator` - validation layer
+- [ ] **Configuration Management**: Move hardcoded constants (e.g., batch insert limits, backup retention defaults) to a config file.
+- [ ] **Structured Logging**: Add query execution timing. Debug logging exists across all components but lacks performance metrics.
 
 ### Medium Priority - Testing
 - [ ] **Test Coverage Expansion**: Add tests for edge cases (empty tables, NULL in indexes, concurrent transactions, large datasets).
@@ -102,16 +104,22 @@ The database is backed by MessagePack.
 - [ ] **Property-Based Testing**: Use hypothesis library for automated edge case discovery.
 
 ### Future - Advanced Features
-- [ ] **Hybrid Storage Models**: Support both row-based and columnar storage for different workloads.
-- [ ] **Versioning and Temporal Data**: Built-in support for tracking changes over time and querying historical states.
-- [ ] **Advanced Security**: Role-based access control, data encryption at rest/in transit, auditing.
-- [ ] **Native JSON/XML Support**: Advanced support for semi-structured data with indexing capabilities.
-- [ ] **Dynamic Indexing**: Automatic indexing based on query patterns and usage metrics.
-- [ ] **Multi-Model Capabilities**: Support relational, graph, and document models in same database.
-- [ ] **Comprehensive Monitoring**: Built-in performance insights and query optimization recommendations.
-- [ ] **Geospatial Capabilities**: Support for geospatial data types and spatial queries.
-- [ ] **Enhanced Caching**: Intelligent caching strategies for improved read performance.
-- [ ] **Extensible Plugins**: Plugin architecture for third-party extensions and custom functions.
+
+#### Tier 1 — Natural Next Steps (builds on existing architecture)
+- [ ] **Enhanced Caching**: Query result caching and intelligent eviction strategies for improved read performance.
+- [ ] **Dynamic Indexing**: Automatic index recommendations based on query patterns and usage metrics.
+- [ ] **Comprehensive Monitoring**: Query execution timing, slow-query detection, and performance optimization recommendations.
+
+#### Tier 2 — Valuable Extensions (moderate effort, high educational value)
+- [ ] **Versioning and Temporal Data**: Track changes over time and query historical states (builds on transaction infrastructure).
+- [ ] **Native JSON Support**: Store and query semi-structured JSON data within columns, with indexing capabilities.
+- [ ] **Extensible Plugins**: Plugin architecture for user-defined functions, custom types, and third-party extensions.
+- [ ] **Advanced Security**: Role-based access control, data encryption at rest, and audit logging.
+
+#### Tier 3 — Ambitious Goals (major rearchitecture)
+- [ ] **Hybrid Storage Models**: Support both row-based and columnar storage for different workloads (analytics vs. OLTP).
+- [ ] **Multi-Model Capabilities**: Support relational, graph, and document models in the same database engine.
+- [ ] **Geospatial Capabilities**: Spatial data types (POINT, POLYGON) and spatial queries (ST_Distance, ST_Within).
 
 ## Setup
 
