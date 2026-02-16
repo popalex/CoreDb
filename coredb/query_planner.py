@@ -34,6 +34,9 @@ class QueryPlanner:
     # Threshold for choosing hash join over nested loop
     HASH_JOIN_THRESHOLD = 100
     
+    # Threshold for choosing sort-merge join (both tables must be at least this large)
+    SORT_MERGE_THRESHOLD = 500
+    
     def __init__(self, type_system, index_manager):
         """
         Initialize the query planner.
@@ -340,7 +343,13 @@ class QueryPlanner:
                              join_type: str, join_condition: Optional[str],
                              indexes: Dict, schema_state: Dict) -> JoinPlan:
         """
-        Choose join strategy (nested loop vs hash join).
+        Choose the optimal join strategy based on table sizes and available indexes.
+        
+        Strategy selection priority:
+        1. index_nested_loop - if an index exists on the join column of either table
+        2. hash_join - for large equi-joins (O(n+m) but needs memory for hash table)
+        3. sort_merge_join - for very large equi-joins where both tables are large
+        4. nested_loop - fallback for small tables or non-equi-joins
         
         Returns:
             JoinPlan with chosen strategy
@@ -364,23 +373,53 @@ class QueryPlanner:
         # Determine strategy
         strategy = 'nested_loop'  # Default
         build_side = 'right'
+        index_side = None
+        index_name = None
+        estimated_rows = None
         
         if join_condition and join_column_left and join_column_right:
-            # This is an equi-join, consider hash join
-            # Estimate table sizes (rough estimate based on row count)
+            # This is an equi-join — consider optimized strategies
             tables = schema_state.get('tables', {})
             left_size = len(tables.get(left_table, {}).get('rows', []))
             right_size = len(tables.get(right_table, {}).get('rows', []))
+            estimated_rows = left_size * right_size  # worst case for nested loop
             
-            # Use hash join if both tables are reasonably large
-            if left_size >= self.HASH_JOIN_THRESHOLD or right_size >= self.HASH_JOIN_THRESHOLD:
+            # Priority 1: Check for index-nested-loop join
+            # If an index exists on the join column, we can look up matches in O(1) per row
+            left_has_index = join_column_left in indexes.get(left_table, {})
+            right_has_index = join_column_right in indexes.get(right_table, {})
+            
+            if right_has_index:
+                # Index on the inner (right) table — scan left, probe index on right
+                strategy = 'index_nested_loop'
+                index_side = 'right'
+                index_name = self._find_index_name(right_table, join_column_right, schema_state)
+                estimated_rows = left_size  # O(n) with index lookups
+                logger.debug(f"Chose index nested loop join (index on right: {index_name}, "
+                           f"left={left_size}, right={right_size})")
+            elif left_has_index:
+                # Index on the outer (left) table — scan right, probe index on left
+                strategy = 'index_nested_loop'
+                index_side = 'left'
+                index_name = self._find_index_name(left_table, join_column_left, schema_state)
+                estimated_rows = right_size  # O(m) with index lookups
+                logger.debug(f"Chose index nested loop join (index on left: {index_name}, "
+                           f"left={left_size}, right={right_size})")
+            elif left_size >= self.SORT_MERGE_THRESHOLD and right_size >= self.SORT_MERGE_THRESHOLD:
+                # Priority 2: Sort-merge for very large tables (good when both are large)
+                strategy = 'sort_merge_join'
+                estimated_rows = max(left_size, right_size)  # O(n*log(n) + m*log(m))
+                logger.debug(f"Chose sort-merge join (left={left_size}, right={right_size})")
+            elif left_size >= self.HASH_JOIN_THRESHOLD or right_size >= self.HASH_JOIN_THRESHOLD:
+                # Priority 3: Hash join for moderately large tables
                 strategy = 'hash_join'
-                # Build hash table on smaller table
                 build_side = 'left' if left_size < right_size else 'right'
+                estimated_rows = max(left_size, right_size)  # O(n + m)
                 logger.debug(f"Chose hash join (left={left_size}, right={right_size}, "
                            f"build={build_side})")
             else:
-                logger.debug(f"Chose nested loop join (tables too small for hash join)")
+                estimated_rows = left_size * right_size
+                logger.debug(f"Chose nested loop join (tables too small for optimized joins)")
         else:
             # Non-equi-join or CROSS JOIN - must use nested loop
             logger.debug(f"Chose nested loop join (non-equi or cross join)")
@@ -391,5 +430,8 @@ class QueryPlanner:
             strategy=strategy,
             join_column_left=join_column_left,
             join_column_right=join_column_right,
-            build_side=build_side
+            build_side=build_side,
+            index_side=index_side,
+            index_name=index_name,
+            estimated_rows=estimated_rows
         )

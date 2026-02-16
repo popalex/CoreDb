@@ -71,6 +71,7 @@ The database is backed by MessagePack.
 - [X] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
 - [X] **Separation of Concerns**: Refactored Database class from 742 lines into modular architecture (~276 line orchestrator + specialized components: executors, storage, transactions, indexes, validation).
 - [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead. Includes QueryPlanner, QueryPlanCache, parse cache, WHERE AST cache, EXPLAIN support, and hash join optimization.
+- [X] **Join Optimization**: Implement hash joins for equi-joins, sort-merge joins for large tables, and index-nested-loop joins when indexes exist. Query planner auto-selects strategy based on table sizes and available indexes.
 
 ## Improvements:
 ### Critical - Code Quality Issues
@@ -86,7 +87,7 @@ The database is backed by MessagePack.
 ### High Priority - Performance
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
 - [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
-- [ ] **Join Optimization**: Implement hash joins for equi-joins and sort-merge joins (current nested loop is O(n*m)).
+- [X] **Join Optimization**: Implement hash joins for equi-joins, sort-merge joins for large tables, and index-nested-loop joins when indexes exist (replaces O(n*m) nested loop).
 - [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.
 
 ### Medium Priority - Architecture

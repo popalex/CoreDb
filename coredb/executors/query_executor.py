@@ -81,13 +81,32 @@ class QueryExecutor(BaseExecutor):
 
         if join_table:
             # Use join plan if available
-            if plan and plan.join_plan and plan.join_plan.strategy == 'hash_join':
-                joined_rows = self._execute_hash_join(
-                    main_table=table,
-                    main_rows=rows,
-                    join_plan=plan.join_plan,
-                    current_state=current_state
-                )
+            if plan and plan.join_plan:
+                if plan.join_plan.strategy == 'hash_join':
+                    joined_rows = self._execute_hash_join(
+                        main_table=table,
+                        main_rows=rows,
+                        join_plan=plan.join_plan,
+                        current_state=current_state
+                    )
+                elif plan.join_plan.strategy == 'sort_merge_join':
+                    joined_rows = self._execute_sort_merge_join(
+                        main_table=table,
+                        main_rows=rows,
+                        join_plan=plan.join_plan,
+                        current_state=current_state
+                    )
+                elif plan.join_plan.strategy == 'index_nested_loop':
+                    joined_rows = self._execute_index_nested_loop_join(
+                        main_table=table,
+                        main_rows=rows,
+                        join_plan=plan.join_plan,
+                        current_state=current_state
+                    )
+                else:
+                    joined_rows = self._execute_join(
+                        table, rows, join_table, join_type, join_condition, current_state
+                    )
             else:
                 joined_rows = self._execute_join(
                     table, rows, join_table, join_type, join_condition, current_state
@@ -182,8 +201,6 @@ class QueryExecutor(BaseExecutor):
                     }
                     joined_rows.append(joined_row)
                     match_found = True
-                    if join_type == 'inner':
-                        break
             
             if join_type == 'left' and not match_found:
                 joined_row = {
@@ -445,6 +462,7 @@ class QueryExecutor(BaseExecutor):
         # Probe phase: Find matches
         joined_rows = []
         matched_build_keys = set()
+        unmatched_probe_rows = []  # Track unmatched probe rows for LEFT/RIGHT JOIN
         
         for probe_row in probe_rows:
             key = probe_row.get(probe_col)
@@ -464,30 +482,301 @@ class QueryExecutor(BaseExecutor):
                             **{f"{join_table}.{k}": v for k, v in build_row.items()}
                         }
                     joined_rows.append(joined_row)
-            elif join_type == 'left' and join_plan.build_side == 'right':
-                # LEFT JOIN and main table is probe side (no match found)
-                joined_row = {
-                    **{f"{main_table}.{k}": v for k, v in probe_row.items()},
-                    **{f"{join_table}.{k}": None for k in join_rows[0].keys()}
-                }
-                joined_rows.append(joined_row)
+            else:
+                unmatched_probe_rows.append(probe_row)
         
-        # Handle RIGHT JOIN - add unmatched rows from build side
-        if join_type == 'right':
-            for build_row in build_rows:
-                key = build_row.get(build_col)
-                if key not in matched_build_keys:
-                    if join_plan.build_side == 'left':
+        # Handle LEFT JOIN unmatched rows
+        if join_type == 'left':
+            if join_plan.build_side == 'right':
+                # Main table is probe side — unmatched probes are unmatched main rows
+                right_cols = join_rows[0].keys() if join_rows else []
+                for probe_row in unmatched_probe_rows:
+                    joined_row = {
+                        **{f"{main_table}.{k}": v for k, v in probe_row.items()},
+                        **{f"{join_table}.{k}": None for k in right_cols}
+                    }
+                    joined_rows.append(joined_row)
+            else:
+                # Main table is build side — unmatched builds are unmatched main rows
+                right_cols = join_rows[0].keys() if join_rows else []
+                for build_row in build_rows:
+                    key = build_row.get(build_col)
+                    if key not in matched_build_keys:
                         joined_row = {
                             **{f"{main_table}.{k}": v for k, v in build_row.items()},
-                            **{f"{join_table}.{k}": None for k in join_rows[0].keys()}
+                            **{f"{join_table}.{k}": None for k in right_cols}
                         }
-                    else:
+                        joined_rows.append(joined_row)
+        
+        # Handle RIGHT JOIN unmatched rows
+        if join_type == 'right':
+            left_cols = main_rows[0].keys() if main_rows else []
+            if join_plan.build_side == 'right':
+                # Join table is build side — unmatched builds are unmatched join rows
+                for build_row in build_rows:
+                    key = build_row.get(build_col)
+                    if key not in matched_build_keys:
                         joined_row = {
-                            **{f"{main_table}.{k}": None for k in main_rows[0].keys()},
+                            **{f"{main_table}.{k}": None for k in left_cols},
                             **{f"{join_table}.{k}": v for k, v in build_row.items()}
                         }
+                        joined_rows.append(joined_row)
+            else:
+                # Join table is probe side — unmatched probes are unmatched join rows
+                for probe_row in unmatched_probe_rows:
+                    joined_row = {
+                        **{f"{main_table}.{k}": None for k in left_cols},
+                        **{f"{join_table}.{k}": v for k, v in probe_row.items()}
+                    }
                     joined_rows.append(joined_row)
         
         logger.debug(f"Hash join completed: {len(joined_rows)} result rows")
+        return joined_rows
+
+    def _execute_sort_merge_join(self, main_table: str, main_rows: List[dict],
+                                 join_plan, current_state: dict) -> List[dict]:
+        """
+        Execute a sort-merge join between two tables.
+        
+        Both sides are sorted by the join key, then merged in a single linear pass.
+        Complexity: O(n*log(n) + m*log(m)) for sorting + O(n+m) for merging.
+        Best for very large tables where both sides are comparable in size.
+        
+        Args:
+            main_table: Main table name
+            main_rows: Rows from main table
+            join_plan: JoinPlan with join details
+            current_state: Current database state
+            
+        Returns:
+            List of joined row dictionaries
+        """
+        join_table = join_plan.join_table
+        join_type = join_plan.join_type
+        left_col = join_plan.join_column_left
+        right_col = join_plan.join_column_right
+        
+        if join_table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Join table {join_table} does not exist")
+        
+        join_rows = current_state['tables'][join_table]['rows']
+        
+        # Sort both sides by join key (handle None values by placing them last)
+        def sort_key(row, col):
+            val = row.get(col)
+            # (0, val) for non-None, (1, '') for None — pushes NULLs to end
+            return (0, val) if val is not None else (1, '')
+        
+        left_sorted = sorted(main_rows, key=lambda r: sort_key(r, left_col))
+        right_sorted = sorted(join_rows, key=lambda r: sort_key(r, right_col))
+        
+        joined_rows = []
+        left_matched = set()  # Track matched left indices for RIGHT JOIN
+        right_matched = set()  # Track matched right indices for LEFT JOIN
+        
+        # Merge phase
+        i = 0
+        j = 0
+        while i < len(left_sorted) and j < len(right_sorted):
+            left_val = left_sorted[i].get(left_col)
+            right_val = right_sorted[j].get(right_col)
+            
+            # Skip None values (NULL != NULL in SQL)
+            if left_val is None:
+                i += 1
+                continue
+            if right_val is None:
+                j += 1
+                continue
+            
+            if left_val == right_val:
+                # Found matching values — collect all rows with this key from both sides
+                # Collect all left rows with this key
+                left_group_start = i
+                while i < len(left_sorted) and left_sorted[i].get(left_col) == left_val:
+                    i += 1
+                left_group = left_sorted[left_group_start:i]
+                
+                # Collect all right rows with this key
+                right_group_start = j
+                while j < len(right_sorted) and right_sorted[j].get(right_col) == right_val:
+                    j += 1
+                right_group = right_sorted[right_group_start:j]
+                
+                # Cross-product of matching groups
+                for left_row in left_group:
+                    left_matched.add(id(left_row))
+                    for right_row in right_group:
+                        right_matched.add(id(right_row))
+                        joined_row = {
+                            **{f"{main_table}.{k}": v for k, v in left_row.items()},
+                            **{f"{join_table}.{k}": v for k, v in right_row.items()}
+                        }
+                        joined_rows.append(joined_row)
+            elif left_val < right_val:
+                i += 1
+            else:
+                j += 1
+        
+        # Handle LEFT JOIN: add unmatched left rows with NULL right columns
+        if join_type == 'left':
+            right_cols = join_rows[0].keys() if join_rows else []
+            for left_row in left_sorted:
+                if id(left_row) not in left_matched:
+                    joined_row = {
+                        **{f"{main_table}.{k}": v for k, v in left_row.items()},
+                        **{f"{join_table}.{k}": None for k in right_cols}
+                    }
+                    joined_rows.append(joined_row)
+        
+        # Handle RIGHT JOIN: add unmatched right rows with NULL left columns
+        if join_type == 'right':
+            left_cols = main_rows[0].keys() if main_rows else []
+            for right_row in right_sorted:
+                if id(right_row) not in right_matched:
+                    joined_row = {
+                        **{f"{main_table}.{k}": None for k in left_cols},
+                        **{f"{join_table}.{k}": v for k, v in right_row.items()}
+                    }
+                    joined_rows.append(joined_row)
+        
+        logger.debug(f"Sort-merge join completed: {len(joined_rows)} result rows")
+        return joined_rows
+
+    def _execute_index_nested_loop_join(self, main_table: str, main_rows: List[dict],
+                                         join_plan, current_state: dict) -> List[dict]:
+        """
+        Execute an index-nested-loop join between two tables.
+        
+        Uses an existing index on the join column of one table to look up matching rows
+        in O(1) per probe, instead of scanning the entire inner table.
+        Complexity: O(n) where n is the size of the outer (non-indexed) table.
+        
+        Args:
+            main_table: Main table name
+            main_rows: Rows from main table  
+            join_plan: JoinPlan with join details (including index_side and index_name)
+            current_state: Current database state
+            
+        Returns:
+            List of joined row dictionaries
+        """
+        join_table = join_plan.join_table
+        join_type = join_plan.join_type
+        left_col = join_plan.join_column_left
+        right_col = join_plan.join_column_right
+        index_side = join_plan.index_side
+        
+        if join_table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Join table {join_table} does not exist")
+        
+        join_rows = current_state['tables'][join_table]['rows']
+        indexes = current_state.get('indexes', {})
+        
+        joined_rows = []
+        
+        if index_side == 'right':
+            # Index on right (join) table — scan left, probe index on right
+            index_data = indexes.get(join_table, {}).get(right_col, {})
+            outer_rows = main_rows
+            outer_col = left_col
+            inner_rows = join_rows
+            outer_table_name = main_table
+            inner_table_name = join_table
+            matched_outer = set()
+            matched_inner_indices = set()
+            
+            for idx, outer_row in enumerate(outer_rows):
+                key = outer_row.get(outer_col)
+                if key is None:
+                    continue
+                
+                # Use index to find matching rows
+                matching_indices = index_data.get(key, [])
+                if matching_indices:
+                    matched_outer.add(idx)
+                    for inner_idx in matching_indices:
+                        if inner_idx < len(inner_rows):
+                            matched_inner_indices.add(inner_idx)
+                            inner_row = inner_rows[inner_idx]
+                            joined_row = {
+                                **{f"{main_table}.{k}": v for k, v in outer_row.items()},
+                                **{f"{join_table}.{k}": v for k, v in inner_row.items()}
+                            }
+                            joined_rows.append(joined_row)
+            
+            # Handle LEFT JOIN: unmatched outer (left) rows
+            if join_type == 'left':
+                inner_cols = inner_rows[0].keys() if inner_rows else []
+                for idx, outer_row in enumerate(outer_rows):
+                    if idx not in matched_outer:
+                        joined_row = {
+                            **{f"{main_table}.{k}": v for k, v in outer_row.items()},
+                            **{f"{join_table}.{k}": None for k in inner_cols}
+                        }
+                        joined_rows.append(joined_row)
+            
+            # Handle RIGHT JOIN: unmatched inner (right) rows
+            if join_type == 'right':
+                outer_cols = outer_rows[0].keys() if outer_rows else []
+                for idx, inner_row in enumerate(inner_rows):
+                    if idx not in matched_inner_indices:
+                        joined_row = {
+                            **{f"{main_table}.{k}": None for k in outer_cols},
+                            **{f"{join_table}.{k}": v for k, v in inner_row.items()}
+                        }
+                        joined_rows.append(joined_row)
+        
+        else:
+            # Index on left (main) table — scan right, probe index on left
+            index_data = indexes.get(main_table, {}).get(left_col, {})
+            outer_rows = join_rows  # scan the join table
+            outer_col = right_col
+            inner_rows = main_rows
+            matched_outer = set()
+            matched_inner_indices = set()
+            
+            for idx, outer_row in enumerate(outer_rows):
+                key = outer_row.get(outer_col)
+                if key is None:
+                    continue
+                
+                # Use index to find matching rows in main table
+                matching_indices = index_data.get(key, [])
+                if matching_indices:
+                    matched_outer.add(idx)
+                    for inner_idx in matching_indices:
+                        if inner_idx < len(inner_rows):
+                            matched_inner_indices.add(inner_idx)
+                            inner_row = inner_rows[inner_idx]
+                            joined_row = {
+                                **{f"{main_table}.{k}": v for k, v in inner_row.items()},
+                                **{f"{join_table}.{k}": v for k, v in outer_row.items()}
+                            }
+                            joined_rows.append(joined_row)
+            
+            # Handle LEFT JOIN: unmatched left (main/inner) rows
+            if join_type == 'left':
+                right_cols = join_rows[0].keys() if join_rows else []
+                for idx, inner_row in enumerate(inner_rows):
+                    if idx not in matched_inner_indices:
+                        joined_row = {
+                            **{f"{main_table}.{k}": v for k, v in inner_row.items()},
+                            **{f"{join_table}.{k}": None for k in right_cols}
+                        }
+                        joined_rows.append(joined_row)
+            
+            # Handle RIGHT JOIN: unmatched right (join/outer) rows
+            if join_type == 'right':
+                left_cols = main_rows[0].keys() if main_rows else []
+                for idx, outer_row in enumerate(outer_rows):
+                    if idx not in matched_outer:
+                        joined_row = {
+                            **{f"{main_table}.{k}": None for k in left_cols},
+                            **{f"{join_table}.{k}": v for k, v in outer_row.items()}
+                        }
+                        joined_rows.append(joined_row)
+        
+        logger.debug(f"Index nested loop join completed: {len(joined_rows)} result rows "
+                    f"(index on {index_side}: {join_plan.index_name})")
         return joined_rows

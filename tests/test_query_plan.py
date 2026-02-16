@@ -102,8 +102,10 @@ def test_select_with_join_plan(populated_db):
     assert isinstance(plan.join_plan, JoinPlan)
     assert plan.join_plan.join_type == 'inner'
     assert plan.join_plan.join_table == 'orders'
-    # Small tables should use nested loop
-    assert plan.join_plan.strategy == 'nested_loop'
+    # users has an index on id, so planner prefers index nested loop
+    assert plan.join_plan.strategy == 'index_nested_loop'
+    assert plan.join_plan.index_side == 'left'
+    assert plan.join_plan.index_name == 'users_id_idx'
 
 
 def test_select_with_order_limit_offset_plan(populated_db):
@@ -811,7 +813,7 @@ def test_explain_select_with_join(populated_db):
     assert 'join' in result
     assert result['join']['type'] == 'inner'
     assert result['join']['table'] == 'orders'
-    assert result['join']['strategy'] in ('nested_loop', 'hash_join')
+    assert result['join']['strategy'] in ('nested_loop', 'hash_join', 'sort_merge_join', 'index_nested_loop')
 
 
 def test_explain_select_with_order_limit(populated_db):

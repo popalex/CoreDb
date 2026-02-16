@@ -385,14 +385,21 @@ class Database:
                 result['pre_compiled_patterns'] = len(plan.like_patterns)
             
             if plan.join_plan:
-                result['join'] = {
+                join_info = {
                     'type': plan.join_plan.join_type,
                     'table': plan.join_plan.join_table,
                     'strategy': plan.join_plan.strategy,
                     'left_column': plan.join_plan.join_column_left,
                     'right_column': plan.join_plan.join_column_right,
-                    'build_side': plan.join_plan.build_side
                 }
+                if plan.join_plan.strategy == 'hash_join':
+                    join_info['build_side'] = plan.join_plan.build_side
+                if plan.join_plan.strategy == 'index_nested_loop':
+                    join_info['index_side'] = plan.join_plan.index_side
+                    join_info['index_name'] = plan.join_plan.index_name
+                if plan.join_plan.estimated_rows is not None:
+                    join_info['estimated_rows'] = plan.join_plan.estimated_rows
+                result['join'] = join_info
             
             if plan.order_by:
                 result['order_by'] = {'column': plan.order_by, 'direction': plan.order_direction}
@@ -542,6 +549,12 @@ class Database:
                     lines.append(f"║   Condition: {j.get('left_column', '?')} = {j.get('right_column', '?')}")
                 if j.get('strategy') == 'hash_join':
                     lines.append(f"║   Build Side: {j.get('build_side', '?')}")
+                if j.get('strategy') == 'index_nested_loop':
+                    lines.append(f"║   Index: {j.get('index_name', '?')} (on {j.get('index_side', '?')} table)")
+                if j.get('strategy') == 'sort_merge_join':
+                    lines.append(f"║   Algorithm: Sort both sides, then linear merge")
+                if j.get('estimated_rows') is not None:
+                    lines.append(f"║   Estimated Rows: {j['estimated_rows']}")
             
             if plan.get('order_by'):
                 ob = plan['order_by']

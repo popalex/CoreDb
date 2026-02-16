@@ -21,22 +21,34 @@ class JoinPlan:
     Attributes:
         join_type: Type of join (INNER, LEFT, RIGHT, CROSS)
         join_table: Name of table to join with
-        strategy: Join algorithm (nested_loop or hash_join)
+        strategy: Join algorithm (nested_loop, hash_join, sort_merge_join, index_nested_loop)
         join_column_left: Column from left table in join condition
         join_column_right: Column from right table in join condition
         build_side: Which side to use as build table for hash join (left or right)
+        index_side: Which side has the index for index_nested_loop ('left' or 'right')
+        index_name: Name of the index used for index_nested_loop
+        estimated_rows: Estimated result row count
     """
+    
+    # Valid join strategies
+    STRATEGIES = ('nested_loop', 'hash_join', 'sort_merge_join', 'index_nested_loop')
     
     def __init__(self, join_type: str, join_table: str, strategy: str,
                  join_column_left: Optional[str] = None,
                  join_column_right: Optional[str] = None,
-                 build_side: str = 'right'):
+                 build_side: str = 'right',
+                 index_side: Optional[str] = None,
+                 index_name: Optional[str] = None,
+                 estimated_rows: Optional[int] = None):
         self.join_type = join_type
         self.join_table = join_table
         self.strategy = strategy
         self.join_column_left = join_column_left
         self.join_column_right = join_column_right
         self.build_side = build_side
+        self.index_side = index_side
+        self.index_name = index_name
+        self.estimated_rows = estimated_rows
     
     def __repr__(self):
         return (f"JoinPlan(type={self.join_type}, table={self.join_table}, "
