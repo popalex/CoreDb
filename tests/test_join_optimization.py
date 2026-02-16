@@ -72,12 +72,12 @@ def medium_tables_db(db):
     db.execute("CREATE TABLE orders (id int, user_id int, amount int)")
     
     # Batch insert users (120 rows)
-    for i in range(1, 121):
-        db.execute(f"INSERT INTO users VALUES ({i}, 'User{i}')")
+    user_values = ", ".join(f"({i}, 'User{i}')" for i in range(1, 121))
+    db.execute(f"INSERT INTO users VALUES {user_values}")
     
     # Batch insert orders (150 rows)
-    for i in range(1, 151):
-        db.execute(f"INSERT INTO orders VALUES ({i}, {(i % 120) + 1}, {i * 10})")
+    order_values = ", ".join(f"({i}, {(i % 120) + 1}, {i * 10})" for i in range(1, 151))
+    db.execute(f"INSERT INTO orders VALUES {order_values}")
     
     return db
 
@@ -88,10 +88,13 @@ def large_tables_db(db):
     db.execute("CREATE TABLE users (id int, name str)")
     db.execute("CREATE TABLE orders (id int, user_id int, amount int)")
     
-    for i in range(1, 601):
-        db.execute(f"INSERT INTO users VALUES ({i}, 'User{i}')")
-    for i in range(1, 701):
-        db.execute(f"INSERT INTO orders VALUES ({i}, {(i % 600) + 1}, {i * 10})")
+    # Batch insert users (600 rows)
+    user_values = ", ".join(f"({i}, 'User{i}')" for i in range(1, 601))
+    db.execute(f"INSERT INTO users VALUES {user_values}")
+    
+    # Batch insert orders (700 rows)
+    order_values = ", ".join(f"({i}, {(i % 600) + 1}, {i * 10})" for i in range(1, 701))
+    db.execute(f"INSERT INTO orders VALUES {order_values}")
     
     return db
 
