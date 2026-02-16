@@ -5,10 +5,12 @@ This module provides robust WHERE clause parsing and evaluation with support for
 - Comparison operators: =, <, >, <=, >=, !=, LIKE, IN, BETWEEN
 - Logical operators: AND, OR, NOT
 - Type-aware comparisons using the centralized type system
+- AST caching for performance optimization
 """
 
 import re
-from typing import Any, Dict, List, Optional, Callable
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Callable, ClassVar
 import logging
 
 from coredb.exceptions import WhereClauseError
@@ -27,6 +29,12 @@ class WhereClauseEvaluator:
         - Multiple conditions: "age > 18 AND status = 'active'"
         - Complex: "(age > 18 OR status = 'admin') AND deleted = 0"
     """
+    
+    # Class-level AST cache shared across all instances
+    _ast_cache: ClassVar[OrderedDict] = OrderedDict()
+    _ast_cache_max_size: ClassVar[int] = 256
+    _ast_cache_hits: ClassVar[int] = 0
+    _ast_cache_misses: ClassVar[int] = 0
     
     def __init__(self, table: str, get_column_metadata_fn: Callable, cast_value_fn: Callable):
         """
@@ -47,13 +55,37 @@ class WhereClauseEvaluator:
         # Comparison operators (order matters - check longer ones first)
         self._comparison_operators = ['<=', '>=', '!=', '<>', '<', '>', '=', 'LIKE', 'IN', 'BETWEEN']
     
-    def evaluate(self, where_clause: str, rows: List[Dict]) -> List[Dict]:
+    @classmethod
+    def ast_cache_stats(cls) -> dict:
+        """Return AST cache statistics."""
+        total = cls._ast_cache_hits + cls._ast_cache_misses
+        hit_rate = cls._ast_cache_hits / total if total > 0 else 0.0
+        return {
+            'size': len(cls._ast_cache),
+            'max_size': cls._ast_cache_max_size,
+            'hits': cls._ast_cache_hits,
+            'misses': cls._ast_cache_misses,
+            'hit_rate': hit_rate
+        }
+    
+    @classmethod
+    def clear_ast_cache(cls) -> None:
+        """Clear the AST cache."""
+        cls._ast_cache.clear()
+        cls._ast_cache_hits = 0
+        cls._ast_cache_misses = 0
+    
+    def evaluate(self, where_clause: str, rows: List[Dict], 
+                 pre_parsed_ast: Optional[Dict] = None,
+                 compiled_patterns: Optional[Dict[str, Any]] = None) -> List[Dict]:
         """
         Evaluate a WHERE clause against a list of rows.
         
         Args:
             where_clause: WHERE clause string (e.g., "age > 18 AND status = 'active'")
             rows: List of row dictionaries to filter
+            pre_parsed_ast: Optional pre-parsed expression tree (from query plan)
+            compiled_patterns: Optional pre-compiled LIKE patterns (from query plan)
             
         Returns:
             Filtered list of rows matching the WHERE condition
@@ -61,14 +93,39 @@ class WhereClauseEvaluator:
         if not where_clause or not rows:
             return rows
         
-        # Parse the WHERE clause into an expression tree
+        # Use pre-parsed AST if provided (from query plan)
+        if pre_parsed_ast is not None:
+            expr_tree = pre_parsed_ast
+        else:
+            # Get or parse the expression tree (with caching)
+            expr_tree = self._get_or_parse_ast(where_clause)
+        
+        # Evaluate the expression tree against each row
         try:
-            expr_tree = self._parse_expression(where_clause)
-            # Evaluate the expression tree against each row
-            return [row for row in rows if self._eval_expression(expr_tree, row)]
+            return [row for row in rows if self._eval_expression(expr_tree, row, compiled_patterns)]
         except Exception as e:
             logger.error(f"Error evaluating WHERE clause '{where_clause}': {e}")
             raise WhereClauseError(f"Invalid WHERE clause: {e}")
+    
+    def _get_or_parse_ast(self, where_clause: str) -> Dict:
+        """Get cached AST or parse and cache it."""
+        if where_clause in self._ast_cache:
+            self.__class__._ast_cache_hits += 1
+            self._ast_cache.move_to_end(where_clause)
+            logger.debug(f"WHERE AST cache HIT for: {where_clause[:50]}...")
+            return self._ast_cache[where_clause]
+        
+        # Cache miss - parse and cache
+        self.__class__._ast_cache_misses += 1
+        logger.debug(f"WHERE AST cache MISS for: {where_clause[:50]}...")
+        ast = self._parse_expression(where_clause)
+        
+        # Add to cache with LRU eviction
+        self._ast_cache[where_clause] = ast
+        if len(self._ast_cache) > self._ast_cache_max_size:
+            self._ast_cache.popitem(last=False)
+        
+        return ast
     
     def _parse_expression(self, expr: str) -> Dict:
         """
@@ -307,13 +364,15 @@ class WhereClauseEvaluator:
             # Return as string
             return value_str
     
-    def _eval_expression(self, expr_tree: Dict, row: Dict) -> bool:
+    def _eval_expression(self, expr_tree: Dict, row: Dict, 
+                        compiled_patterns: Optional[Dict[str, Any]] = None) -> bool:
         """
         Evaluate an expression tree against a row.
         
         Args:
             expr_tree: Parsed expression tree
             row: Row dictionary
+            compiled_patterns: Optional pre-compiled LIKE patterns
             
         Returns:
             True if row matches the expression, False otherwise
@@ -322,26 +381,28 @@ class WhereClauseEvaluator:
         
         # Logical operators
         if op == 'AND':
-            return self._eval_expression(expr_tree['left'], row) and \
-                   self._eval_expression(expr_tree['right'], row)
+            return self._eval_expression(expr_tree['left'], row, compiled_patterns) and \
+                   self._eval_expression(expr_tree['right'], row, compiled_patterns)
         
         if op == 'OR':
-            return self._eval_expression(expr_tree['left'], row) or \
-                   self._eval_expression(expr_tree['right'], row)
+            return self._eval_expression(expr_tree['left'], row, compiled_patterns) or \
+                   self._eval_expression(expr_tree['right'], row, compiled_patterns)
         
         if op == 'NOT':
-            return not self._eval_expression(expr_tree['expr'], row)
+            return not self._eval_expression(expr_tree['expr'], row, compiled_patterns)
         
         # Comparison operators
-        return self._eval_comparison(expr_tree, row)
+        return self._eval_comparison(expr_tree, row, compiled_patterns)
     
-    def _eval_comparison(self, expr: Dict, row: Dict) -> bool:
+    def _eval_comparison(self, expr: Dict, row: Dict,
+                        compiled_patterns: Optional[Dict[str, Any]] = None) -> bool:
         """
         Evaluate a comparison expression against a row.
         
         Args:
             expr: Comparison expression dict
             row: Row dictionary
+            compiled_patterns: Optional pre-compiled LIKE patterns
             
         Returns:
             True if comparison is true, False otherwise
@@ -398,7 +459,12 @@ class WhereClauseEvaluator:
             return equal or greater
         
         elif op == 'LIKE':
-            return self._compare_like(row_value, value)
+            # Use pre-compiled pattern if available
+            pattern_key = f"{column}:{value}"
+            if compiled_patterns and pattern_key in compiled_patterns:
+                return self._compare_like_compiled(row_value, compiled_patterns[pattern_key])
+            else:
+                return self._compare_like(row_value, value)
         
         elif op == 'IN':
             return self._compare_in(row_value, value, col_type, column_name)
@@ -474,6 +540,37 @@ class WhereClauseEvaluator:
         row_str = str(row_value)
         
         # Convert SQL LIKE pattern to regex
+        regex_pattern = self._like_pattern_to_regex(pattern)
+        
+        return bool(re.match(regex_pattern, row_str, re.IGNORECASE))
+    
+    def _compare_like_compiled(self, row_value: Any, compiled_pattern: Any) -> bool:
+        """
+        Compare using a pre-compiled LIKE regex pattern.
+        
+        Args:
+            row_value: Value from the row
+            compiled_pattern: Pre-compiled regex pattern
+        
+        Returns:
+            True if value matches the pattern
+        """
+        if row_value is None:
+            return False
+        
+        row_str = str(row_value)
+        return bool(compiled_pattern.match(row_str))
+    
+    def _like_pattern_to_regex(self, pattern: str) -> str:
+        """
+        Convert SQL LIKE pattern to regex pattern string.
+        
+        Args:
+            pattern: SQL LIKE pattern (e.g., 'John%')
+            
+        Returns:
+            Regex pattern string
+        """
         # First replace % and _ with placeholders, then escape, then convert back
         pattern = pattern.replace('%', '\x00PERCENT\x00')  # Temporary placeholder
         pattern = pattern.replace('_', '\x00UNDERSCORE\x00')  # Temporary placeholder
@@ -481,8 +578,45 @@ class WhereClauseEvaluator:
         pattern = pattern.replace('\x00PERCENT\x00', '.*')  # % -> .*
         pattern = pattern.replace('\x00UNDERSCORE\x00', '.')  # _ -> .
         pattern = '^' + pattern + '$'  # Anchor to match full string
+        return pattern
+    
+    def pre_compile_like_patterns(self, where_ast: Dict) -> Dict[str, Any]:
+        """
+        Pre-compile all LIKE patterns in a WHERE clause AST.
         
-        return bool(re.match(pattern, row_str, re.IGNORECASE))
+        Args:
+            where_ast: Parsed WHERE expression tree
+            
+        Returns:
+            Dictionary mapping "column:pattern" to compiled regex
+        """
+        patterns = {}
+        self._extract_like_patterns(where_ast, patterns)
+        return patterns
+    
+    def _extract_like_patterns(self, expr_tree: Dict, patterns: Dict[str, Any]) -> None:
+        """Recursively extract and compile LIKE patterns from expression tree."""
+        if not isinstance(expr_tree, dict) or 'op' not in expr_tree:
+            return
+        
+        op = expr_tree['op']
+        
+        # If this is a LIKE comparison, compile the pattern
+        if op == 'LIKE':
+            column = expr_tree['left']
+            pattern_str = expr_tree['right']
+            pattern_key = f"{column}:{pattern_str}"
+            
+            if pattern_key not in patterns:
+                regex_pattern = self._like_pattern_to_regex(pattern_str)
+                patterns[pattern_key] = re.compile(regex_pattern, re.IGNORECASE)
+        
+        # Recursively process logical operators
+        elif op in ('AND', 'OR'):
+            self._extract_like_patterns(expr_tree['left'], patterns)
+            self._extract_like_patterns(expr_tree['right'], patterns)
+        elif op == 'NOT':
+            self._extract_like_patterns(expr_tree['expr'], patterns)
     
     def _compare_in(self, row_value: Any, values: List[Any], col_type: Optional[str], column_name: str) -> bool:
         """Compare if row value is in a list of values."""

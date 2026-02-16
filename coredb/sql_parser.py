@@ -1,19 +1,81 @@
 import logging
 import re
+from collections import OrderedDict
 from typing import List, Optional, Tuple, Union
 
 from coredb.exceptions import (InvalidSQLStatementError, UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   CommitTransactionQuery, CreateIndexQuery,
                                   CreateTableQuery, DeleteQuery,
-                                  DropIndexQuery, DropTableQuery, InsertQuery,
+                                  DropIndexQuery, DropTableQuery, ExplainQuery,
+                                  InsertQuery,
                                   Query, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
 
 logger = logging.getLogger(__name__)
 
 class SQLParser:
+    def __init__(self):
+        """Initialize SQLParser with an LRU parse cache."""
+        self._parse_cache: OrderedDict[str, Query] = OrderedDict()
+        self._cache_max_size = 512
+        self._cache_hits = 0
+        self._cache_misses = 0
+    
     def parse(self, sql: str) -> Query:
+        """
+        Parse SQL string to Query object with LRU caching.
+        
+        Args:
+            sql: SQL statement to parse
+            
+        Returns:
+            Query object representing the parsed SQL
+        """
+        # Normalize SQL for cache key
+        normalized = re.sub(r'\s+', ' ', sql).strip().rstrip(';')
+        
+        # Check cache
+        if normalized in self._parse_cache:
+            self._cache_hits += 1
+            self._parse_cache.move_to_end(normalized)
+            logger.debug(f"Parse cache HIT for: {normalized[:50]}...")
+            return self._parse_cache[normalized]
+        
+        # Cache miss - parse and cache
+        self._cache_misses += 1
+        logger.debug(f"Parse cache MISS for: {normalized[:50]}...")
+        result = self._parse_uncached(normalized)
+        self._put_cache(normalized, result)
+        return result
+    
+    def _put_cache(self, sql: str, query: Query) -> None:
+        """Add query to cache with LRU eviction."""
+        self._parse_cache[sql] = query
+        if len(self._parse_cache) > self._cache_max_size:
+            # Evict least recently used (first item)
+            self._parse_cache.popitem(last=False)
+    
+    def cache_stats(self) -> dict:
+        """Return cache statistics."""
+        total = self._cache_hits + self._cache_misses
+        hit_rate = self._cache_hits / total if total > 0 else 0.0
+        return {
+            'size': len(self._parse_cache),
+            'max_size': self._cache_max_size,
+            'hits': self._cache_hits,
+            'misses': self._cache_misses,
+            'hit_rate': hit_rate
+        }
+    
+    def clear_cache(self) -> None:
+        """Clear the parse cache."""
+        self._parse_cache.clear()
+        self._cache_hits = 0
+        self._cache_misses = 0
+    
+    def _parse_uncached(self, sql: str) -> Query:
+        """Parse SQL without caching (internal method)."""
         sql = sql.strip()
         command = sql.split()[0].lower()
         if command == "create":
@@ -34,6 +96,8 @@ class SQLParser:
             return self._parse_commit(sql)
         elif command == "rollback":
             return self._parse_rollback(sql)
+        elif command == "explain":
+            return self._parse_explain(sql)
         else:
             raise UnsupportedSQLOperationError(command)
 
@@ -55,6 +119,21 @@ class SQLParser:
             raise InvalidSQLStatementError("Invalid ROLLBACK statement")
         # return ("rollback",)
         return RollbackTransactionQuery()
+    
+    def _parse_explain(self, sql: str) -> ExplainQuery:
+        """Parse an EXPLAIN statement.
+        
+        Strips the EXPLAIN keyword and parses the remaining SQL.
+        Returns an ExplainQuery wrapping the inner query.
+        """
+        # Strip 'EXPLAIN' prefix
+        inner_sql = re.sub(r'^explain\s+', '', sql, flags=re.IGNORECASE).strip()
+        if not inner_sql:
+            raise InvalidSQLStatementError("EXPLAIN requires a SQL statement")
+        
+        # Parse the inner query
+        inner_query = self._parse_uncached(inner_sql)
+        return ExplainQuery(inner_query, inner_sql)
 
     def _parse_create(self, sql: str) -> Union[CreateTableQuery, CreateIndexQuery]:
         match = re.match(r"create\s+(\w+)\s+(\w+)", sql, re.IGNORECASE)

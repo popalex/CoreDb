@@ -70,6 +70,7 @@ The database is backed by MessagePack.
 - [X] **WHERE Clause Parser Refactor**: Replace fragile string splitting with proper parser supporting all comparison operators (`<`, `>`, `<=`, `>=`, `!=`, `LIKE`, `IN`, `BETWEEN`) and logical operators 
 - [X] **Index Maintenance**: Fix bugs where indexes aren't updated correctly after UPDATE/DELETE operations; implement incremental index updates.
 - [X] **Separation of Concerns**: Refactored Database class from 742 lines into modular architecture (~276 line orchestrator + specialized components: executors, storage, transactions, indexes, validation).
+- [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead. Includes QueryPlanner, QueryPlanCache, parse cache, WHERE AST cache, EXPLAIN support, and hash join optimization.
 
 ## Improvements:
 ### Critical - Code Quality Issues
@@ -84,7 +85,7 @@ The database is backed by MessagePack.
 
 ### High Priority - Performance
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
-- [ ] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
+- [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
 - [ ] **Join Optimization**: Implement hash joins for equi-joins and sort-merge joins (current nested loop is O(n*m)).
 - [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.
 

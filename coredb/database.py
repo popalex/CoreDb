@@ -11,13 +11,17 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
+from coredb.query_cache import QueryPlanCache
+from coredb.query_planner import QueryPlanner
 from coredb.result import (QueryResult, InsertResult, UpdateResult, DeleteResult,
                           CreateTableResult, DropTableResult, CreateIndexResult, DropIndexResult,
                           TransactionResult)
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   CreateIndexQuery, CreateTableQuery, DeleteQuery,
-                                  DropIndexQuery, DropTableQuery, InsertQuery,
+                                  DropIndexQuery, DropTableQuery, ExplainQuery,
+                                  InsertQuery,
                                   RollbackTransactionQuery, SelectQuery, UpdateQuery)
+from coredb.query_plan import SelectPlan, InsertPlan, UpdatePlan, DeletePlan
 from coredb.sql_parser import SQLParser
 from coredb.storage import StorageEngine
 from coredb.transactions import TransactionManager
@@ -37,6 +41,8 @@ class Database:
     - IndexManager: Index creation and management
     - TypeSystem: Type casting and validation
     - ConstraintValidator: Constraint validation
+    - QueryPlanner: Query optimization and plan generation
+    - QueryPlanCache: LRU cache for query plans
     - DDLExecutor: CREATE/DROP TABLE operations
     - DMLExecutor: INSERT/UPDATE/DELETE operations
     - QueryExecutor: SELECT queries with joins
@@ -51,7 +57,8 @@ class Database:
         enable_backups: bool = True,
         backup_retention: int = 5,
         enable_checksums: bool = True,
-        auto_recover: bool = True
+        auto_recover: bool = True,
+        query_cache_size: int = 256
     ):
         """
         Initialize database with all components.
@@ -65,6 +72,7 @@ class Database:
             backup_retention: Number of backups to keep (default 5)
             enable_checksums: Add/verify checksums for integrity (default True)
             auto_recover: Attempt auto-recovery on corruption detection (default True)
+            query_cache_size: Maximum number of query plans to cache (default 256)
         """
         logger.debug(f"Initializing database with file {filename}")
         
@@ -86,6 +94,13 @@ class Database:
         self.constraint_validator = ConstraintValidator(self.type_system)
         self.schema_validator = SchemaValidator(self.transactions.get_current_state)
         
+        # SQL Parser
+        self.parser = SQLParser()
+        
+        # Query optimization components
+        self.query_planner = QueryPlanner(self.type_system, self.index_manager)
+        self.query_cache = QueryPlanCache(max_size=query_cache_size)
+        
         # Executors
         self.ddl_executor = DDLExecutor(
             self.storage, self.transactions, self.index_manager
@@ -101,9 +116,6 @@ class Database:
             self.storage, self.transactions, self.type_system, 
             WhereClauseEvaluator
         )
-        
-        # SQL Parser
-        self.parser = SQLParser()
     
     # Public API - Property accessors
     
@@ -152,25 +164,42 @@ class Database:
             # Validate schema before execution (improves error messages)
             self.schema_validator.validate_query(parsed, original_sql=query)
             
+            # Check if query can use cached plan
+            use_plan_cache = isinstance(parsed, (SelectQuery, InsertQuery, UpdateQuery, DeleteQuery))
+            plan = None
+            
+            if use_plan_cache:
+                # Try to get cached plan
+                plan = self.query_cache.get(query)
+                if plan is None:
+                    # Generate new plan
+                    schema_state = self.transactions.get_current_state()
+                    plan = self.query_planner.plan(parsed, schema_state)
+                    self.query_cache.put(query, plan)
+                    logger.debug(f"Generated and cached new query plan for: {query[:50]}...")
+            
             # Route to appropriate executor
             if isinstance(parsed, SelectQuery):
                 return self.query_executor.select(
                     parsed.table, parsed.columns, parsed.join_type, parsed.join_table,
                     parsed.join_condition, parsed.where_clause, parsed.order_by,
-                    parsed.order_direction, parsed.limit, parsed.offset
+                    parsed.order_direction, parsed.limit, parsed.offset, plan=plan
                 )
             
             elif isinstance(parsed, InsertQuery):
-                return self.dml_executor.insert(parsed.table, parsed.columns, parsed.values)
+                return self.dml_executor.insert(parsed.table, parsed.columns, parsed.values, plan=plan)
             
             elif isinstance(parsed, UpdateQuery):
-                return self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause)
+                return self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause, plan=plan)
             
             elif isinstance(parsed, DeleteQuery):
-                return self.dml_executor.delete(parsed.table, parsed.where_clause)
+                return self.dml_executor.delete(parsed.table, parsed.where_clause, plan=plan)
             
             elif isinstance(parsed, CreateTableQuery):
-                return self.ddl_executor.create_table(parsed.table, parsed.columns)
+                result = self.ddl_executor.create_table(parsed.table, parsed.columns)
+                # Invalidate query cache on schema change
+                self.query_cache.invalidate_all()
+                return result
             
             elif isinstance(parsed, CreateIndexQuery):
                 current_state = self.transactions.get_current_state()
@@ -179,16 +208,23 @@ class Database:
                 )
                 if not self.transactions.is_in_transaction():
                     self.storage.save()
+                # Invalidate query cache on schema change
+                self.query_cache.invalidate_all()
                 return result
             
             elif isinstance(parsed, DropTableQuery):
-                return self.ddl_executor.drop_table(parsed.table)
+                result = self.ddl_executor.drop_table(parsed.table)
+                # Invalidate query cache on schema change
+                self.query_cache.invalidate_all()
+                return result
             
             elif isinstance(parsed, DropIndexQuery):
                 current_state = self.transactions.get_current_state()
                 result = self.index_manager.drop_index(parsed.index, current_state)
                 if not self.transactions.is_in_transaction():
                     self.storage.save()
+                # Invalidate query cache on schema change
+                self.query_cache.invalidate_all()
                 return result
             
             elif isinstance(parsed, BeginTransactionQuery):
@@ -199,6 +235,9 @@ class Database:
             
             elif isinstance(parsed, RollbackTransactionQuery):
                 return self.transactions.rollback_transaction()
+            
+            elif isinstance(parsed, ExplainQuery):
+                return self._explain_query(parsed)
             
             else:
                 raise InvalidSQLStatementError("Unsupported SQL command", sql=query)
@@ -280,3 +319,264 @@ class Database:
         if not self.transactions.is_in_transaction():
             self.storage.save()
         return result
+    
+    # Query Plan and Explain support
+    
+    def explain(self, sql: str) -> dict:
+        """
+        Generate and return the execution plan for a SQL query without executing it.
+        
+        Args:
+            sql: SQL query string to explain
+            
+        Returns:
+            Dictionary describing the execution plan
+        """
+        return self.execute(f"EXPLAIN {sql}")
+    
+    def _explain_query(self, explain_query: ExplainQuery) -> dict:
+        """
+        Generate a human-readable query plan for an EXPLAIN query.
+        
+        Args:
+            explain_query: ExplainQuery wrapping the query to explain
+            
+        Returns:
+            Dictionary with execution plan details
+        """
+        inner_query = explain_query.explained_query
+        
+        # Only plannable queries
+        if not isinstance(inner_query, (SelectQuery, InsertQuery, UpdateQuery, DeleteQuery)):
+            return {
+                'type': type(inner_query).__name__,
+                'sql': explain_query.sql,
+                'plan': 'No execution plan available for this query type'
+            }
+        
+        # Generate plan
+        schema_state = self.transactions.get_current_state()
+        plan = self.query_planner.plan(inner_query, schema_state)
+        
+        return self._plan_to_dict(plan, explain_query.sql)
+    
+    def _plan_to_dict(self, plan, sql: str) -> dict:
+        """Convert a QueryPlan to a readable dictionary."""
+        if isinstance(plan, SelectPlan):
+            result = {
+                'type': 'SelectPlan',
+                'sql': sql,
+                'table': plan.table,
+                'columns': plan.columns,
+                'access_method': plan.access_method,
+            }
+            
+            if plan.index_name:
+                result['index'] = plan.index_name
+                result['index_column'] = plan.index_column
+            
+            if plan.where_ast:
+                result['where_ast'] = self._ast_to_str(plan.where_ast)
+                result['estimated_cost'] = 'low' if plan.access_method == 'index_lookup' else 'high'
+            else:
+                result['estimated_cost'] = 'high'  # full scan
+            
+            if plan.like_patterns:
+                result['pre_compiled_patterns'] = len(plan.like_patterns)
+            
+            if plan.join_plan:
+                result['join'] = {
+                    'type': plan.join_plan.join_type,
+                    'table': plan.join_plan.join_table,
+                    'strategy': plan.join_plan.strategy,
+                    'left_column': plan.join_plan.join_column_left,
+                    'right_column': plan.join_plan.join_column_right,
+                    'build_side': plan.join_plan.build_side
+                }
+            
+            if plan.order_by:
+                result['order_by'] = {'column': plan.order_by, 'direction': plan.order_direction}
+            if plan.limit is not None:
+                result['limit'] = plan.limit
+            if plan.offset is not None:
+                result['offset'] = plan.offset
+            
+            return result
+        
+        elif isinstance(plan, InsertPlan):
+            return {
+                'type': 'InsertPlan',
+                'sql': sql,
+                'table': plan.table,
+                'columns': plan.columns,
+                'has_primary_key': plan.has_primary_key,
+                'unique_columns': plan.unique_columns,
+                'column_count': len(plan.column_metadata)
+            }
+        
+        elif isinstance(plan, UpdatePlan):
+            result = {
+                'type': 'UpdatePlan',
+                'sql': sql,
+                'table': plan.table,
+                'set_columns': list(plan.set_columns.keys()),
+                'affected_indexes': plan.affected_indexes
+            }
+            if plan.where_ast:
+                result['where_ast'] = self._ast_to_str(plan.where_ast)
+            return result
+        
+        elif isinstance(plan, DeletePlan):
+            result = {
+                'type': 'DeletePlan',
+                'sql': sql,
+                'table': plan.table,
+                'affected_indexes': plan.affected_indexes
+            }
+            if plan.where_ast:
+                result['where_ast'] = self._ast_to_str(plan.where_ast)
+            return result
+        
+        return {'type': 'Unknown', 'sql': sql}
+    
+    def _ast_to_str(self, ast: dict) -> str:
+        """Convert a WHERE AST to a human-readable string."""
+        if not isinstance(ast, dict) or 'op' not in ast:
+            return str(ast)
+        
+        op = ast['op']
+        
+        if op in ('AND', 'OR'):
+            left = self._ast_to_str(ast['left'])
+            right = self._ast_to_str(ast['right'])
+            return f"({left} {op} {right})"
+        
+        if op == 'NOT':
+            expr = self._ast_to_str(ast['expr'])
+            return f"(NOT {expr})"
+        
+        # Comparison
+        return f"{ast.get('left', '?')} {op} {ast.get('right', '?')}"
+    
+    def format_plan(self, sql: str) -> str:
+        """
+        Generate a formatted, human-readable query plan for printing.
+        
+        Args:
+            sql: SQL query string to explain
+            
+        Returns:
+            Formatted string representation of the execution plan
+            
+        Example:
+            >>> print(db.format_plan("SELECT * FROM users WHERE id = 1"))
+            ╔══════════════════════════════════════════════════
+            ║ QUERY PLAN
+            ╠══════════════════════════════════════════════════
+            ║ SQL: SELECT * FROM users WHERE id = 1
+            ║ Type: SelectPlan
+            ╠══════════════════════════════════════════════════
+            ║ Table: users
+            ║ Access Method: index_lookup
+            ║ Index: users_id_idx (column: id)
+            ║ Estimated Cost: low
+            ║ WHERE: id = 1
+            ╚══════════════════════════════════════════════════
+        """
+        plan_dict = self.explain(sql)
+        return self._format_plan_dict(plan_dict)
+    
+    def _format_plan_dict(self, plan: dict) -> str:
+        """Format a plan dictionary as a readable string with box drawing."""
+        width = 54
+        lines = []
+        
+        lines.append(f"╔{'═' * width}")
+        lines.append(f"║ QUERY PLAN")
+        lines.append(f"╠{'═' * width}")
+        
+        # SQL
+        sql = plan.get('sql', '')
+        if len(sql) > width - 6:
+            sql = sql[:width - 9] + '...'
+        lines.append(f"║ SQL: {sql}")
+        lines.append(f"║ Type: {plan.get('type', 'Unknown')}")
+        
+        lines.append(f"╠{'═' * width}")
+        
+        plan_type = plan.get('type', '')
+        
+        if plan_type == 'SelectPlan':
+            lines.append(f"║ Table: {plan.get('table', '?')}")
+            
+            cols = plan.get('columns', [])
+            if cols and cols != ['*']:
+                col_str = ', '.join(cols)
+                if len(col_str) > width - 12:
+                    col_str = col_str[:width - 15] + '...'
+                lines.append(f"║ Columns: {col_str}")
+            
+            access = plan.get('access_method', 'full_scan')
+            lines.append(f"║ Access Method: {access}")
+            
+            if plan.get('index'):
+                lines.append(f"║ Index: {plan['index']} (column: {plan.get('index_column', '?')})")
+            
+            cost = plan.get('estimated_cost', 'unknown')
+            lines.append(f"║ Estimated Cost: {cost}")
+            
+            if plan.get('where_ast'):
+                lines.append(f"║ WHERE: {plan['where_ast']}")
+            
+            if plan.get('pre_compiled_patterns'):
+                lines.append(f"║ Pre-compiled LIKE patterns: {plan['pre_compiled_patterns']}")
+            
+            if plan.get('join'):
+                j = plan['join']
+                lines.append(f"╠{'─' * width}")
+                lines.append(f"║ JOIN")
+                lines.append(f"║   Type: {j.get('type', '?').upper()}")
+                lines.append(f"║   Table: {j.get('table', '?')}")
+                lines.append(f"║   Strategy: {j.get('strategy', '?')}")
+                if j.get('left_column'):
+                    lines.append(f"║   Condition: {j.get('left_column', '?')} = {j.get('right_column', '?')}")
+                if j.get('strategy') == 'hash_join':
+                    lines.append(f"║   Build Side: {j.get('build_side', '?')}")
+            
+            if plan.get('order_by'):
+                ob = plan['order_by']
+                lines.append(f"║ Order By: {ob['column']} {ob['direction']}")
+            if plan.get('limit') is not None:
+                lines.append(f"║ Limit: {plan['limit']}")
+            if plan.get('offset') is not None:
+                lines.append(f"║ Offset: {plan['offset']}")
+        
+        elif plan_type == 'InsertPlan':
+            lines.append(f"║ Table: {plan.get('table', '?')}")
+            lines.append(f"║ Columns: {plan.get('column_count', 0)}")
+            lines.append(f"║ Has Primary Key: {plan.get('has_primary_key', False)}")
+            if plan.get('unique_columns'):
+                lines.append(f"║ Unique Columns: {', '.join(plan['unique_columns'])}")
+        
+        elif plan_type == 'UpdatePlan':
+            lines.append(f"║ Table: {plan.get('table', '?')}")
+            lines.append(f"║ SET Columns: {', '.join(plan.get('set_columns', []))}")
+            if plan.get('where_ast'):
+                lines.append(f"║ WHERE: {plan['where_ast']}")
+            if plan.get('affected_indexes'):
+                lines.append(f"║ Affected Indexes: {', '.join(plan['affected_indexes'])}")
+        
+        elif plan_type == 'DeletePlan':
+            lines.append(f"║ Table: {plan.get('table', '?')}")
+            if plan.get('where_ast'):
+                lines.append(f"║ WHERE: {plan['where_ast']}")
+            if plan.get('affected_indexes'):
+                lines.append(f"║ Affected Indexes: {', '.join(plan['affected_indexes'])}")
+        
+        else:
+            # DDL or unknown
+            if plan.get('plan'):
+                lines.append(f"║ {plan['plan']}")
+        
+        lines.append(f"╚{'═' * width}")
+        return '\n'.join(lines)

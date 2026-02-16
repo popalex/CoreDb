@@ -208,6 +208,19 @@ class RollbackTransactionQuery(Query):
     
     def __eq__(self, other):
         return isinstance(other, RollbackTransactionQuery)
+
+
+class ExplainQuery(Query):
+    """Query to explain the execution plan of another query."""
+    def __init__(self, explained_query: Query, sql: str):
+        self.explained_query = explained_query
+        self.sql = sql  # Original SQL being explained
+    
+    def __repr__(self):
+        return f"ExplainQuery(query={self.explained_query})"
+    
+    def __eq__(self, other):
+        return isinstance(other, ExplainQuery) and self.explained_query == other.explained_query
     
 class ColumnDefinition:
     def __init__(self, name: str, column_type: type, is_primary_key: bool = False, is_not_null: bool = False):

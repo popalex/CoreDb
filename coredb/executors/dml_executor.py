@@ -2,14 +2,18 @@
 DML Executor for CoreDb.
 
 Handles Data Manipulation Language operations (INSERT, UPDATE, DELETE).
+Supports query plan execution for optimized performance.
 """
 
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, TYPE_CHECKING
 
 from ..exceptions import InvalidSQLStatementError
 from ..result import InsertResult, UpdateResult, DeleteResult
 from .base_executor import BaseExecutor
+
+if TYPE_CHECKING:
+    from ..query_plan import InsertPlan, UpdatePlan, DeletePlan
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +47,8 @@ class DMLExecutor(BaseExecutor):
         self.max_batch_size = max_batch_size
         self.log_values = log_values
     
-    def insert(self, table: str, columns: List, values: List) -> InsertResult:
+    def insert(self, table: str, columns: List, values: List, 
+              plan: Optional['InsertPlan'] = None) -> InsertResult:
         """
         Insert multiple rows into a table (batch insert).
         
@@ -181,7 +186,8 @@ class DMLExecutor(BaseExecutor):
         if save:
             self.save_if_not_in_transaction()
     
-    def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None) -> UpdateResult:
+    def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None,
+              plan: Optional['UpdatePlan'] = None) -> UpdateResult:
         """
         Updates rows in the specified table with proper type casting and constraint validation.
 
@@ -216,7 +222,15 @@ class DMLExecutor(BaseExecutor):
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, current_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            target_rows = evaluator.evaluate(where_clause, rows)
+            # Use pre-parsed AST and compiled patterns from plan if available
+            if plan and plan.where_ast:
+                target_rows = evaluator.evaluate(
+                    where_clause, rows,
+                    pre_parsed_ast=plan.where_ast,
+                    compiled_patterns=plan.like_patterns
+                )
+            else:
+                target_rows = evaluator.evaluate(where_clause, rows)
         else:
             # No WHERE clause means update all rows
             target_rows = rows
@@ -321,7 +335,8 @@ class DMLExecutor(BaseExecutor):
         
         return UpdateResult(rows_affected=rows_actually_changed, rows_matched=len(target_rows))
     
-    def delete(self, table: str, where_clause: str) -> DeleteResult:
+    def delete(self, table: str, where_clause: str, 
+              plan: Optional['DeletePlan'] = None) -> DeleteResult:
         """
         Deletes rows from the specified table.
 
@@ -350,7 +365,15 @@ class DMLExecutor(BaseExecutor):
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, current_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            rows_to_delete = evaluator.evaluate(where_clause, rows)
+            # Use pre-parsed AST and compiled patterns from plan if available
+            if plan and plan.where_ast:
+                rows_to_delete = evaluator.evaluate(
+                    where_clause, rows,
+                    pre_parsed_ast=plan.where_ast,
+                    compiled_patterns=plan.like_patterns
+                )
+            else:
+                rows_to_delete = evaluator.evaluate(where_clause, rows)
         else:
             rows_to_delete = []
 

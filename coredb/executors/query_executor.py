@@ -2,15 +2,19 @@
 Query Executor for CoreDb.
 
 Handles SELECT queries with support for joins, filtering, ordering, and pagination.
+Supports query plan execution for optimized performance.
 """
 
 import logging
 import re
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, TYPE_CHECKING
 
 from ..exceptions import InvalidSQLStatementError
 from ..result import QueryResult
 from .base_executor import BaseExecutor
+
+if TYPE_CHECKING:
+    from ..query_plan import SelectPlan
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +42,7 @@ class QueryExecutor(BaseExecutor):
               join_table: Optional[str] = None, join_condition: Optional[str] = None, 
               where: Optional[str] = None, order_by: Optional[str] = None, 
               order_direction: str = 'ASC', limit: Optional[int] = None, 
-              offset: Optional[int] = None) -> QueryResult:
+              offset: Optional[int] = None, plan: Optional['SelectPlan'] = None) -> QueryResult:
         """
         Execute a SELECT query with optional joins, filtering, ordering, and pagination.
         
@@ -53,11 +57,13 @@ class QueryExecutor(BaseExecutor):
             order_direction: 'ASC' or 'DESC'
             limit: Maximum number of rows to return
             offset: Number of rows to skip
+            plan: Optional pre-computed SelectPlan for optimization
             
         Returns:
             QueryResult object containing selected column values
         """
-        logger.debug(f"Selecting columns {columns} from table {table}")
+        logger.debug(f"Selecting columns {columns} from table {table} "
+                    f"(plan={'provided' if plan else 'none'})")
 
         current_state = self.get_current_state()
 
@@ -74,17 +80,31 @@ class QueryExecutor(BaseExecutor):
         rows = current_state['tables'][table]['rows']
 
         if join_table:
-            joined_rows = self._execute_join(
-                table, rows, join_table, join_type, join_condition, current_state
-            )
+            # Use join plan if available
+            if plan and plan.join_plan and plan.join_plan.strategy == 'hash_join':
+                joined_rows = self._execute_hash_join(
+                    main_table=table,
+                    main_rows=rows,
+                    join_plan=plan.join_plan,
+                    current_state=current_state
+                )
+            else:
+                joined_rows = self._execute_join(
+                    table, rows, join_table, join_type, join_condition, current_state
+                )
         else:
             # If no join table, then the joined rows are the same as the main table
             joined_rows = rows
 
-        # Apply WHERE clause filtering (with index optimization for simple equality)
+        # Apply WHERE clause filtering
         if where:
-            # Try to use index for simple equality conditions (no joins)
-            if not join_table:
+            # Use plan if available (has pre-parsed AST and compiled patterns)
+            if plan and plan.where_ast:
+                filtered_rows = self._apply_where_filter_with_plan(
+                    joined_rows, table, join_table, current_state, plan
+                )
+            elif not join_table:
+                # Try to use index for simple equality conditions (no joins, no plan)
                 indexed_rows = self._try_index_lookup(table, where, rows, current_state)
                 if indexed_rows is not None:
                     # Index was used successfully
@@ -340,3 +360,134 @@ class QueryExecutor(BaseExecutor):
         
         # NULLs always come first
         return none_rows + non_none_rows
+    
+    def _apply_where_filter_with_plan(self, rows: List[dict], table: str, 
+                                      join_table: Optional[str], current_state: dict,
+                                      plan: 'SelectPlan') -> List[dict]:
+        """
+        Apply WHERE filter using pre-parsed AST and compiled patterns from plan.
+        
+        Args:
+            rows: Rows to filter
+            table: Main table name
+            join_table: Optional join table name
+            current_state: Current database state
+            plan: SelectPlan with pre-parsed WHERE AST and compiled LIKE patterns
+            
+        Returns:
+            Filtered rows
+        """
+        evaluator = self.where_evaluator_class(
+            table=table,
+            get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, current_state),
+            cast_value_fn=self.type_system.cast_value
+        )
+        
+        # Use pre-parsed AST and compiled patterns from plan
+        return evaluator.evaluate(
+            plan.where_clause_raw,
+            rows,
+            pre_parsed_ast=plan.where_ast,
+            compiled_patterns=plan.like_patterns
+        )
+    
+    def _execute_hash_join(self, main_table: str, main_rows: List[dict],
+                          join_plan, current_state: dict) -> List[dict]:
+        """
+        Execute a hash join between two tables.
+        
+        Builds a hash table on one side and probes with the other.
+        More efficient than nested loop join for large tables.
+        
+        Args:
+            main_table: Main table name
+            main_rows: Rows from main table
+            join_plan: JoinPlan with join details
+            current_state: Current database state
+            
+        Returns:
+            List of joined row dictionaries
+        """
+        join_table = join_plan.join_table
+        join_type = join_plan.join_type
+        left_col = join_plan.join_column_left
+        right_col = join_plan.join_column_right
+        
+        if join_table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Join table {join_table} does not exist")
+        
+        join_rows = current_state['tables'][join_table]['rows']
+        
+        # Determine build and probe sides
+        if join_plan.build_side == 'left':
+            build_rows = main_rows
+            build_col = left_col
+            probe_rows = join_rows
+            probe_col = right_col
+            build_table_name = main_table
+            probe_table_name = join_table
+        else:
+            build_rows = join_rows
+            build_col = right_col
+            probe_rows = main_rows
+            probe_col = left_col
+            build_table_name = join_table
+            probe_table_name = main_table
+        
+        # Build phase: Create hash table
+        hash_table = {}
+        for row in build_rows:
+            key = row.get(build_col)
+            if key not in hash_table:
+                hash_table[key] = []
+            hash_table[key].append(row)
+        
+        # Probe phase: Find matches
+        joined_rows = []
+        matched_build_keys = set()
+        
+        for probe_row in probe_rows:
+            key = probe_row.get(probe_col)
+            matches = hash_table.get(key, [])
+            
+            if matches:
+                matched_build_keys.add(key)
+                for build_row in matches:
+                    if join_plan.build_side == 'left':
+                        joined_row = {
+                            **{f"{main_table}.{k}": v for k, v in build_row.items()},
+                            **{f"{join_table}.{k}": v for k, v in probe_row.items()}
+                        }
+                    else:
+                        joined_row = {
+                            **{f"{main_table}.{k}": v for k, v in probe_row.items()},
+                            **{f"{join_table}.{k}": v for k, v in build_row.items()}
+                        }
+                    joined_rows.append(joined_row)
+            elif join_type == 'left' and join_plan.build_side == 'right':
+                # LEFT JOIN and main table is probe side (no match found)
+                joined_row = {
+                    **{f"{main_table}.{k}": v for k, v in probe_row.items()},
+                    **{f"{join_table}.{k}": None for k in join_rows[0].keys()}
+                }
+                joined_rows.append(joined_row)
+        
+        # Handle RIGHT JOIN - add unmatched rows from build side
+        if join_type == 'right':
+            for build_row in build_rows:
+                key = build_row.get(build_col)
+                if key not in matched_build_keys:
+                    if join_plan.build_side == 'left':
+                        joined_row = {
+                            **{f"{main_table}.{k}": v for k, v in build_row.items()},
+                            **{f"{join_table}.{k}": None for k in join_rows[0].keys()}
+                        }
+                    else:
+                        joined_row = {
+                            **{f"{main_table}.{k}": None for k in main_rows[0].keys()},
+                            **{f"{join_table}.{k}": v for k, v in build_row.items()}
+                        }
+                    joined_rows.append(joined_row)
+        
+        logger.debug(f"Hash join completed: {len(joined_rows)} result rows")
+        return joined_rows
