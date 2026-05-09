@@ -10,6 +10,7 @@ import re
 from collections import OrderedDict
 from typing import Optional
 
+from coredb.config import DEFAULT_QUERY_CACHE_SIZE
 from coredb.query_plan import QueryPlan
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ class QueryPlanCache:
         _misses: Cache miss counter
     """
     
-    def __init__(self, max_size: int = 256):
+    def __init__(self, max_size: int = DEFAULT_QUERY_CACHE_SIZE):
         """
         Initialize the query plan cache.
         

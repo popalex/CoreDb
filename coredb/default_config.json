@@ -1,0 +1,10 @@
+{
+  "lock_timeout": 30.0,
+  "use_locking": true,
+  "enable_backups": true,
+  "backup_retention": 5,
+  "enable_checksums": true,
+  "auto_recover": true,
+  "query_cache_size": 256,
+  "dml_max_batch_size": 4000
+}

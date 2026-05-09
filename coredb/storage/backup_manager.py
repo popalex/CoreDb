@@ -9,6 +9,8 @@ import shutil
 import logging
 from datetime import datetime
 from typing import List
+
+from ..config import DEFAULT_BACKUP_RETENTION
 from ..exceptions import BackupError
 
 logger = logging.getLogger(__name__)
@@ -17,7 +19,7 @@ logger = logging.getLogger(__name__)
 class BackupManager:
     """Manages database backups with automatic cleanup."""
     
-    def __init__(self, retention: int = 5):
+    def __init__(self, retention: int = DEFAULT_BACKUP_RETENTION):
         """
         Initialize BackupManager.
         

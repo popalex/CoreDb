@@ -13,6 +13,14 @@ from typing import Optional
 
 import msgpack
 
+from ..config import (
+    DEFAULT_AUTO_RECOVER,
+    DEFAULT_BACKUP_RETENTION,
+    DEFAULT_ENABLE_BACKUPS,
+    DEFAULT_ENABLE_CHECKSUMS,
+    DEFAULT_LOCK_TIMEOUT,
+    DEFAULT_USE_LOCKING,
+)
 from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
@@ -34,12 +42,12 @@ class StorageEngine:
     def __init__(
         self, 
         filename: str, 
-        lock_timeout: Optional[float] = 30.0,
-        use_locking: bool = True,
-        enable_backups: bool = True,
-        backup_retention: int = 5,
-        enable_checksums: bool = True,
-        auto_recover: bool = True
+        lock_timeout: Optional[float] = DEFAULT_LOCK_TIMEOUT,
+        use_locking: bool = DEFAULT_USE_LOCKING,
+        enable_backups: bool = DEFAULT_ENABLE_BACKUPS,
+        backup_retention: int = DEFAULT_BACKUP_RETENTION,
+        enable_checksums: bool = DEFAULT_ENABLE_CHECKSUMS,
+        auto_recover: bool = DEFAULT_AUTO_RECOVER,
     ):
         """
         Initialize storage engine.

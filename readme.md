@@ -72,6 +72,7 @@ The database is backed by MessagePack.
 - [X] **Separation of Concerns**: Refactored Database class from 742 lines into modular architecture (~276 line orchestrator + specialized components: executors, storage, transactions, indexes, validation).
 - [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead. Includes QueryPlanner, QueryPlanCache, parse cache, WHERE AST cache, EXPLAIN support, and hash join optimization.
 - [X] **Join Optimization**: Implement hash joins for equi-joins, sort-merge joins for large tables, and index-nested-loop joins when indexes exist. Query planner auto-selects strategy based on table sizes and available indexes.
+- [X] **Configuration Management**: Move hardcoded constants (e.g., batch insert limits, backup retention defaults) to a config file.
 
 ## Improvements:
 ### Critical - Code Quality Issues
@@ -97,7 +98,6 @@ The database is backed by MessagePack.
   - `IndexManager` - index creation, updates, and primary key management
   - `TransactionManager` - transaction lifecycle with True Lazy Copy-On-Write
   - `TypeSystem`, `ConstraintValidator`, `SchemaValidator` - validation layer
-- [ ] **Configuration Management**: Move hardcoded constants (e.g., batch insert limits, backup retention defaults) to a config file.
 - [ ] **Structured Logging**: Add query execution timing. Debug logging exists across all components but lacks performance metrics.
 
 ### Medium Priority - Testing
@@ -166,6 +166,35 @@ db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'"
 
 # Delete rows from the table
 db.execute("DELETE FROM users WHERE name='John Doe'")
+```
+
+## Configuration Management
+
+CoreDb now centralizes operational defaults in [coredb/default_config.json](coredb/default_config.json).
+
+You can customize settings in three ways:
+
+1. Built-in defaults (no extra arguments)
+2. Provide a config source (`dict`, `CoreDbConfig`, or JSON file path)
+3. Override individual values via explicit constructor arguments
+
+```python
+from coredb.database import Database
+
+# 1) Use built-in defaults from coredb/default_config.json
+db = Database('default.db')
+
+# 2) Load from external JSON configuration file
+db = Database('configured.db', config='coredb_config.json')
+
+# 3) Config source + explicit override (explicit args win)
+db = Database(
+    'override.db',
+    config={'backup_retention': 2, 'query_cache_size': 64, 'lock_timeout': 5.0,
+            'use_locking': True, 'enable_backups': True, 'enable_checksums': True,
+            'auto_recover': True, 'dml_max_batch_size': 1500},
+    query_cache_size=128
+)
 ```
 
 ## Corruption Detection

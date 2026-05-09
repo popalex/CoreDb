@@ -8,6 +8,7 @@ Supports query plan execution for optimized performance.
 import logging
 from typing import Dict, List, Optional, TYPE_CHECKING
 
+from ..config import DEFAULT_DML_MAX_BATCH_SIZE
 from ..exceptions import InvalidSQLStatementError
 from ..result import InsertResult, UpdateResult, DeleteResult
 from .base_executor import BaseExecutor
@@ -25,7 +26,7 @@ class DMLExecutor(BaseExecutor):
     
     def __init__(self, storage_engine, transaction_manager, index_manager, 
                  type_system, constraint_validator, where_evaluator_class, 
-                 max_batch_size: int = 4000, log_values: bool = False):
+                 max_batch_size: int = DEFAULT_DML_MAX_BATCH_SIZE, log_values: bool = False):
         """
         Initialize DML executor.
         

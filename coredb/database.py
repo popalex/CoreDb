@@ -8,6 +8,10 @@ delegating to specialized managers and executors for different operations.
 import logging
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from coredb.config import (
+    CoreDbConfig,
+    DEFAULT_CONFIG,
+)
 from coredb.exceptions import InvalidSQLStatementError, SQLParserError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
@@ -52,13 +56,15 @@ class Database:
         self, 
         filename: str, 
         log_values: bool = False,
-        lock_timeout: float = 30.0,
-        use_locking: bool = True,
-        enable_backups: bool = True,
-        backup_retention: int = 5,
-        enable_checksums: bool = True,
-        auto_recover: bool = True,
-        query_cache_size: int = 256
+        lock_timeout: Optional[float] = None,
+        use_locking: Optional[bool] = None,
+        enable_backups: Optional[bool] = None,
+        backup_retention: Optional[int] = None,
+        enable_checksums: Optional[bool] = None,
+        auto_recover: Optional[bool] = None,
+        query_cache_size: Optional[int] = None,
+        dml_max_batch_size: Optional[int] = None,
+        config: Optional[Union[CoreDbConfig, Dict[str, Any], str]] = None,
     ):
         """
         Initialize database with all components.
@@ -73,18 +79,51 @@ class Database:
             enable_checksums: Add/verify checksums for integrity (default True)
             auto_recover: Attempt auto-recovery on corruption detection (default True)
             query_cache_size: Maximum number of query plans to cache (default 256)
+            dml_max_batch_size: Maximum rows allowed for batch INSERT (default 4000)
+            config: Optional config source (CoreDbConfig, dict, or JSON file path)
         """
         logger.debug(f"Initializing database with file {filename}")
+
+        # Resolve effective configuration: defaults < config source < explicit kwargs.
+        if isinstance(config, str):
+            base_config = CoreDbConfig.from_file(config)
+        elif isinstance(config, dict):
+            base_config = CoreDbConfig.from_dict(config)
+        elif isinstance(config, CoreDbConfig):
+            base_config = config
+        else:
+            base_config = DEFAULT_CONFIG
+
+        resolved_lock_timeout = lock_timeout if lock_timeout is not None else base_config.lock_timeout
+        resolved_use_locking = use_locking if use_locking is not None else base_config.use_locking
+        resolved_enable_backups = (
+            enable_backups if enable_backups is not None else base_config.enable_backups
+        )
+        resolved_backup_retention = (
+            backup_retention if backup_retention is not None else base_config.backup_retention
+        )
+        resolved_enable_checksums = (
+            enable_checksums if enable_checksums is not None else base_config.enable_checksums
+        )
+        resolved_auto_recover = auto_recover if auto_recover is not None else base_config.auto_recover
+        resolved_query_cache_size = (
+            query_cache_size if query_cache_size is not None else base_config.query_cache_size
+        )
+        resolved_dml_max_batch_size = (
+            dml_max_batch_size
+            if dml_max_batch_size is not None
+            else base_config.dml_max_batch_size
+        )
         
         # Core components
         self.storage = StorageEngine(
             filename, 
-            lock_timeout=lock_timeout, 
-            use_locking=use_locking,
-            enable_backups=enable_backups,
-            backup_retention=backup_retention,
-            enable_checksums=enable_checksums,
-            auto_recover=auto_recover
+            lock_timeout=resolved_lock_timeout,
+            use_locking=resolved_use_locking,
+            enable_backups=resolved_enable_backups,
+            backup_retention=resolved_backup_retention,
+            enable_checksums=resolved_enable_checksums,
+            auto_recover=resolved_auto_recover,
         )
         self.storage.load()
         
@@ -99,7 +138,7 @@ class Database:
         
         # Query optimization components
         self.query_planner = QueryPlanner(self.type_system, self.index_manager)
-        self.query_cache = QueryPlanCache(max_size=query_cache_size)
+        self.query_cache = QueryPlanCache(max_size=resolved_query_cache_size)
         
         # Executors
         self.ddl_executor = DDLExecutor(
@@ -109,7 +148,9 @@ class Database:
         self.dml_executor = DMLExecutor(
             self.storage, self.transactions, self.index_manager,
             self.type_system, self.constraint_validator, 
-            WhereClauseEvaluator, log_values=log_values
+            WhereClauseEvaluator,
+            max_batch_size=resolved_dml_max_batch_size,
+            log_values=log_values,
         )
         
         self.query_executor = QueryExecutor(
