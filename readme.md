@@ -90,7 +90,7 @@ The database is backed by MessagePack.
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
 - [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead.
 - [X] **Join Optimization**: Implement hash joins for equi-joins, sort-merge joins for large tables, and index-nested-loop joins when indexes exist (replaces O(n*m) nested loop).
-- [ ] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.
+- [X] **Incremental Index Updates**: Replace full index rebuilds with targeted updates on row modifications.
 
 ### Medium Priority - Architecture
 - [X] **Separation of Concerns**: Refactored into modular architecture — Database class (~276 lines) orchestrates specialized components:

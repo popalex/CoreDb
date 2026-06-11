@@ -310,6 +310,7 @@ class TestIncrementalIndexUpdates:
             db.execute(f"INSERT INTO logs VALUES ({i}, '{level}', 'msg{i}')")
         
         # Delete a single row
+        level_index_before = db.storage.get_state()['indexes']['logs']['level']
         db.execute("DELETE FROM logs WHERE id=50")
         
         state = db.storage.get_state()
@@ -325,6 +326,50 @@ class TestIncrementalIndexUpdates:
         # We had 50 INFO, 50 ERROR, deleted 1 INFO
         assert info_count == 49
         assert error_count == 50
+        assert state['indexes']['logs']['level'] is level_index_before
+
+    def test_primary_key_insert_updates_index_in_place(self, db):
+        """Test that PK-ordered inserts shift index positions without rebuilding."""
+        db.execute("CREATE TABLE products (id int PRIMARY KEY, price int, category str)")
+        db.execute("CREATE INDEX idx_price ON products(price)")
+
+        db.execute("INSERT INTO products VALUES (2, 20, 'tools')")
+        db.execute("INSERT INTO products VALUES (4, 40, 'hardware')")
+
+        price_index_before = db.storage.get_state()['indexes']['products']['price']
+
+        db.execute("INSERT INTO products VALUES (3, 30, 'garden')")
+
+        state = db.storage.get_state()
+        rows = state['tables']['products']['rows']
+
+        assert state['indexes']['products']['price'] is price_index_before
+        assert [row['id'] for row in rows] == [2, 3, 4]
+        assert state['indexes']['products']['price'][20] == [0]
+        assert state['indexes']['products']['price'][30] == [1]
+        assert state['indexes']['products']['price'][40] == [2]
+
+    def test_primary_key_update_relocates_indexes_in_place(self, db):
+        """Test that PK updates relocate rows without rebuilding indexed columns."""
+        db.execute("CREATE TABLE users (id int PRIMARY KEY, age int, city str)")
+        db.execute("CREATE INDEX idx_age ON users(age)")
+
+        db.execute("INSERT INTO users VALUES (1, 20, 'A')")
+        db.execute("INSERT INTO users VALUES (2, 30, 'B')")
+        db.execute("INSERT INTO users VALUES (3, 40, 'C')")
+
+        age_index_before = db.storage.get_state()['indexes']['users']['age']
+
+        db.execute("UPDATE users SET id=4 WHERE age=20")
+
+        state = db.storage.get_state()
+        rows = state['tables']['users']['rows']
+
+        assert state['indexes']['users']['age'] is age_index_before
+        assert [row['id'] for row in rows] == [2, 3, 4]
+        assert state['indexes']['users']['age'][30] == [0]
+        assert state['indexes']['users']['age'][40] == [1]
+        assert state['indexes']['users']['age'][20] == [2]
 
 
 class TestIndexMaintenanceInsertOperations:

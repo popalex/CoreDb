@@ -4,6 +4,7 @@ Index Manager for CoreDb.
 Handles index creation, updates, and lookups for query optimization.
 """
 
+from bisect import bisect_left
 import logging
 from collections import defaultdict
 from typing import Optional
@@ -170,7 +171,8 @@ class IndexManager:
             if index_name in self.storage.index_names:
                 del self.storage.index_names[index_name]
         
-        return DropIndexResult(index_name=index_name)    
+        return DropIndexResult(index_name=index_name)
+
     def update_index_incremental(self, table_name: str, column_name: str, 
                                  row_index: int, old_value, new_value, 
                                  writable_indexes: dict):
@@ -204,3 +206,68 @@ class IndexManager:
             index[new_value] = []
         if row_index not in index[new_value]:
             index[new_value].append(row_index)
+            index[new_value].sort()
+
+    def add_row_to_indexes(self, row_data: dict, row_index: int, writable_indexes: dict):
+        """Add a row to every existing index for the table."""
+        for column_name, index in writable_indexes.items():
+            value = row_data.get(column_name)
+            if value not in index:
+                index[value] = []
+            index[value].append(row_index)
+            index[value].sort()
+
+    def shift_index_positions_for_insert(self, writable_indexes: dict, row_index: int):
+        """Shift stored row positions after inserting a row into the table."""
+        for index in writable_indexes.values():
+            for positions in index.values():
+                for i, position in enumerate(positions):
+                    if position >= row_index:
+                        positions[i] = position + 1
+
+    def shift_index_positions_for_delete(self, writable_indexes: dict, deleted_row_indices: list[int]):
+        """Remove deleted row positions and shift remaining positions down."""
+        if not deleted_row_indices:
+            return
+
+        deleted_positions = sorted(deleted_row_indices)
+        deleted_set = set(deleted_positions)
+
+        for index in writable_indexes.values():
+            empty_values = []
+            for value, positions in index.items():
+                updated_positions = []
+                for position in positions:
+                    if position in deleted_set:
+                        continue
+                    shift = bisect_left(deleted_positions, position)
+                    updated_positions.append(position - shift)
+
+                if updated_positions:
+                    index[value] = updated_positions
+                else:
+                    empty_values.append(value)
+
+            for value in empty_values:
+                del index[value]
+
+    def shift_index_positions_for_relocate(
+        self,
+        writable_indexes: dict,
+        old_row_index: int,
+        new_row_index: int,
+    ):
+        """Shift stored row positions after moving one row within a sorted table."""
+        if old_row_index == new_row_index:
+            return
+
+        for index in writable_indexes.values():
+            for positions in index.values():
+                for i, position in enumerate(positions):
+                    if position == old_row_index:
+                        positions[i] = new_row_index
+                    elif old_row_index < new_row_index and old_row_index < position <= new_row_index:
+                        positions[i] = position - 1
+                    elif new_row_index < old_row_index and new_row_index <= position < old_row_index:
+                        positions[i] = position + 1
+                positions.sort()

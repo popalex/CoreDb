@@ -47,6 +47,26 @@ class DMLExecutor(BaseExecutor):
         self.where_evaluator_class = where_evaluator_class
         self.max_batch_size = max_batch_size
         self.log_values = log_values
+
+    def _find_primary_key_insert_position(self, rows: List[dict], pk_column: str, pk_value) -> int:
+        """Find the insertion point that preserves primary key sort order."""
+        for index, row in enumerate(rows):
+            if row[pk_column] > pk_value:
+                return index
+        return len(rows)
+
+    def _relocate_row_for_primary_key(
+        self,
+        rows: List[dict],
+        row: dict,
+        old_row_index: int,
+        pk_column: str,
+    ) -> int:
+        """Move an updated row to its new primary-key-sorted position."""
+        del rows[old_row_index]
+        new_row_index = self._find_primary_key_insert_position(rows, pk_column, row[pk_column])
+        rows.insert(new_row_index, row)
+        return new_row_index
     
     def insert(self, table: str, columns: List, values: List, 
               plan: Optional['InsertPlan'] = None) -> InsertResult:
@@ -146,43 +166,23 @@ class DMLExecutor(BaseExecutor):
 
         # --- Copy-on-write: get mutable table for actual mutation ---
         writable_table = self.get_table_for_write(table)
+        rows = writable_table['rows']
 
-        # Add the row to the table
-        writable_table['rows'].append(processed_row)
-
-        # If there is a primary key, maintain sorted order
         has_primary_key = table in current_state.get('primary_keys', {})
         if has_primary_key:
             pk_column = current_state['primary_keys'][table]
-            try:
-                writable_table['rows'].sort(key=lambda x: x[pk_column])
-            except (KeyError, TypeError) as e:
-                logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+            row_index = self._find_primary_key_insert_position(rows, pk_column, processed_row[pk_column])
+            rows.insert(row_index, processed_row)
+        else:
+            rows.append(processed_row)
+            row_index = len(rows) - 1
 
-        # Update/rebuild indexes after potential re-sorting
+        # Update indexes incrementally after insertion.
         if table in current_state.get('indexes', {}):
-            # Get mutable indexes for this table
             writable_indexes = self.get_indexes_for_write(table)
             if has_primary_key:
-                # Rebuild all indexes since row positions changed due to sorting
-                rows = writable_table['rows']
-                for column_name in writable_indexes:
-                    index = {}
-                    for i, row in enumerate(rows):
-                        value = row.get(column_name)
-                        if value not in index:
-                            index[value] = []
-                        index[value].append(i)
-                    writable_indexes[column_name] = index
-            else:
-                # No primary key, just append to existing indexes
-                row_index = len(writable_table['rows']) - 1
-                for column_name in writable_indexes:
-                    index = writable_indexes[column_name]
-                    value = processed_row.get(column_name)
-                    if value not in index:
-                        index[value] = []
-                    index[value].append(row_index)
+                self.index_manager.shift_index_positions_for_insert(writable_indexes, row_index)
+            self.index_manager.add_row_to_indexes(processed_row, row_index, writable_indexes)
         
         if save:
             self.save_if_not_in_transaction()
@@ -234,7 +234,9 @@ class DMLExecutor(BaseExecutor):
                 target_rows = evaluator.evaluate(where_clause, rows)
         else:
             # No WHERE clause means update all rows
-            target_rows = rows
+            target_rows = list(rows)
+
+        target_rows = list(target_rows)
 
         if not target_rows:
             logger.debug(f"No rows matched WHERE clause for update")
@@ -273,64 +275,47 @@ class DMLExecutor(BaseExecutor):
                             table, pk_column, new_pk_value, current_state, existing_row=row
                         )
         
-        # Track old values for incremental index updates
-        rows_old_values = {}
+        writable_indexes = None
+        if table in current_state.get('indexes', {}):
+            writable_indexes = self.get_indexes_for_write(table)
+
+        pk_column = current_state.get('primary_keys', {}).get(table)
+        pk_updated = pk_column in processed_updates if pk_column else False
         rows_actually_changed = 0
+
         for row in target_rows:
             row_index = rows.index(row)
-            rows_old_values[row_index] = {col: row.get(col) for col in processed_updates.keys()}
-        
-        # Apply updates to target rows
-        for row in target_rows:
+            old_values = {col: row.get(col) for col in processed_updates.keys()}
             row_changed = False
             for col, new_value in processed_updates.items():
                 if row[col] != new_value:
                     row_changed = True
                 row[col] = new_value
+
             if row_changed:
                 rows_actually_changed += 1
 
-        # Update indexes incrementally for updated columns
-        if table in current_state.get('indexes', {}):
-            # Get mutable indexes for this table
-            writable_indexes = self.get_indexes_for_write(table)
-            for col in processed_updates.keys():
-                if col in writable_indexes:
-                    # Use incremental update for each affected row
-                    for row in target_rows:
-                        row_index = rows.index(row)
-                        old_value = rows_old_values[row_index][col]
-                        new_value = row[col]
-                        
-                        # Only update if value actually changed
-                        if old_value != new_value:
-                            self.index_manager.update_index_incremental(
-                                table, col, row_index, old_value, new_value, writable_indexes
-                            )
+            if not row_changed:
+                continue
 
-        # Maintain primary key sort order if exists
-        if table in current_state.get('primary_keys', {}):
-            pk_column = current_state['primary_keys'][table]
-            
-            # Check if primary key column was updated
-            if pk_column in processed_updates:
-                # Primary key changed, need to re-sort and rebuild indexes
-                try:
-                    writable_table['rows'].sort(key=lambda x: x[pk_column])
-                    
-                    # Rebuild all indexes since row positions changed
-                    if table in current_state.get('indexes', {}):
-                        writable_indexes = self.get_indexes_for_write(table)
-                        for column_name in writable_indexes:
-                            index = {}
-                            for i, row in enumerate(rows):
-                                value = row.get(column_name)
-                                if value not in index:
-                                    index[value] = []
-                                index[value].append(i)
-                            writable_indexes[column_name] = index
-                except (KeyError, TypeError) as e:
-                    logger.warning(f"Could not sort by primary key {pk_column}: {e}")
+            if writable_indexes is not None:
+                for col in processed_updates.keys():
+                    if col not in writable_indexes:
+                        continue
+                    if old_values[col] == row[col]:
+                        continue
+                    self.index_manager.update_index_incremental(
+                        table, col, row_index, old_values[col], row[col], writable_indexes
+                    )
+
+            if pk_updated:
+                new_row_index = self._relocate_row_for_primary_key(rows, row, row_index, pk_column)
+                if writable_indexes is not None:
+                    self.index_manager.shift_index_positions_for_relocate(
+                        writable_indexes,
+                        row_index,
+                        new_row_index,
+                    )
 
         self.save_if_not_in_transaction()
         
@@ -385,25 +370,14 @@ class DMLExecutor(BaseExecutor):
         # Track count before deletion
         rows_deleted = len(rows_to_delete)
 
-        # Collect indices before deletion
-        deleted_indices = [rows.index(row) for row in rows_to_delete]
+        deleted_indices = sorted(rows.index(row) for row in rows_to_delete)
 
-        # Remove the rows (in reverse order to maintain indices)
-        for row in sorted(rows_to_delete, key=lambda r: rows.index(r), reverse=True):
-            rows.remove(row)
+        for row_index in reversed(deleted_indices):
+            del rows[row_index]
 
-        # For DELETE, rebuild indexes is simpler and more reliable than 
-        # trying to track shifts incrementally
         if table in current_state.get('indexes', {}):
             writable_indexes = self.get_indexes_for_write(table)
-            for column_name in writable_indexes:
-                index = {}
-                for i, row in enumerate(rows):
-                    value = row.get(column_name)
-                    if value not in index:
-                        index[value] = []
-                    index[value].append(i)
-                writable_indexes[column_name] = index
+            self.index_manager.shift_index_positions_for_delete(writable_indexes, deleted_indices)
 
         self.save_if_not_in_transaction()
         
