@@ -6,6 +6,7 @@ delegating to specialized managers and executors for different operations.
 """
 
 import logging
+import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from coredb.config import (
@@ -196,6 +197,8 @@ class Database:
             InvalidSQLStatementError: If query is invalid or unsupported
         """
         logger.debug(f"Executing SQL query: {query}")
+        start_time = time.perf_counter()
+        parsed = None
         
         try:
             parsed = self.parser.parse(query)
@@ -221,26 +224,25 @@ class Database:
             
             # Route to appropriate executor
             if isinstance(parsed, SelectQuery):
-                return self.query_executor.select(
+                result = self.query_executor.select(
                     parsed.table, parsed.columns, parsed.join_type, parsed.join_table,
                     parsed.join_condition, parsed.where_clause, parsed.order_by,
                     parsed.order_direction, parsed.limit, parsed.offset, plan=plan
                 )
             
             elif isinstance(parsed, InsertQuery):
-                return self.dml_executor.insert(parsed.table, parsed.columns, parsed.values, plan=plan)
+                result = self.dml_executor.insert(parsed.table, parsed.columns, parsed.values, plan=plan)
             
             elif isinstance(parsed, UpdateQuery):
-                return self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause, plan=plan)
+                result = self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause, plan=plan)
             
             elif isinstance(parsed, DeleteQuery):
-                return self.dml_executor.delete(parsed.table, parsed.where_clause, plan=plan)
+                result = self.dml_executor.delete(parsed.table, parsed.where_clause, plan=plan)
             
             elif isinstance(parsed, CreateTableQuery):
                 result = self.ddl_executor.create_table(parsed.table, parsed.columns)
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
-                return result
             
             elif isinstance(parsed, CreateIndexQuery):
                 current_state = self.transactions.get_current_state()
@@ -251,13 +253,11 @@ class Database:
                     self.storage.save()
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
-                return result
             
             elif isinstance(parsed, DropTableQuery):
                 result = self.ddl_executor.drop_table(parsed.table)
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
-                return result
             
             elif isinstance(parsed, DropIndexQuery):
                 current_state = self.transactions.get_current_state()
@@ -266,28 +266,82 @@ class Database:
                     self.storage.save()
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
-                return result
             
             elif isinstance(parsed, BeginTransactionQuery):
-                return self.transactions.begin_transaction()
+                result = self.transactions.begin_transaction()
             
             elif isinstance(parsed, CommitTransactionQuery):
-                return self.transactions.commit_transaction()
+                result = self.transactions.commit_transaction()
             
             elif isinstance(parsed, RollbackTransactionQuery):
-                return self.transactions.rollback_transaction()
+                result = self.transactions.rollback_transaction()
             
             elif isinstance(parsed, ExplainQuery):
-                return self._explain_query(parsed)
+                result = self._explain_query(parsed)
             
             else:
                 raise InvalidSQLStatementError("Unsupported SQL command", sql=query)
+
+            self._log_query_execution(query, parsed, start_time, success=True)
+            return result
                 
-        except SQLParserError as e:
-            # Re-raise with SQL context if not already present
-            if e.sql is None:
-                raise e.with_sql(query)
-            raise
+        except Exception as exc:
+            error_to_raise = exc
+            if isinstance(exc, SQLParserError) and exc.sql is None:
+                error_to_raise = exc.with_sql(query)
+
+            self._log_query_execution(query, parsed, start_time, success=False, error=error_to_raise)
+
+            if error_to_raise is exc:
+                raise
+            raise error_to_raise from exc
+
+    def _log_query_execution(
+        self,
+        query: str,
+        parsed_query: Optional[Any],
+        start_time: float,
+        success: bool,
+        error: Optional[Exception] = None,
+    ) -> None:
+        """Emit a structured debug log entry with query execution timing."""
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        operation = self._get_query_operation(query, parsed_query)
+        status = 'success' if success else 'error'
+        query_preview = self._query_preview(query)
+
+        logger.debug(
+            "SQL query completed [status=%s operation=%s duration_ms=%.3f sql=%s]",
+            status,
+            operation,
+            duration_ms,
+            query_preview,
+            extra={
+                'query_status': status,
+                'query_operation': operation,
+                'query_duration_ms': duration_ms,
+                'query_preview': query_preview,
+                'query_in_transaction': self.transactions.is_in_transaction(),
+                'query_error_type': type(error).__name__ if error else None,
+            },
+        )
+
+    def _get_query_operation(self, query: str, parsed_query: Optional[Any]) -> str:
+        """Return the SQL operation name for logging."""
+        if parsed_query is not None:
+            return type(parsed_query).__name__.removesuffix('Query').upper()
+
+        normalized = query.strip().split(None, 1)
+        if normalized:
+            return normalized[0].upper()
+        return 'UNKNOWN'
+
+    def _query_preview(self, query: str, limit: int = 120) -> str:
+        """Return a normalized single-line query preview for logging."""
+        normalized = ' '.join(query.split())
+        if len(normalized) <= limit:
+            return normalized
+        return f"{normalized[:limit - 3]}..."
     
     # Direct API methods for backward compatibility and convenience
     

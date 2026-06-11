@@ -73,6 +73,7 @@ The database is backed by MessagePack.
 - [X] **Query Plan Caching**: Cache parsed queries with LRU eviction to avoid repeated parsing overhead. Includes QueryPlanner, QueryPlanCache, parse cache, WHERE AST cache, EXPLAIN support, and hash join optimization.
 - [X] **Join Optimization**: Implement hash joins for equi-joins, sort-merge joins for large tables, and index-nested-loop joins when indexes exist. Query planner auto-selects strategy based on table sizes and available indexes.
 - [X] **Configuration Management**: Move hardcoded constants (e.g., batch insert limits, backup retention defaults) to a config file.
+- [X] **Structured Logging**: Add query execution timing. Debug logging exists across all components but lacks performance metrics.
 
 ## Improvements:
 ### Critical - Code Quality Issues
@@ -98,7 +99,6 @@ The database is backed by MessagePack.
   - `IndexManager` - index creation, updates, and primary key management
   - `TransactionManager` - transaction lifecycle with True Lazy Copy-On-Write
   - `TypeSystem`, `ConstraintValidator`, `SchemaValidator` - validation layer
-- [ ] **Structured Logging**: Add query execution timing. Debug logging exists across all components but lacks performance metrics.
 
 ### Medium Priority - Testing
 - [ ] **Test Coverage Expansion**: Add tests for edge cases (empty tables, NULL in indexes, concurrent transactions, large datasets).
