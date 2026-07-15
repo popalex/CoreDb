@@ -1,8 +1,17 @@
 # CoreDb
 
+> [!WARNING]
+> **CoreDb is an experimental, educational embedded database.** Its APIs and
+> on-disk MessagePack format may change without a migration path. Do not use it
+> for critical, irreplaceable, regulated, or production data. Keep independent
+> backups, and do not execute SQL assembled from untrusted input: parameterized
+> query binding is not implemented yet.
+
 ## Overview
 
-CoreDb is a simple in-memory database implemented in Python. It supports basic SQL operations such as `CREATE TABLE`, `INSERT`, `SELECT`, `UPDATE`, and `DELETE`. 
+CoreDb is a small embedded database implemented in Python for learning and
+experimentation. It supports basic SQL operations such as `CREATE TABLE`,
+`INSERT`, `SELECT`, `UPDATE`, and `DELETE`.
 
 ~~The database is backed by a JSON file for persistence.~~
 
