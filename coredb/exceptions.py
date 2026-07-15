@@ -117,6 +117,32 @@ class ConcurrentWriteError(Exception):
         )
 
 
+class DatabaseOwnershipError(RuntimeError):
+    """Raised when a database instance is used outside its owning context."""
+
+    def __init__(
+        self,
+        owner_pid: int,
+        owner_thread_id: int,
+        current_pid: int,
+        current_thread_id: int,
+    ):
+        self.owner_pid = owner_pid
+        self.owner_thread_id = owner_thread_id
+        self.current_pid = current_pid
+        self.current_thread_id = current_thread_id
+        if current_pid != owner_pid:
+            reason = "a different process"
+        else:
+            reason = "a different thread"
+        super().__init__(
+            f"Database instance belongs to process {owner_pid}, thread "
+            f"{owner_thread_id}, but was used from {reason} "
+            f"(process {current_pid}, thread {current_thread_id}). "
+            "Create a separate Database instance in each thread or process."
+        )
+
+
 class CorruptionError(SQLParserError):
     """Raised when database corruption is detected."""
     

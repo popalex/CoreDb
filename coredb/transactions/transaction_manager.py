@@ -9,11 +9,13 @@ being modified, and only on first mutation.
 
 import copy
 import logging
+import os
+import threading
 from contextlib import contextmanager
 from typing import Iterator
 from typing import Optional
 
-from ..exceptions import InvalidSQLStatementError
+from ..exceptions import DatabaseOwnershipError, InvalidSQLStatementError
 from ..result import TransactionResult
 from .lazy_state import LazyTablesDict, LazyIndexesDict
 
@@ -44,6 +46,21 @@ class TransactionManager:
         """
         self.storage = storage_engine
         self.transaction_stack = []  # Stack for nested transactions
+        self._owner_pid = os.getpid()
+        self._owner_thread_id = threading.get_ident()
+
+    def assert_owner(self) -> None:
+        """Reject use from a thread or process that did not create this manager."""
+        current_pid = os.getpid()
+        current_thread_id = threading.get_ident()
+        if (current_pid != self._owner_pid or
+                current_thread_id != self._owner_thread_id):
+            raise DatabaseOwnershipError(
+                owner_pid=self._owner_pid,
+                owner_thread_id=self._owner_thread_id,
+                current_pid=current_pid,
+                current_thread_id=current_thread_id,
+            )
     
     def begin_transaction(self) -> TransactionResult:
         """
@@ -53,6 +70,7 @@ class TransactionManager:
         Returns:
             TransactionResult with action='begin', success=True, and current depth
         """
+        self.assert_owner()
         logger.debug("Starting a new transaction (true lazy copy-on-write)")
         
         # Create a transaction layer — nothing is copied here
@@ -80,6 +98,7 @@ class TransactionManager:
         Raises:
             InvalidSQLStatementError: If no transaction is in progress
         """
+        self.assert_owner()
         if not self.transaction_stack:
             raise InvalidSQLStatementError("No transaction in progress")
 
@@ -240,6 +259,7 @@ class TransactionManager:
         Raises:
             InvalidSQLStatementError: If no transaction is in progress
         """
+        self.assert_owner()
         if not self.transaction_stack:
             raise InvalidSQLStatementError("No transaction in progress")
         
@@ -253,6 +273,7 @@ class TransactionManager:
     @contextmanager
     def statement_transaction(self) -> Iterator[None]:
         """Provide statement atomicity using an internal transaction layer."""
+        self.assert_owner()
         starting_depth = len(self.transaction_stack)
         self.begin_transaction()
         try:
@@ -287,6 +308,7 @@ class TransactionManager:
         Returns:
             Dictionary containing current tables, indexes, index_names, and primary_keys
         """
+        self.assert_owner()
         if self.transaction_stack:
             return self._create_lazy_state_proxy()
         else:
@@ -352,6 +374,7 @@ class TransactionManager:
         Raises:
             InvalidSQLStatementError: If table doesn't exist
         """
+        self.assert_owner()
         if not self.transaction_stack:
             # Not in transaction — return storage table directly
             if table_name not in self.storage.tables:
@@ -390,6 +413,7 @@ class TransactionManager:
         Returns:
             Deep-copied indexes dict for this table (safe to mutate), or empty dict
         """
+        self.assert_owner()
         if not self.transaction_stack:
             if table_name not in self.storage.indexes:
                 self.storage.indexes[table_name] = {}
@@ -466,6 +490,7 @@ class TransactionManager:
         Returns:
             True if in transaction, False otherwise
         """
+        self.assert_owner()
         return len(self.transaction_stack) > 0
     
     # =========================================================================
@@ -480,6 +505,7 @@ class TransactionManager:
             table_name: Name of the table
             table_schema: Table schema dictionary
         """
+        self.assert_owner()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_tables'][table_name] = table_schema
@@ -493,6 +519,7 @@ class TransactionManager:
         Args:
             table_name: Name of the table
         """
+        self.assert_owner()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_tables'][table_name] = {'__deleted__': True}
@@ -509,6 +536,7 @@ class TransactionManager:
             column_name: Name of the column
             index_data: Index data dictionary
         """
+        self.assert_owner()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             if table_name not in current_txn['modified_indexes']:
@@ -534,6 +562,7 @@ class TransactionManager:
             table_name: Name of the table
             column_name: Name of the column
         """
+        self.assert_owner()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_index_names'][index_name] = (table_name, column_name)
@@ -548,6 +577,7 @@ class TransactionManager:
             table_name: Name of the table
             column_name: Name of the primary key column
         """
+        self.assert_owner()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_primary_keys'][table_name] = column_name

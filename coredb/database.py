@@ -196,6 +196,7 @@ class Database:
         Raises:
             InvalidSQLStatementError: If query is invalid or unsupported
         """
+        self.transactions.assert_owner()
         logger.debug(f"Executing SQL query: {query}")
         start_time = time.perf_counter()
         parsed = None
