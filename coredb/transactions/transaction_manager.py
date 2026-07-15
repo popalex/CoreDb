@@ -88,7 +88,7 @@ class TransactionManager:
             # publishing it or removing the transaction layer.
             candidate_state = self._build_candidate_storage_state(current_state)
             self.storage.save_state(candidate_state)
-            self.storage.set_state(candidate_state)
+            self._apply_modifications_to_storage(current_state)
             self.transaction_stack.pop()
             logger.debug("Outermost transaction committed and saved to disk")
         else:
@@ -114,17 +114,28 @@ class TransactionManager:
             if table_data.get('__deleted__', False):
                 self.storage.tables.pop(table_name, None)
             else:
-                self.storage.tables[table_name] = table_data
+                existing_table = self.storage.tables.get(table_name)
+                if isinstance(existing_table, dict):
+                    existing_table.clear()
+                    existing_table.update(table_data)
+                else:
+                    self.storage.tables[table_name] = table_data
         
         # Apply modified indexes
         for table_name, table_indexes in txn_state.get('modified_indexes', {}).items():
             if not table_indexes:
                 self.storage.indexes.pop(table_name, None)
             else:
-                if table_name not in self.storage.indexes:
-                    self.storage.indexes[table_name] = {}
+                existing_indexes = self.storage.indexes.setdefault(table_name, {})
+                for column_name in set(existing_indexes) - set(table_indexes):
+                    existing_indexes.pop(column_name)
                 for column_name, index_data in table_indexes.items():
-                    self.storage.indexes[table_name][column_name] = index_data
+                    existing_index = existing_indexes.get(column_name)
+                    if isinstance(existing_index, dict):
+                        existing_index.clear()
+                        existing_index.update(index_data)
+                    else:
+                        existing_indexes[column_name] = index_data
         
         # Apply modified index names
         for index_name, index_info in txn_state.get('modified_index_names', {}).items():
@@ -187,17 +198,26 @@ class TransactionManager:
         """
         # Merge modified tables (deep copy to parent's modified set)
         for table_name, table_data in child_state.get('modified_tables', {}).items():
-            parent_state['modified_tables'][table_name] = copy.deepcopy(table_data)
+            copied_table = copy.deepcopy(table_data)
+            existing_table = parent_state['modified_tables'].get(table_name)
+            if isinstance(existing_table, dict):
+                existing_table.clear()
+                existing_table.update(copied_table)
+            else:
+                parent_state['modified_tables'][table_name] = copied_table
         
         # Merge modified indexes
         for table_name, table_indexes in child_state.get('modified_indexes', {}).items():
             if not table_indexes:
                 parent_state['modified_indexes'][table_name] = {}
             else:
-                if table_name not in parent_state['modified_indexes']:
-                    parent_state['modified_indexes'][table_name] = {}
-                for column_name, index_data in table_indexes.items():
-                    parent_state['modified_indexes'][table_name][column_name] = copy.deepcopy(index_data)
+                copied_indexes = copy.deepcopy(table_indexes)
+                existing_indexes = parent_state['modified_indexes'].get(table_name)
+                if isinstance(existing_indexes, dict):
+                    existing_indexes.clear()
+                    existing_indexes.update(copied_indexes)
+                else:
+                    parent_state['modified_indexes'][table_name] = copied_indexes
         
         # Merge modified index names
         for index_name, index_info in child_state.get('modified_index_names', {}).items():
