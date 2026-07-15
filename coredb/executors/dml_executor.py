@@ -91,14 +91,27 @@ class DMLExecutor(BaseExecutor):
                 f"Batch insert exceeds the maximum limit of {self.max_batch_size} rows"
             )
 
-        for value in values:
-            self.insert_row(table, columns, value, save=False)
-        
-        self.save_if_not_in_transaction()
+        with self.transactions.statement_transaction():
+            for value in values:
+                self._insert_row(table, columns, value, save=False)
+            self.constraint_validator.validate_table(table, self.get_current_state())
         
         return InsertResult(rows_affected=len(values))
     
-    def insert_row(self, table: str, columns: List = None, values: List = [], save: bool = True):
+    def insert_row(self, table: str, columns: List = None, values: Optional[List] = None,
+                   save: bool = True):
+        """Insert one row atomically."""
+        row_values = [] if values is None else values
+        if not save:
+            # Backward-compatible low-level staging behavior.  Normal SQL and
+            # batch paths use the private helper inside statement_transaction.
+            return self._insert_row(table, columns, row_values, save=False)
+        with self.transactions.statement_transaction():
+            self._insert_row(table, columns, row_values, save=False)
+            self.constraint_validator.validate_table(table, self.get_current_state())
+
+    def _insert_row(self, table: str, columns: List = None,
+                    values: Optional[List] = None, save: bool = True):
         """
         Insert a row into the specified table with proper type casting and constraint validation.
         
@@ -108,6 +121,7 @@ class DMLExecutor(BaseExecutor):
             values: List of values to insert
             save: Whether to persist changes to disk
         """
+        values = [] if values is None else values
         current_state = self.get_current_state()
 
         if table not in current_state['tables']:
@@ -189,6 +203,12 @@ class DMLExecutor(BaseExecutor):
     
     def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None,
               plan: Optional['UpdatePlan'] = None) -> UpdateResult:
+        """Update rows atomically."""
+        with self.transactions.statement_transaction():
+            return self._update(table, set_clause, where_clause, plan)
+
+    def _update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None,
+                plan: Optional['UpdatePlan'] = None) -> UpdateResult:
         """
         Updates rows in the specified table with proper type casting and constraint validation.
 
@@ -317,12 +337,18 @@ class DMLExecutor(BaseExecutor):
                         new_row_index,
                     )
 
-        self.save_if_not_in_transaction()
+        self.constraint_validator.validate_table(table, self.get_current_state())
         
         return UpdateResult(rows_affected=rows_actually_changed, rows_matched=len(target_rows))
     
     def delete(self, table: str, where_clause: str, 
               plan: Optional['DeletePlan'] = None) -> DeleteResult:
+        """Delete rows atomically."""
+        with self.transactions.statement_transaction():
+            return self._delete(table, where_clause, plan)
+
+    def _delete(self, table: str, where_clause: str,
+                plan: Optional['DeletePlan'] = None) -> DeleteResult:
         """
         Deletes rows from the specified table.
 
@@ -379,6 +405,4 @@ class DMLExecutor(BaseExecutor):
             writable_indexes = self.get_indexes_for_write(table)
             self.index_manager.shift_index_positions_for_delete(writable_indexes, deleted_indices)
 
-        self.save_if_not_in_transaction()
-        
         return DeleteResult(rows_affected=rows_deleted)

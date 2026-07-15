@@ -84,3 +84,30 @@ class ConstraintValidator:
         
         if pk_value in existing_pk_values:
             raise IntegrityError(f"Primary key violation: value '{pk_value}' already exists in column {pk_column}")
+
+    def validate_table(self, table: str, current_state: dict) -> None:
+        """Validate all row constraints against a complete candidate table."""
+        table_data = current_state['tables'][table]
+        rows = table_data['rows']
+
+        for column in table_data['columns']:
+            column_name = column['name']
+            values = [row.get(column_name) for row in rows]
+            if column.get('not_null') and any(value is None for value in values):
+                raise InvalidSQLStatementError(f"Column {column_name} cannot be NULL")
+            if column.get('unique'):
+                non_null_values = [value for value in values if value is not None]
+                if len(non_null_values) != len(set(non_null_values)):
+                    raise IntegrityError(
+                        f"UNIQUE constraint violated for column {column_name}"
+                    )
+
+        primary_key = current_state.get('primary_keys', {}).get(table)
+        if primary_key is not None:
+            primary_key_values = [row.get(primary_key) for row in rows]
+            if any(value is None for value in primary_key_values):
+                raise IntegrityError(f"Primary key {primary_key} cannot be NULL")
+            if len(primary_key_values) != len(set(primary_key_values)):
+                raise IntegrityError(
+                    f"Primary key violation: duplicate value in column {primary_key}"
+                )

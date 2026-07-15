@@ -9,6 +9,8 @@ being modified, and only on first mutation.
 
 import copy
 import logging
+from contextlib import contextmanager
+from typing import Iterator
 from typing import Optional
 
 from ..exceptions import InvalidSQLStatementError
@@ -247,6 +249,27 @@ class TransactionManager:
         logger.debug(f"Transaction rolled back, stack depth: {depth}")
         
         return TransactionResult(action='rollback', success=True, transaction_depth=depth)
+
+    @contextmanager
+    def statement_transaction(self) -> Iterator[None]:
+        """Provide statement atomicity using an internal transaction layer."""
+        starting_depth = len(self.transaction_stack)
+        self.begin_transaction()
+        try:
+            yield
+        except BaseException:
+            self.rollback_transaction()
+            raise
+
+        try:
+            self.commit_transaction()
+        except BaseException:
+            # A failed outer persistence attempt deliberately leaves its layer
+            # active so an explicit COMMIT can be retried. For an implicit
+            # statement transaction, discard that unpublished layer instead.
+            if len(self.transaction_stack) > starting_depth:
+                self.rollback_transaction()
+            raise
 
     # =========================================================================
     # State Access — True Lazy Copy-On-Write
