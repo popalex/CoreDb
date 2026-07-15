@@ -6,7 +6,6 @@ on schema changes.
 """
 
 import logging
-import re
 from collections import OrderedDict
 from typing import Optional
 
@@ -145,24 +144,15 @@ class QueryPlanCache:
         logger.debug("Query plan cache cleared")
     
     def _normalize_sql(self, sql: str) -> str:
+        """Return a cache key without changing quoted values.
+
+        Query plans currently contain bound literal values in their parsed
+        WHERE AST. Until plans and values are separated, even keyword case or
+        whitespace normalization can accidentally rewrite a quoted literal and
+        alias two semantically different statements. Preserve the statement
+        exactly apart from irrelevant surrounding whitespace.
         """
-        Normalize SQL for consistent cache keys.
-        
-        Args:
-            sql: Raw SQL string
-            
-        Returns:
-            Normalized SQL string
-        """
-        # Collapse whitespace
-        normalized = re.sub(r'\s+', ' ', sql)
-        # Strip leading/trailing whitespace and semicolons
-        normalized = normalized.strip().rstrip(';')
-        # Lowercase keywords (but preserve case in string literals)
-        # For simplicity, we lowercase everything - alternative is more complex parsing
-        normalized = normalized.lower()
-        
-        return normalized
+        return sql.strip()
     
     @property
     def schema_version(self) -> int:
