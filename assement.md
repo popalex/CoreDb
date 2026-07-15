@@ -475,6 +475,180 @@ The open aggregate, GROUP BY, foreign-key, plugin, JSON, and advanced-caching ro
 7. **Reintroduce plan caching after parameter binding.** Cache structure, never literal-bound ASTs.
 8. **Package and version the library.** Add `pyproject.toml`, compatibility fixtures, CI across supported OSes, and documented limits.
 
+## ACID compliance implementation plan
+
+CoreDb should not claim generic “ACID compliance” yet. The initial verifiable
+target should be narrower and explicit:
+
+> Every autocommit statement and explicit transaction is atomic, preserves all
+> declared database invariants, executes at serializable isolation, and remains
+> committed after process or power failure when used on a supported local
+> filesystem.
+
+Network filesystems, copied live files, storage hardware that lies about flush
+completion, and unsupported operating systems must remain outside that guarantee
+until independently tested. Backups and checksums improve recovery but are not a
+substitute for any ACID property.
+
+### Current position
+
+| Property | Current foundation | Work still required before claiming it |
+|---|---|---|
+| Atomicity | Modifying statements build candidate state; outer commits persist before publishing; failed commits remain rollbackable | Route every DDL/DML path through one unit of work, define nested/savepoint semantics, and prove failure behavior at every mutation and persistence boundary |
+| Consistency | Types, primary keys, UNIQUE/NOT NULL constraints, and rebuilt indexes are validated in several execution paths | Centralize whole-candidate validation, strictly validate/version loaded state, make migrations transactional, and eliminate direct mutable-state escape hatches |
+| Isolation | File revisions reject stale writers instead of silently losing data | Declare an isolation level and enforce one lock/snapshot lifetime from transaction start through commit/rollback; add history-based multiprocess anomaly tests |
+| Durability | Commit writes a same-directory temporary file, fsyncs it, atomically replaces the database, and attempts directory fsync | Define the exact commit point and indeterminate-outcome error, stop treating required sync failures as warnings, add crash/power-loss testing, and state filesystem/OS guarantees |
+
+### Phase 0 — specify transaction semantics
+
+Before changing storage code, write an executable transaction specification:
+
+1. Define autocommit, explicit transactions, nested transactions, read-only
+   transactions, savepoints, and DDL transaction behavior.
+2. Select **serializable** as the initial isolation level. Coarse serialization
+   is acceptable; correctness is more valuable than early write concurrency.
+3. Define commit outcomes as `committed`, `not_committed`, or `indeterminate`.
+   Never report a definite failure after the durable commit point may have been
+   crossed.
+4. Define process/thread connection ownership, lock timeout behavior, and what
+   happens after a process fork or connection failure.
+5. Document which local filesystems and operating systems provide the initial
+   durability guarantee.
+
+Deliverable: a transaction-semantics document plus black-box tests that express
+each guarantee without depending on internal dictionaries.
+
+### Phase 1 — one atomic unit-of-work path
+
+Introduce a single internal `UnitOfWork`/candidate-state path used by every
+mutating SQL and direct Python operation:
+
+1. Start from one immutable base revision.
+2. Apply all row, schema, index-catalog, and constraint changes only to private
+   candidate state.
+3. Validate the complete candidate, including cross-row UNIQUE/primary-key
+   rules, before persistence.
+4. Persist the candidate once. Publish it to live memory only after a definite
+   durable success.
+5. On any pre-commit exception, discard the candidate and preserve both the
+   published in-memory state and the on-disk state.
+6. Implement statement savepoints inside explicit transactions so a failed
+   statement cannot partially mutate its surrounding transaction.
+7. Replace mutable `db.storage` state exposure with read-only snapshots and a
+   narrow administrative API.
+
+Nested transactions should initially be documented savepoints, not independent
+durable transactions. Only the outer transaction may publish a commit.
+
+### Phase 2 — enforce serializable isolation
+
+Use a deliberately simple locking model for the first ACID release:
+
+1. At the outermost `BEGIN`, acquire the database transaction lock and reload
+   the newest committed revision before exposing the snapshot.
+2. Hold that lock until outermost `COMMIT` or `ROLLBACK`; nested savepoints must
+   not acquire a second OS lock.
+3. For autocommit, hold the same lock across reload, validation, mutation, and
+   durable publication—not only across the final file replacement.
+4. Define reads during a writer transaction. The simplest serializable model is
+   to use the same exclusive transaction lock for all explicit transactions and
+   autocommit statements. It sacrifices concurrency but prevents dirty reads,
+   non-repeatable reads, phantoms, write skew, and lost updates.
+5. Make lock ownership exception-safe and release it during connection close,
+   rollback, cancellation, and orderly shutdown. OS process exit must also
+   release the kernel lock.
+6. Keep persisted revisions as corruption/stale-state guards, even when locking
+   should prevent ordinary revision conflicts.
+
+Only introduce shared read locks or MVCC after the coarse serializable model
+passes the full correctness suite. Lock upgrades should be avoided because they
+create preventable deadlock paths.
+
+### Phase 3 — make the commit protocol crash-durable
+
+Retain full-snapshot/shadow-file commits for the first implementation; this
+matches the existing architecture and is easier to verify than adding a WAL
+prematurely. The protocol should be:
+
+1. Serialize a versioned candidate containing format version, monotonically
+   increasing revision, transaction ID, schema version, and checksum.
+2. Create the temporary file in the database directory with restrictive
+   permissions.
+3. Write all bytes, flush Python buffers, and require successful file `fsync`
+   (or the documented platform equivalent).
+4. Re-read and validate that exact temporary file.
+5. Atomically replace the database file. This operation is the logical commit
+   point.
+6. Require successful directory metadata sync on platforms where it is needed.
+   If the replace succeeded but final sync outcome is unknown, raise a typed
+   `IndeterminateCommitError` containing the transaction ID and do not retry the
+   transaction automatically.
+7. On startup, validate the committed revision and deterministically choose the
+   newest complete state. Never silently restore an older backup over a valid
+   newer commit.
+
+Offer explicit durability modes only if needed: `FULL` should be the documented
+ACID default; any reduced-sync mode must be named and documented as not
+crash-durable. The mandatory-backup policy is separate from commit durability.
+
+### Phase 4 — versioned state and transactional migrations
+
+1. Add independent envelope, payload-format, and logical schema versions.
+2. Strictly validate all required fields, types, revision monotonicity, table
+   schemas, and row shapes before state becomes visible.
+3. Store derived indexes as rebuildable metadata rather than authoritative
+   state, then validate rebuilt indexes against rows.
+4. Implement ordered, idempotent migrations that operate on a disposable copy
+   and publish through the same durable commit protocol.
+5. Require a verified pre-migration copy and post-migration reopen/invariant
+   check. Failed migrations must leave the original generation untouched.
+6. Maintain compatibility fixtures for every released format.
+
+### Phase 5 — prove each ACID property
+
+Required acceptance tests:
+
+- **Atomicity:** inject failures before and after every serialization, write,
+  flush, replace, directory-sync, validation, and publication boundary. After
+  restart, observe exactly the old or new complete state—never a mixture.
+- **Consistency:** use property-based state-machine tests over CRUD, DDL,
+  constraints, indexes, nested savepoints, and reopen cycles. Validate every
+  committed state against a simple reference model.
+- **Isolation:** record concurrent multiprocess histories and verify
+  serializability/linearizability. Cover dirty reads, non-repeatable reads,
+  phantoms, lost updates, write skew, uniqueness races, timeouts, and process
+  death while holding a transaction.
+- **Durability:** terminate writer subprocesses at deterministic commit barriers
+  and reopen from a fresh process. Add VM/filesystem power-cut tests where
+  feasible; monkeypatched `fsync` tests alone do not prove durability.
+- **Recovery:** corrupt or truncate the live file, temporary files, manifest,
+  and backups independently. Recovery must be deterministic, revision-aware,
+  locked, idempotent, and observable.
+- **Compatibility:** open every historical format fixture with every supported
+  migration path and reject unsupported future formats clearly.
+
+Run the suite repeatedly on every supported OS/filesystem combination. Windows
+or macOS cannot be advertised as durability-supported while their lock and
+flush paths are skipped in CI.
+
+### Phase 6 — release gate and later scalability
+
+Do not publish an ACID claim until:
+
+1. Transaction and crash guarantees are documented in the public API.
+2. Every acceptance test above is mandatory and green in CI.
+3. Failure outcomes use stable, typed exceptions and are observable in logs
+   without exposing SQL literals or data.
+4. Release artifacts, old-format fixtures, upgrades, downgrade rejection, and
+   recovery are tested from installed wheels.
+5. Independent review confirms that the implementation matches the documented
+   commit point and isolation model.
+
+After this coarse-locking release is correct, measure contention. If workloads
+justify more concurrency, introduce WAL plus MVCC as a separate architecture
+project with the same history-based tests. Do not weaken isolation implicitly;
+new levels should be explicit API choices with documented anomalies.
+
 ## Prioritized action plan
 
 ### Fix immediately
