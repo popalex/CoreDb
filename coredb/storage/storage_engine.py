@@ -25,7 +25,7 @@ from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
-from ..exceptions import CorruptionError
+from ..exceptions import ConcurrentWriteError, CorruptionError
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,8 @@ class StorageEngine:
             enable_checksums: Add/verify checksums for integrity
             auto_recover: Attempt auto-recovery on corruption detection
         """
-        self.filename = filename
+        # All aliases of the same database must share one lock file.
+        self.filename = os.path.realpath(os.path.abspath(filename))
         self.lock_timeout = lock_timeout
         self.use_locking = use_locking
         self.enable_backups = enable_backups
@@ -74,6 +75,7 @@ class StorageEngine:
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        self.revision = 0
         
         # Initialize corruption detection managers
         self.checksum_manager = ChecksumManager()
@@ -112,6 +114,7 @@ class StorageEngine:
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        self.revision = 0
     
     def _load_from_file(self):
         """
@@ -181,6 +184,7 @@ class StorageEngine:
             self.tables = state.get('tables', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
+            self.revision = self._validate_revision(state.get('revision', 0))
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             logger.debug(f"Database loaded from {self.filename}")
             
@@ -228,6 +232,15 @@ class StorageEngine:
         Uses atomic write pattern: write to temp file, then rename.
         This prevents partial writes from corrupting the database.
         """
+        persisted_revision = self._read_persisted_revision()
+        if persisted_revision != self.revision:
+            raise ConcurrentWriteError(
+                self.filename,
+                expected_revision=self.revision,
+                actual_revision=persisted_revision,
+            )
+        next_revision = self.revision + 1
+
         # Create backup before save if enabled
         if self.enable_backups and os.path.exists(self.filename):
             try:
@@ -246,7 +259,8 @@ class StorageEngine:
             # defaults.  Keep the field for backward-compatible payload shape.
             'indexes': {},
             'index_names': source.get('index_names', {}),
-            'primary_keys': source.get('primary_keys', {})
+            'primary_keys': source.get('primary_keys', {}),
+            'revision': next_revision,
         }
         msgpack_data = msgpack.packb(data, use_bin_type=True)
         
@@ -275,6 +289,7 @@ class StorageEngine:
             # already published the file and reporting a failed commit would
             # leave the caller with an ambiguous outcome.
             self._fsync_directory(dir_path)
+            self.revision = next_revision
 
             logger.debug(f"Database saved to {self.filename}")
         except Exception:
@@ -313,7 +328,8 @@ class StorageEngine:
             'tables': self.tables,
             'indexes': self.indexes,
             'index_names': self.index_names,
-            'primary_keys': self.primary_keys
+            'primary_keys': self.primary_keys,
+            'revision': self.revision,
         }
     
     def set_state(self, state: dict):
@@ -327,6 +343,49 @@ class StorageEngine:
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})
         self.primary_keys = state.get('primary_keys', {})
+        if 'revision' in state:
+            self.revision = self._validate_revision(state['revision'])
+
+    def _read_persisted_revision(self) -> int:
+        """Read the current on-disk revision while the caller owns the write lock."""
+        if not os.path.exists(self.filename):
+            return 0
+
+        with open(self.filename, 'rb') as file:
+            file_content = file.read()
+
+        # An empty path created by tempfile is equivalent to a not-yet-created
+        # database for a fresh StorageEngine. A previously loaded engine has a
+        # non-zero revision and will still detect truncation as a conflict.
+        if not file_content:
+            return 0
+
+        data = file_content
+        if self.checksum_manager.has_checksum_header(file_content):
+            data, is_valid = self.checksum_manager.extract_and_verify(file_content)
+            if not is_valid:
+                raise CorruptionError(
+                    f"Database corruption detected: {self.filename}",
+                    file_path=self.filename,
+                )
+
+        try:
+            state = msgpack.unpackb(data, raw=False, strict_map_key=False)
+        except (ValueError, msgpack.exceptions.ExtraData) as exc:
+            raise CorruptionError(
+                f"Cannot read database revision: {exc}",
+                file_path=self.filename,
+            ) from exc
+        return self._validate_revision(state.get('revision', 0))
+
+    def _validate_revision(self, revision: object) -> int:
+        """Validate persisted optimistic-concurrency metadata."""
+        if type(revision) is not int or revision < 0:
+            raise CorruptionError(
+                f"Invalid database revision: {revision!r}",
+                file_path=self.filename,
+            )
+        return revision
 
     def _rebuild_indexes(self, legacy_indexes: dict) -> dict:
         """Rebuild persisted indexes from authoritative rows and definitions.
