@@ -46,16 +46,17 @@ and this status does not imply that the project is production-ready.
 | H3 — algorithm-dependent JOIN results | ✅ Done | `f141915` | NULL, wildcard, ambiguity, and empty-side JOIN regressions |
 | Transactional index deletion noted in section 6 | ✅ Done | `2f6852c` | Drop-one-of-several-indexes transaction test |
 | H4a — quote-aware typed tokenizer foundation | ✅ Done | `e80dafc`, `4cdf09c` | Typed token, literal-preservation, escaping, source-span, placeholder, malformed-input, and statement-boundary tests |
-| H4b — AST parsing, binding, and parameterized execution | ⏳ Open | — | The tokenizer is not yet connected to execution; required before accepting untrusted SQL input |
+| H4b — typed scalar AST and tokenized INSERT parsing | ✅ Done | `1dcf9a7`, `451881a` | Typed literals/placeholders, quoted values and identifiers, multi-row input, exact cache keys, malformed tails, and execution regressions |
+| H4c — remaining AST parsing, binding, and parameterized execution | ⏳ Open | — | INSERT placeholders remain unbound and other statements still use regex parsing; required before accepting untrusted SQL input |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
 
-Latest post-remediation verification: **775 tests passed, 1 platform-specific
+Latest post-remediation verification: **799 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
-typed tokenizer foundation is complete, but AST parsing and parameter binding,
-mandatory-backup policy, format migrations, and the other open findings in this
-assessment remain production blockers.
+tokenizer and typed INSERT AST path are complete, but parameter binding and the
+remaining statement migrations, mandatory-backup policy, format migrations,
+and the other open findings in this assessment remain production blockers.
 
 ## 2. Critical and high-priority issues
 
@@ -171,10 +172,11 @@ The current atomic rename protects against some partial writes but, without fsyn
 
 ### H4. Regex SQL parsing is unsafe and cannot support reliable binding
 
-**Remediation status:** The standalone quote-aware tokenizer is complete and
-covered by focused tests. The active parser still uses the regex paths described
-below; adopting the token stream in a typed AST parser and adding structural
-parameter binding remain open.
+**Remediation status:** INSERT now consumes the quote-aware token stream and
+produces typed literal or positional-placeholder nodes. Literal-only INSERTs
+execute through that AST path; placeholders are rejected as unbound until the
+binder exists. UPDATE, SELECT, DELETE, DDL, and WHERE parsing still use the regex
+paths described below, and structural parameter binding remains open.
 
 - **Severity:** High
 - **Classification:** Confirmed correctness and security risk
