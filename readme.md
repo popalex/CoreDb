@@ -265,8 +265,9 @@ except ConcurrentWriteError:
 ```
 
 An explicit transaction remains active after a revision conflict so it can be
-inspected and rolled back. A single `Database` object must not be shared across
-threads or inherited across `fork()`; that ownership enforcement remains open.
+inspected and rolled back. A `Database` and its storage/transaction components
+are bound to their creator process and thread. Cross-thread or post-`fork()` use
+raises `DatabaseOwnershipError`; create a separate instance in each owner.
 
 ### Backup Management
 
@@ -277,20 +278,30 @@ When `enable_backups=True`, CoreDb creates timestamped backups before every writ
 db.execute("INSERT INTO users VALUES (1, 'Alice', 'alice@example.com')")
 # Creates backup: mydata.db.backup.20260109_143022
 
-# List available backups
-backups = db.storage.backup_manager.list_backups()
+# List available backups (newest first)
+database_file = db.storage.filename
+backups = db.storage.backup_manager.list_backups(database_file)
 for backup in backups:
-    print(f"{backup['filename']}: {backup['size_bytes']} bytes, {backup['timestamp']}")
+    print(backup)
 
 # Manually create a backup
-backup_path = db.storage.backup_manager.create_backup()
+backup_path = db.storage.backup_manager.create_backup(database_file)
 print(f"Backup created: {backup_path}")
 
-# Restore from specific backup
-db.storage.backup_manager.restore_from_backup('mydata.db.backup.20260109_143022')
+# Validate and atomically restore a specific backup
+db.storage.recovery_manager.restore_from_backup(backup_path, database_file)
 ```
 
 **Retention Policy**: When backup count exceeds `backup_retention`, oldest backups are automatically deleted. Set `backup_retention=0` for unlimited backups (not recommended for production).
+
+Recovery candidates are checksum-verified when applicable and must deserialize
+to a valid CoreDb state. Restore writes a same-directory temporary file, fsyncs
+it, revalidates that exact candidate, and replaces the database atomically under
+an exclusive lock. The damaged file is preserved with a `.corrupted.*` suffix.
+
+**Current policy limitation**: failure to create an automatic pre-write backup
+is logged and the database write continues. Deployments that require every write
+to have a confirmed backup must treat this as an unresolved production blocker.
 
 ### Corruption Detection
 
