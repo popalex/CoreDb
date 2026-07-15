@@ -172,11 +172,16 @@ class StorageEngine:
                 data = file_content
             
             # Deserialize MessagePack
-            state = msgpack.unpackb(data, raw=False)
+            # Legacy files persisted index values as MessagePack map keys.  Those
+            # keys may be integers, floats, booleans, or None, so they cannot be
+            # decoded with msgpack's default strict_map_key=True setting.  Index
+            # contents are derived data and are rebuilt below from rows and
+            # index_names rather than trusted from the file.
+            state = msgpack.unpackb(data, raw=False, strict_map_key=False)
             self.tables = state.get('tables', {})
-            self.indexes = state.get('indexes', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
+            self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             logger.debug(f"Database loaded from {self.filename}")
             
         except msgpack.exceptions.ExtraData as e:
@@ -207,7 +212,7 @@ class StorageEngine:
                 self._save_to_file()
         else:
             self._save_to_file()
-    
+
     def _save_to_file(self):
         """
         Internal method to save data to file with backup and checksum.
@@ -226,7 +231,11 @@ class StorageEngine:
         # Serialize to MessagePack
         data = {
             'tables': self.tables,
-            'indexes': self.indexes,
+            # Index contents are derived from rows and index_names.  Persisting
+            # them duplicated data, coupled the format to row positions, and
+            # made numeric index keys impossible to load with safe MessagePack
+            # defaults.  Keep the field for backward-compatible payload shape.
+            'indexes': {},
             'index_names': self.index_names,
             'primary_keys': self.primary_keys
         }
@@ -262,7 +271,7 @@ class StorageEngine:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
             raise
-    
+
     def get_state(self) -> dict:
         """
         Get current database state as a dictionary.
@@ -288,3 +297,44 @@ class StorageEngine:
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})
         self.primary_keys = state.get('primary_keys', {})
+
+    def _rebuild_indexes(self, legacy_indexes: dict) -> dict:
+        """Rebuild persisted indexes from authoritative rows and definitions.
+
+        Older files may not contain ``index_names``.  In that case retain their
+        decoded index data so they remain readable; the next schema operation
+        can register definitions and future saves will omit derived contents.
+        """
+        if not self.index_names:
+            return legacy_indexes
+
+        rebuilt = {}
+        for index_name, index_info in self.index_names.items():
+            if not isinstance(index_info, (list, tuple)) or len(index_info) != 2:
+                raise CorruptionError(
+                    f"Invalid index definition for {index_name}: {index_info!r}",
+                    file_path=self.filename,
+                )
+
+            table_name, column_name = index_info
+            table = self.tables.get(table_name)
+            if table is None:
+                raise CorruptionError(
+                    f"Index {index_name} references missing table {table_name}",
+                    file_path=self.filename,
+                )
+
+            columns = {column.get('name') for column in table.get('columns', [])}
+            if column_name not in columns:
+                raise CorruptionError(
+                    f"Index {index_name} references missing column "
+                    f"{table_name}.{column_name}",
+                    file_path=self.filename,
+                )
+
+            column_index = rebuilt.setdefault(table_name, {}).setdefault(column_name, {})
+            for row_position, row in enumerate(table.get('rows', [])):
+                value = row.get(column_name)
+                column_index.setdefault(value, []).append(row_position)
+
+        return rebuilt

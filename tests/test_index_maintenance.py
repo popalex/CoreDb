@@ -16,6 +16,32 @@ from coredb.exceptions import InvalidSQLStatementError
 DB_NAME = 'test_index_maintenance.db'
 
 
+@pytest.mark.parametrize("values", [
+    (1, 2, 3),
+    (None, 1, None),
+    (True, False, True),
+    (1.5, 2.5, 1.5),
+])
+def test_indexed_scalar_values_survive_restart(tmp_path, values):
+    """Derived index keys must not make a persisted database unloadable."""
+    db_path = tmp_path / "indexed_restart.db"
+    db = Database(str(db_path), enable_backups=False)
+    value_type = "bool" if isinstance(values[0], bool) else (
+        "float" if any(isinstance(value, float) for value in values if value is not None)
+        else "int"
+    )
+    db.execute(f"CREATE TABLE items (id int, value {value_type})")
+    for row_id, value in enumerate(values):
+        literal = "NULL" if value is None else str(value)
+        db.execute(f"INSERT INTO items VALUES ({row_id}, {literal})")
+    db.execute("CREATE INDEX idx_value ON items(value)")
+
+    reopened = Database(str(db_path), enable_backups=False)
+
+    assert reopened.execute("SELECT * FROM items").row_count == len(values)
+    assert "value" in reopened.storage.indexes["items"]
+
+
 @pytest.fixture
 def db():
     """Create a fresh database for each test."""
