@@ -213,7 +213,15 @@ class StorageEngine:
         else:
             self._save_to_file()
 
-    def _save_to_file(self):
+    def save_state(self, state: dict) -> None:
+        """Durably persist a candidate state without publishing it in memory."""
+        if self.use_locking:
+            with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
+                self._save_to_file(state)
+        else:
+            self._save_to_file(state)
+
+    def _save_to_file(self, state: Optional[dict] = None):
         """
         Internal method to save data to file with backup and checksum.
         
@@ -229,15 +237,16 @@ class StorageEngine:
                 logger.warning(f"Backup creation failed (continuing with save): {e}")
         
         # Serialize to MessagePack
+        source = state if state is not None else self.get_state()
         data = {
-            'tables': self.tables,
+            'tables': source.get('tables', {}),
             # Index contents are derived from rows and index_names.  Persisting
             # them duplicated data, coupled the format to row positions, and
             # made numeric index keys impossible to load with safe MessagePack
             # defaults.  Keep the field for backward-compatible payload shape.
             'indexes': {},
-            'index_names': self.index_names,
-            'primary_keys': self.primary_keys
+            'index_names': source.get('index_names', {}),
+            'primary_keys': source.get('primary_keys', {})
         }
         msgpack_data = msgpack.packb(data, use_bin_type=True)
         
@@ -255,22 +264,43 @@ class StorageEngine:
         try:
             with os.fdopen(fd, 'wb') as file:
                 file.write(file_content)
-            
-            # Atomic rename (on POSIX; on Windows, need to remove first)
-            if os.name == 'nt':  # Windows
-                if os.path.exists(self.filename):
-                    os.replace(temp_path, self.filename)
-                else:
-                    os.rename(temp_path, self.filename)
-            else:  # POSIX - atomic rename
-                os.rename(temp_path, self.filename)
-            
+                file.flush()
+                os.fsync(file.fileno())
+
+            os.replace(temp_path, self.filename)
+
+            # The rename is atomic, but fsync the containing directory on
+            # platforms that support it so the new directory entry survives a
+            # sudden power loss.  A failure here is logged because replace has
+            # already published the file and reporting a failed commit would
+            # leave the caller with an ambiguous outcome.
+            self._fsync_directory(dir_path)
+
             logger.debug(f"Database saved to {self.filename}")
         except Exception:
             # Clean up temp file on error
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
             raise
+
+    @staticmethod
+    def _fsync_directory(dir_path: str) -> None:
+        """Best-effort durability for an already completed atomic replace."""
+        flags = os.O_RDONLY
+        if hasattr(os, 'O_DIRECTORY'):
+            flags |= os.O_DIRECTORY
+        try:
+            directory_fd = os.open(dir_path, flags)
+        except OSError as exc:
+            logger.warning("Unable to open database directory for fsync: %s", exc)
+            return
+
+        try:
+            os.fsync(directory_fd)
+        except OSError as exc:
+            logger.warning("Unable to fsync database directory: %s", exc)
+        finally:
+            os.close(directory_fd)
 
     def get_state(self) -> dict:
         """
