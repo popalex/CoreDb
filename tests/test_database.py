@@ -43,6 +43,40 @@ def test_insert_and_select(db):
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'),(2, 'Jane Doe', 'jane@example.com')]
 
+
+def test_insert_preserves_complex_quoted_values(db):
+    db.execute(
+        "INSERT INTO users VALUES "
+        "(1, 'Doe, Jane', 'a = (b)   and it''s valid')"
+    )
+
+    result = db.execute("SELECT * FROM users")
+
+    assert result == [(1, "Doe, Jane", "a = (b)   and it's valid")]
+
+
+def test_insert_token_parser_supports_multiple_rows_and_quoted_identifiers(db):
+    result = db.execute(
+        'INSERT INTO "users" ("id", "name", "email") VALUES '
+        "(-1, 'First', 'first@example.com'), (+2, 'Second', NULL);"
+    )
+
+    assert result.rows_affected == 2
+    assert db.execute("SELECT * FROM users") == [
+        (-1, "First", "first@example.com"),
+        (2, "Second", None),
+    ]
+
+
+def test_insert_rejects_unbound_placeholder_without_mutation(db):
+    with pytest.raises(
+        InvalidSQLStatementError,
+        match="Parameter placeholder 1 is not bound",
+    ):
+        db.execute("INSERT INTO users VALUES (?, 'Jane', 'jane@example.com')")
+
+    assert db.execute("SELECT * FROM users") == []
+
 def test_insert_with_null(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("INSERT INTO users VALUES (2, 'Jane Doe', NULL)")
@@ -235,7 +269,7 @@ def test_insert_duplicate_primary_key(db):
 def test_update_duplicate_primary_key(db):
     db.execute("CREATE TABLE users_with_pk (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
     db.execute("INSERT INTO users_with_pk VALUES (1, 'John Doe', 'john@example.com')")
-    db.execute("INSERT INTO users_with_pk VALUES (2, 'Jane Doe', ''jane@example.com')")
+    db.execute("INSERT INTO users_with_pk VALUES (2, 'Jane Doe', 'jane@example.com')")
     try:
         db.execute("UPDATE users_with_pk SET id = 1 WHERE id = 2")
         assert False, "Expected an integrity error due to duplicate primary key"

@@ -1,4 +1,9 @@
+from collections.abc import Sequence
 from typing import List, Optional
+
+from coredb.exceptions import InvalidSQLStatementError
+from coredb.sql_ast import (LiteralExpression, PlaceholderExpression,
+                            ScalarExpression, ScalarValue)
 
 class Query:
     """Base class for all query types."""
@@ -46,10 +51,38 @@ class SelectQuery(Query):
 
 # You can add other query objects here, such as:
 class InsertQuery(Query):
-    def __init__(self, table: str, columns: Optional[List[str]], values: List[List[Optional[str]]]):
+    def __init__(
+        self,
+        table: str,
+        columns: Optional[List[str]],
+        values: Sequence[Sequence[ScalarExpression | ScalarValue]],
+    ):
         self.table = table
         self.columns = columns
-        self.values = values
+        self.values = [
+            tuple(
+                value
+                if isinstance(value, (LiteralExpression, PlaceholderExpression))
+                else LiteralExpression(value)
+                for value in row
+            )
+            for row in values
+        ]
+
+    def literal_values(self) -> list[tuple[ScalarValue, ...]]:
+        """Resolve literal rows, rejecting placeholders until binding exists."""
+
+        rows: list[tuple[ScalarValue, ...]] = []
+        for row in self.values:
+            resolved_row: list[ScalarValue] = []
+            for expression in row:
+                if isinstance(expression, PlaceholderExpression):
+                    raise InvalidSQLStatementError(
+                        f"Parameter placeholder {expression.index + 1} is not bound"
+                    )
+                resolved_row.append(expression.value)
+            rows.append(tuple(resolved_row))
+        return rows
 
     def __repr__(self):
         return f"InsertQuery(table={self.table}, columns={self.columns}, values={self.values})"

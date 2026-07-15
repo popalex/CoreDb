@@ -8,6 +8,7 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
                                   Query, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
+from coredb.sql_ast import LiteralExpression, PlaceholderExpression
 from coredb.sql_parser import SQLParser
 
 
@@ -67,7 +68,7 @@ def test_create_index_invalid(parser):
 def test_insert_without_columns_with_null(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', NULL)"
     result = parser.parse(sql)
-    assert result == InsertQuery("users", None, [("1", "'John Doe'", None)])
+    assert result == InsertQuery("users", None, [(1, "John Doe", None)])
 
 def test_insert_with_columns_with_null(parser):
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', NULL)"
@@ -75,18 +76,18 @@ def test_insert_with_columns_with_null(parser):
     assert result == InsertQuery(
         "users",
         ["id", "name", "email"],
-        [("1", "'John Doe'", None)]
+        [(1, "John Doe", None)]
     )
 
 
 def test_insert_without_columns(parser):
     sql = "INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == InsertQuery("users", None, [("1", "'John Doe'", "'john@example.com'")])
+    assert result == InsertQuery("users", None, [(1, "John Doe", "john@example.com")])
 
     sql = "INSERT INTO users VALUES(1, 'John Doe', 'john@example.com')"
     result = parser.parse(sql)
-    assert result == InsertQuery("users", None, [("1", "'John Doe'", "'john@example.com'")])
+    assert result == InsertQuery("users", None, [(1, "John Doe", "john@example.com")])
 
 def test_insert_with_columns(parser):
     sql = "INSERT INTO users (id, name, email) VALUES (1, 'John Doe', 'john@example.com')"
@@ -94,7 +95,7 @@ def test_insert_with_columns(parser):
     assert result == InsertQuery(
         "users",
         ["id", "name", "email"],
-        [("1", "'John Doe'", "'john@example.com'")]
+        [(1, "John Doe", "john@example.com")]
     )
 
     sql = "INSERT INTO users(id, name, email) VALUES(1, 'John Doe', 'john@example.com')"
@@ -102,7 +103,7 @@ def test_insert_with_columns(parser):
     assert result == InsertQuery(
         "users",
         ["id", "name", "email"],
-        [("1", "'John Doe'", "'john@example.com'")]
+        [(1, "John Doe", "john@example.com")]
     )
 
     sql = "INSERT INTO users(id, name) VALUES(1, 'John Doe', 'john@example.com')"
@@ -110,7 +111,7 @@ def test_insert_with_columns(parser):
     assert result == InsertQuery(
         "users",
         ["id", "name"],
-        [("1", "'John Doe'", "'john@example.com'")]
+        [(1, "John Doe", "john@example.com")]
     )
 
 def test_insert_multiple_values(parser):
@@ -119,13 +120,92 @@ def test_insert_multiple_values(parser):
     assert result == InsertQuery(
         "users",
         ["id", "name"],
-        [("1", "'John Doe'", "'john@example.com'"), ("2", "'Jane Doe'", "'jane@example.com'")]
+        [(1, "John Doe", "john@example.com"), (2, "Jane Doe", "jane@example.com")]
     )
 
 def test_insert_invalid(parser):
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
         parser.parse("INSERT users VALUES (1, 'John Doe', 'john@example.com')")
+
+
+def test_insert_builds_typed_scalar_expressions(parser):
+    sql = "INSERT INTO metrics VALUES (-1, +2.5, TRUE, FALSE, NULL, ?)"
+
+    result = parser.parse(sql)
+
+    assert result.values == [
+        (
+            LiteralExpression(-1),
+            LiteralExpression(2.5),
+            LiteralExpression(True),
+            LiteralExpression(False),
+            LiteralExpression(None),
+            PlaceholderExpression(0, -1),
+        )
+    ]
+    assert result.values[0][0].source_position == sql.index("-1")
+    assert result.values[0][-1].source_position == sql.index("?")
+    with pytest.raises(
+        InvalidSQLStatementError,
+        match="Parameter placeholder 1 is not bound",
+    ):
+        result.literal_values()
+
+
+def test_insert_preserves_complex_quoted_literals(parser):
+    sql = (
+        "INSERT INTO notes VALUES "
+        "(1, 'Doe, Jane', 'a = (b)', 'a   b', 'It''s fine')"
+    )
+
+    result = parser.parse(sql)
+
+    assert result.literal_values() == [
+        (1, "Doe, Jane", "a = (b)", "a   b", "It's fine")
+    ]
+
+
+def test_insert_accepts_quoted_table_and_column_identifiers(parser):
+    result = parser.parse(
+        'INSERT INTO "user data" ("record id", "display""name") '
+        "VALUES (1, 'Jane')"
+    )
+
+    assert result.table == "user data"
+    assert result.columns == ["record id", 'display"name']
+    assert result.literal_values() == [(1, "Jane")]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO users VALUES ()",
+        "INSERT INTO users () VALUES (1)",
+        "INSERT INTO users VALUES (1,)",
+        "INSERT INTO users VALUES (,1)",
+        "INSERT INTO users VALUES (1) (2)",
+        "INSERT INTO users VALUES (1),",
+        "INSERT INTO users VALUES (name)",
+        "INSERT INTO users VALUES (-'name')",
+        "INSERT INTO users VALUES (1) trailing",
+        "INSERT INTO users VALUES (1); SELECT 1",
+        "INSERT INTO users VALUES (1);;",
+    ],
+)
+def test_insert_rejects_malformed_or_trailing_input(parser, sql):
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse(sql)
+
+
+def test_insert_cache_does_not_alias_literal_whitespace(parser):
+    compact = parser.parse("INSERT INTO notes VALUES ('a b')")
+    misses_after_first = parser.cache_stats()["misses"]
+    spaced = parser.parse("INSERT INTO notes VALUES ('a   b')")
+
+    assert parser.cache_stats()["misses"] == misses_after_first + 1
+    assert compact.literal_values() == [("a b",)]
+    assert spaced.literal_values() == [("a   b",)]
 
 def test_select(parser):
     sql = "SELECT * FROM users"
@@ -203,7 +283,7 @@ def test_edge_cases(parser):
     # Extra spaces
     sql = "  INSERT INTO users   VALUES ( 1 , 'John' , 'john@example.com' )  "
     result = parser.parse(sql)
-    assert result == InsertQuery("users", None, [("1", "'John'", "'john@example.com'")])
+    assert result == InsertQuery("users", None, [(1, "John", "john@example.com")])
 
     sql = "SELECT    *    FROM   users   WHERE   id = 1  "
     result = parser.parse(sql)
