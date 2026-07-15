@@ -8,8 +8,10 @@ import os
 import logging
 import msgpack
 from typing import Optional, Dict, List
+from ..config import DEFAULT_LOCK_TIMEOUT
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
+from .file_lock import FileLock
 from ..exceptions import RecoveryError, CorruptionError
 
 logger = logging.getLogger(__name__)
@@ -44,10 +46,7 @@ class RecoveryManager:
             return False
         
         try:
-            with open(file_path, 'rb') as f:
-                file_content = f.read()
-
-            self._validate_file_content(file_content, file_path)
+            self.validate_database_file(file_path)
             return False
             
         except Exception as e:
@@ -68,10 +67,7 @@ class RecoveryManager:
         
         for backup_file in backups:
             try:
-                with open(backup_file, 'rb') as f:
-                    file_content = f.read()
-
-                self._validate_file_content(file_content, backup_file)
+                self.validate_database_file(backup_file)
                 logger.info(f"Found valid backup: {backup_file}")
                 return backup_file
                     
@@ -81,6 +77,11 @@ class RecoveryManager:
         
         logger.warning(f"No valid backup found for {db_file}")
         return None
+
+    def validate_database_file(self, file_path: str) -> dict:
+        """Read and fully validate one database or recovery candidate."""
+        with open(file_path, 'rb') as file:
+            return self._validate_file_content(file.read(), file_path)
 
     def _validate_file_content(self, file_content: bytes, file_path: str) -> dict:
         """Validate the checksum envelope and deserialize database state."""
@@ -106,7 +107,13 @@ class RecoveryManager:
             raise ValueError("database revision must be a non-negative integer")
         return state
     
-    def auto_recover(self, db_file: str) -> bool:
+    def auto_recover(
+        self,
+        db_file: str,
+        *,
+        lock_timeout: Optional[float] = DEFAULT_LOCK_TIMEOUT,
+        use_locking: bool = True,
+    ) -> bool:
         """
         Attempt automatic recovery from corruption.
         
@@ -122,7 +129,19 @@ class RecoveryManager:
             True if recovery successful, False otherwise
         """
         logger.info(f"Attempting auto-recovery for {db_file}")
-        
+        if use_locking:
+            with FileLock(db_file, mode='exclusive', timeout=lock_timeout):
+                return self._auto_recover_unlocked(db_file)
+        return self._auto_recover_unlocked(db_file)
+
+    def _auto_recover_unlocked(self, db_file: str) -> bool:
+        """Recover while the caller owns the exclusive database lock."""
+        # A competing recovery may have completed while this caller waited.
+        # Treat the now-healthy file as success instead of restoring stale data.
+        if os.path.exists(db_file) and not self.detect_corruption(db_file):
+            logger.info("Database is already healthy; recovery is unnecessary")
+            return True
+
         # Find valid backup
         valid_backup = self.find_latest_valid_backup(db_file)
         
@@ -132,7 +151,12 @@ class RecoveryManager:
         
         # Restore from backup
         try:
-            self.backup_manager.restore_from_backup(valid_backup, db_file)
+            self.backup_manager.restore_from_backup(
+                valid_backup,
+                db_file,
+                use_locking=False,
+                validate_file=self.validate_database_file,
+            )
             logger.info(f"Auto-recovery successful from {valid_backup}")
             return True
             

@@ -221,15 +221,20 @@ class TestRecoveryManager:
         is_corrupt = self.manager.detect_corruption(db_file)
         assert is_corrupt is False
     
-    def test_auto_recover_no_valid_backup(self):
-        """Test auto-recovery fails when no valid backup exists."""
+    def test_auto_recover_is_idempotent_for_healthy_database(self):
+        """A competing or repeated recovery should not replace healthy state."""
         db_file = self._create_valid_file(b"Data")
-        
-        # No backups created
-        
+
         success = self.manager.auto_recover(db_file)
-        
-        assert success is False
+
+        assert success is True
+        assert self.backup_manager.list_backups(db_file) == []
+
+    def test_auto_recover_corrupt_database_without_backup_fails(self):
+        db_file = self._create_valid_file(b"Data")
+        self._corrupt_file(db_file)
+
+        assert self.manager.auto_recover(db_file) is False
     
     def test_auto_recover_with_corrupted_backups(self):
         """Test auto-recovery when some backups are corrupted."""
@@ -383,6 +388,23 @@ class TestRecoveryManager:
         # Second recovery (backup still exists)
         success2 = self.manager.auto_recover(db_file)
         assert success2 is True
+
+    def test_repeated_recovery_does_not_replace_healthy_file(self):
+        db_file = self._create_valid_file(b"Data")
+        self.backup_manager.create_backup(db_file)
+        self._corrupt_file(db_file)
+
+        assert self.manager.auto_recover(db_file) is True
+        preserved_after_first = [
+            filename for filename in os.listdir(self.temp_dir)
+            if '.corrupted.' in filename
+        ]
+        assert self.manager.auto_recover(db_file) is True
+
+        assert [
+            filename for filename in os.listdir(self.temp_dir)
+            if '.corrupted.' in filename
+        ] == preserved_after_first
     
     def test_corruption_detection_handles_read_errors(self):
         """Test corruption detection handles file read errors gracefully."""

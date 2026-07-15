@@ -85,13 +85,14 @@ class TestCorruptionDetectionIntegration:
         with pytest.raises(CorruptionError, match="corruption"):
             Database(self.db_file, enable_checksums=True, auto_recover=False)
     
-    @pytest.mark.skip(reason="Auto-recovery from corruption needs refinement - backup/restore timing issue")
     def test_auto_recovery_on_corruption(self):
         """Test automatic recovery when corruption detected."""
         # Create database and insert initial data
         db = Database(self.db_file, enable_checksums=True, enable_backups=True)
         db.execute("CREATE TABLE users (id int, name str)")
         db.execute("INSERT INTO users VALUES (1, 'Alice')")
+        # A subsequent commit makes the row-bearing state the newest backup.
+        db.execute("CREATE TABLE recovery_marker (id int)")
         del db  # Trigger save with backup
         
         # Verify we have valid backups with data
@@ -236,7 +237,6 @@ class TestCorruptionDetectionIntegration:
         result = db2.execute("SELECT * FROM numbers WHERE id < 5")
         assert result.row_count == 5
     
-    @pytest.mark.skip(reason="Auto-recovery from corruption needs refinement - backup/restore timing issue")
     def test_multiple_tables_corruption_detection(self):
         """Test corruption detection works with multiple tables."""
         db = Database(self.db_file, enable_checksums=True, enable_backups=True)
@@ -244,6 +244,8 @@ class TestCorruptionDetectionIntegration:
         db.execute("CREATE TABLE posts (id int, title str)")
         db.execute("INSERT INTO users VALUES (1, 'Alice')")
         db.execute("INSERT INTO posts VALUES (1, 'First Post')")
+        # Preserve the state containing both rows as a recovery candidate.
+        db.execute("CREATE TABLE recovery_marker (id int)")
         del db  # Trigger save with backup
         
         # Verify data exists before corruption

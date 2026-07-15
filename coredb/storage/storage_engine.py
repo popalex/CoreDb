@@ -99,14 +99,40 @@ class StorageEngine:
             CorruptionError: If corruption detected and recovery fails
         """
         try:
-            if self.use_locking:
-                with FileLock(self.filename, mode='shared', timeout=self.lock_timeout):
-                    self._load_from_file()
-            else:
-                self._load_from_file()
+            self._load_once()
         except FileNotFoundError:
             logger.debug(f"Database file {self.filename} not found, initializing empty database")
             self._initialize_empty_state()
+        except CorruptionError as original_error:
+            if not self.auto_recover:
+                raise
+
+            # The shared load lock has been released before recovery attempts
+            # to acquire the exclusive restore lock.
+            logger.info("Attempting automatic recovery for %s", self.filename)
+            recovered = self.recovery_manager.auto_recover(
+                self.filename,
+                lock_timeout=self.lock_timeout,
+                use_locking=self.use_locking,
+            )
+            if not recovered:
+                backups = self.backup_manager.list_backups(self.filename)
+                raise CorruptionError(
+                    f"Database corrupted and recovery failed: {self.filename}",
+                    file_path=self.filename,
+                    backup_available=bool(backups),
+                ) from original_error
+
+            logger.info("Recovery successful, retrying load")
+            self._load_once()
+
+    def _load_once(self) -> None:
+        """Load once while holding the configured shared lock."""
+        if self.use_locking:
+            with FileLock(self.filename, mode='shared', timeout=self.lock_timeout):
+                self._load_from_file()
+        else:
+            self._load_from_file()
     
     def _initialize_empty_state(self):
         """Initialize empty database state."""
@@ -139,26 +165,12 @@ class StorageEngine:
                         
                         if not is_valid:
                             logger.warning(f"Checksum verification failed for {self.filename}")
-                            
-                            if self.auto_recover:
-                                logger.info("Attempting automatic recovery...")
-                                if self.recovery_manager.auto_recover(self.filename):
-                                    # Retry loading after recovery
-                                    logger.info("Recovery successful, retrying load...")
-                                    return self._load_from_file()
-                                else:
-                                    backups = self.backup_manager.list_backups(self.filename)
-                                    raise CorruptionError(
-                                        f"Database corrupted and recovery failed: {self.filename}",
-                                        file_path=self.filename,
-                                        backup_available=len(backups) > 0
-                                    )
-                            else:
-                                raise CorruptionError(
-                                    f"Database corruption detected: {self.filename}",
-                                    file_path=self.filename,
-                                    backup_available=True
-                                )
+                            backups = self.backup_manager.list_backups(self.filename)
+                            raise CorruptionError(
+                                f"Database corruption detected: {self.filename}",
+                                file_path=self.filename,
+                                backup_available=bool(backups),
+                            )
                     except ValueError as e:
                         # Invalid header format
                         logger.error(f"Invalid checksum header: {e}")
@@ -188,7 +200,7 @@ class StorageEngine:
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             logger.debug(f"Database loaded from {self.filename}")
             
-        except msgpack.exceptions.ExtraData as e:
+        except (ValueError, TypeError, msgpack.exceptions.ExtraData) as e:
             logger.error(f"MessagePack deserialization failed: {e}")
             raise CorruptionError(
                 f"Database file corrupted (invalid MessagePack data): {self.filename}",

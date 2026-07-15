@@ -6,6 +6,7 @@ import os
 import tempfile
 import pytest
 from coredb.storage.backup_manager import BackupManager
+from coredb.storage.file_lock import FileLock, FileLockTimeoutError
 from coredb.exceptions import BackupError
 
 
@@ -281,6 +282,60 @@ class TestBackupManager:
         with open(db_file, 'rb') as f:
             content = f.read()
         assert content == b"Backup data"
+
+    def test_restore_failure_leaves_target_unchanged_and_cleans_temp(
+        self, monkeypatch
+    ):
+        db_file = self._create_test_file(b"Original data")
+        backup_file = self.manager.create_backup(db_file)
+        with open(db_file, 'wb') as file:
+            file.write(b"Current damaged data")
+
+        def fail_replace(_source, _target):
+            raise OSError("replace failed")
+
+        monkeypatch.setattr("coredb.storage.backup_manager.os.replace", fail_replace)
+
+        with pytest.raises(BackupError, match="replace failed"):
+            self.manager.restore_from_backup(backup_file, db_file)
+
+        with open(db_file, 'rb') as file:
+            assert file.read() == b"Current damaged data"
+        assert not any(
+            filename.endswith(".recovery.tmp")
+            for filename in os.listdir(self.temp_dir)
+        )
+
+    def test_restore_requires_exclusive_database_lock(self):
+        db_file = self._create_test_file(b"Original data")
+        backup_file = self.manager.create_backup(db_file)
+
+        with FileLock(db_file, mode='exclusive', timeout=1):
+            with pytest.raises(FileLockTimeoutError):
+                self.manager.restore_from_backup(
+                    backup_file,
+                    db_file,
+                    lock_timeout=0.01,
+                )
+
+    def test_restore_validation_failure_keeps_target_unchanged(self):
+        db_file = self._create_test_file(b"Backup candidate")
+        backup_file = self.manager.create_backup(db_file)
+        with open(db_file, 'wb') as file:
+            file.write(b"Current damaged data")
+
+        def reject_candidate(_candidate_path):
+            raise ValueError("candidate is invalid")
+
+        with pytest.raises(BackupError, match="candidate is invalid"):
+            self.manager.restore_from_backup(
+                backup_file,
+                db_file,
+                validate_file=reject_candidate,
+            )
+
+        with open(db_file, 'rb') as file:
+            assert file.read() == b"Current damaged data"
     
     def test_get_backup_size_no_backups(self):
         """Test backup size calculation with no backups."""
