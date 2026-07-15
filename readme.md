@@ -58,7 +58,7 @@ The database is backed by MessagePack.
 ### Completed ✓
 - [X] Indexing: Implement indexing to improve the performance of SELECT queries.
 - [X] Primary Keys: Implement support Primary Keys
-- [X] Transactions: Add support for transactions to ensure atomicity, consistency, isolation, and durability (ACID properties). (just basic support)
+- [X] Transactions: Basic explicit/nested transactions and atomic write statements. Full multi-user isolation is not yet supported.
 - [X] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
 - [X] Constraints: NOT NULL and UNIQUE constraints
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
@@ -82,7 +82,7 @@ The database is backed by MessagePack.
 ### High Priority - Robustness
 - [X] **Query Validation Layer**: Add schema validation in SQLParser - check column existence, type compatibility before execution.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
-- [X] **File Locking Mechanism**: Prevent database corruption from concurrent access using OS-level file locks (fcntl/msvcrt).
+- [X] **File Locking and Write Conflicts**: Serialize file replacement with OS-level locks and reject stale snapshot overwrites using persisted revisions.
 - [X] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
 - [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
 
@@ -244,6 +244,29 @@ When checksums are enabled, database files use this format:
 - **Data**: MessagePack serialized database state
 
 **Backward Compatibility**: Databases without checksums (old format) continue to load normally. They are automatically upgraded to the new format on the next save operation when `enable_checksums=True`.
+
+### Concurrent writers
+
+Each `Database` instance holds an in-memory snapshot. File locks serialize the
+physical replacement, while a persisted revision prevents a stale instance
+from silently overwriting a newer commit. A stale write raises
+`ConcurrentWriteError`; CoreDb does not merge the two snapshots automatically.
+
+```python
+from coredb import ConcurrentWriteError, Database
+
+db = Database("mydata.db")
+try:
+    db.execute("INSERT INTO users VALUES (1, 'Alice')")
+except ConcurrentWriteError:
+    # Discard the stale instance, reopen current state, then re-evaluate the
+    # operation. Do not blindly retry a non-idempotent write.
+    db = Database("mydata.db")
+```
+
+An explicit transaction remains active after a revision conflict so it can be
+inspected and rolled back. A single `Database` object must not be shared across
+threads or inherited across `fork()`; that ownership enforcement remains open.
 
 ### Backup Management
 

@@ -30,6 +30,29 @@ Production-readiness score: **3/10**.
 
 The project cannot approach 10 until persistence is recoverable and versioned, writes are atomic, concurrency either works or is explicitly rejected, SQL parsing/binding is structurally safe, and the critical failure paths are covered by restart, fault-injection, and multiprocess tests.
 
+### Remediation status on `fix/critical-production-safety`
+
+The review above is the original baseline. The following findings have since
+been implemented and independently committed; unresolved findings remain open
+and this status does not imply that the project is production-ready.
+
+| Finding | Status | Commit | Verification added |
+|---|---|---|---|
+| C1 — persisted numeric/nullable indexes | ✅ Done | `d94aeb0` | Restart tests for integer, nullable, boolean, and float indexes |
+| C2 — multi-instance lost writes | ✅ Done | `de7b79b` | Typed revision conflicts plus deterministic two-process coverage |
+| C3 — failed commit publication/durability | ✅ Done | `2f6852c`, `c875e6a` | Persistence-failure injection and retryable transaction-state regression |
+| H1 — non-atomic DML and whole-table constraints | ✅ Done | `7c982c0` | Failed batch INSERT and multi-row UNIQUE update rollback tests |
+| H2 — case-distinct literals alias in plan cache | ✅ Done | `ca504ef` | Case- and whitespace-distinct cache-key regressions |
+| H3 — algorithm-dependent JOIN results | ✅ Done | `f141915` | NULL, wildcard, ambiguity, and empty-side JOIN regressions |
+| Transactional index deletion noted in section 6 | ✅ Done | `2f6852c` | Drop-one-of-several-indexes transaction test |
+| H4 — tokenizer, AST binding, and parameterized execution | ⏳ Open | — | Required before accepting untrusted SQL input |
+| H5 — shared-instance thread/process ownership | ⏳ Open | — | Owner enforcement and shared-instance concurrency tests still required |
+| H6 — backup/recovery correctness | ⏳ Open | — | Relative paths, retention-zero semantics, and atomic restore remain open |
+
+Post-remediation verification on this branch: **728 tests passed, 3 skipped**.
+The skipped auto-recovery tests and the other open findings in this assessment
+remain production blockers.
+
 ## 2. Critical and high-priority issues
 
 ### C1. Persisted numeric indexes make the database unreopenable
