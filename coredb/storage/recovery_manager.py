@@ -151,11 +151,10 @@ class RecoveryManager:
         
         # Restore from backup
         try:
-            self.backup_manager.restore_from_backup(
+            self.restore_from_backup(
                 valid_backup,
                 db_file,
                 use_locking=False,
-                validate_file=self.validate_database_file,
             )
             logger.info(f"Auto-recovery successful from {valid_backup}")
             return True
@@ -163,6 +162,24 @@ class RecoveryManager:
         except Exception as e:
             logger.error(f"Auto-recovery failed during restore: {e}")
             return False
+
+    def restore_from_backup(
+        self,
+        backup_file: str,
+        db_file: str,
+        *,
+        lock_timeout: Optional[float] = DEFAULT_LOCK_TIMEOUT,
+        use_locking: bool = True,
+    ) -> bool:
+        """Validate and atomically restore one database backup."""
+        self.validate_database_file(backup_file)
+        return self.backup_manager.restore_from_backup(
+            backup_file,
+            db_file,
+            lock_timeout=lock_timeout,
+            use_locking=use_locking,
+            validate_file=self.validate_database_file,
+        )
     
     def corruption_report(self, db_file: str) -> Dict:
         """

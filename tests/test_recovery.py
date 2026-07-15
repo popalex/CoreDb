@@ -254,6 +254,28 @@ class TestRecoveryManager:
         
         assert success is True
         assert not self.manager.detect_corruption(db_file)
+
+    def test_manual_restore_validates_and_replaces_database(self):
+        db_file = self._create_valid_file(b"Backup state")
+        backup = self.backup_manager.create_backup(db_file)
+        self._corrupt_file(db_file)
+
+        assert self.manager.restore_from_backup(backup, db_file) is True
+        assert self.manager.detect_corruption(db_file) is False
+
+    def test_manual_restore_rejects_invalid_payload_without_replacement(self):
+        db_file = self._create_valid_file(b"Current state")
+        with open(db_file, 'rb') as file:
+            original = file.read()
+        invalid_backup = os.path.join(self.temp_dir, "test.db.backup.invalid")
+        with open(invalid_backup, 'wb') as file:
+            file.write(self.checksum_manager.add_checksum_header(b"not messagepack"))
+
+        with pytest.raises(ValueError, match="extra data"):
+            self.manager.restore_from_backup(invalid_backup, db_file)
+
+        with open(db_file, 'rb') as file:
+            assert file.read() == original
     
     def test_corruption_report_valid_file(self):
         """Test corruption report for valid file."""
