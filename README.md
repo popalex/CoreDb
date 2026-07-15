@@ -7,6 +7,9 @@
 > backups, and do not execute SQL assembled from untrusted input: parameterized
 > query binding is not implemented yet.
 
+See the [compatibility and versioning policy](COMPATIBILITY.md) before upgrading
+CoreDb or opening an existing database with a different release.
+
 ## Overview
 
 CoreDb is a small embedded database implemented in Python for learning and

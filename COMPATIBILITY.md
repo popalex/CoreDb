@@ -1,0 +1,94 @@
+# Compatibility and versioning policy
+
+This policy describes what users can rely on while CoreDb remains pre-alpha.
+It is intentionally conservative because the database payload does not yet have
+an application-level format version or migration framework.
+
+## Release versioning
+
+CoreDb uses semantic version numbers beginning with `0.1.0`.
+
+- Before `1.0`, minor releases may contain breaking API, SQL-semantics, or
+  storage changes. Such changes must be called out in release notes.
+- Patch releases are intended to preserve documented behavior within the same
+  minor line, except when a compatibility break is required to correct a data
+  corruption or security defect.
+- A stable `1.0` release requires a versioned payload format, tested migrations,
+  a defined public API, and a documented deprecation period.
+
+There is currently no long-term-support release line.
+
+## Supported environments
+
+| Component | Support level |
+|---|---|
+| CPython 3.11, 3.12, and 3.13 | Tested in CI |
+| CPython 3.14 and alternative interpreters | Unsupported until added to CI |
+| Linux | Tested in CI |
+| macOS and Windows | Best effort; locking and durability require platform CI |
+| `msgpack` 1.2.x | Supported runtime dependency |
+
+Support means that the test suite is expected to pass. It does not make CoreDb
+suitable for production or critical data.
+
+## Public Python API
+
+The names exported by `coredb.__all__` are the intended public Python API.
+Documented result objects and exception classes are part of that API.
+
+Attributes exposing internal components, including `Database.storage`,
+`Database.transactions`, executors, parser objects, and their mutable state,
+are provisional low-level interfaces. Backup and recovery examples currently
+use some of these interfaces because no dedicated administrative facade exists;
+their signatures may change in a pre-1.0 minor release.
+
+Before `1.0`, callers should pin an exact CoreDb version and avoid depending on
+undocumented modules, mutable state layout, exception messages, or parser
+implementation details.
+
+## SQL compatibility
+
+CoreDb implements its own documented SQL subset. It is not a compatibility
+layer for SQLite, PostgreSQL, MySQL, or another database backend. Behavior that
+is not documented and tested by CoreDb must not be inferred from another SQL
+engine.
+
+Parameterized query binding is not implemented. SQL assembled from untrusted
+input is unsupported and unsafe. Supported identifiers, scalar types, `NULL`
+behavior, joins, ordering, and transactions may be narrower than standard SQL.
+
+## On-disk format compatibility
+
+The checksum envelope identifies the current MessagePack container, but the
+application payload has no independent format version or migration chain.
+Therefore:
+
+- database files are supported only with the exact CoreDb version that created
+  them;
+- forward and backward compatibility between releases is not guaranteed;
+- backup restore verifies integrity, not release compatibility;
+- opening the only copy of a database with a different CoreDb version is
+  unsupported.
+
+Until versioned migrations exist, use this upgrade procedure:
+
+1. Stop every process that can access the database.
+2. Record the currently installed CoreDb version.
+3. Make and separately verify at least one copy of the database and its backups.
+4. Test the new CoreDb version against a disposable copy.
+5. Close and reopen the copy, then verify schema, row counts, constraints,
+   indexes, and representative queries.
+6. Retain the old package and untouched backup until the upgrade is accepted.
+
+If validation fails, restore the untouched copy with the original CoreDb
+version. Do not rely on an in-place downgrade.
+
+## Deprecation and compatibility changes
+
+When practical, a public API scheduled for removal will be documented for at
+least one minor release before removal. Immediate changes remain possible for
+security, data-loss, or corruption defects. Every release that changes public
+behavior or persisted data must describe the change and required user action.
+
+Compatibility bugs and migration concerns should be reported through GitHub
+issues. Suspected security vulnerabilities must follow [SECURITY.md](SECURITY.md).
