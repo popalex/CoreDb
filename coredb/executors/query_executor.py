@@ -70,9 +70,24 @@ class QueryExecutor(BaseExecutor):
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
 
-        # If no columns specified or '*', use all columns
+        if join_table and join_table not in current_state['tables']:
+            raise InvalidSQLStatementError(f"Join table {join_table} does not exist")
+
+        # JOIN rows use qualified keys. Expand wildcards from schema so SELECT
+        # * is correct even when either side contains no rows.
         if columns is None or (len(columns) == 1 and columns[0] == '*'):
-            columns = [col['name'] for col in current_state['tables'][table]['columns']]
+            if join_table:
+                columns = [
+                    *(f"{table}.{column}" for column in self._schema_columns(current_state, table)),
+                    *(f"{join_table}.{column}" for column in self._schema_columns(current_state, join_table)),
+                ]
+            else:
+                columns = self._schema_columns(current_state, table)
+        elif join_table:
+            columns = [
+                self._resolve_join_projection(column, table, join_table, current_state)
+                for column in columns
+            ]
 
         result = []
 
@@ -156,6 +171,37 @@ class QueryExecutor(BaseExecutor):
             result = result[:limit]
 
         return QueryResult(columns, result)
+
+    @staticmethod
+    def _schema_columns(current_state: dict, table: str) -> List[str]:
+        """Return column names from schema rather than inferring them from rows."""
+        return [column['name'] for column in current_state['tables'][table]['columns']]
+
+    def _resolve_join_projection(
+        self,
+        column: str,
+        main_table: str,
+        join_table: str,
+        current_state: dict,
+    ) -> str:
+        """Resolve an unqualified JOIN projection or reject ambiguity."""
+        if '.' in column:
+            return column
+
+        candidates = [
+            table
+            for table in (main_table, join_table)
+            if column in self._schema_columns(current_state, table)
+        ]
+        if len(candidates) != 1:
+            if candidates:
+                raise InvalidSQLStatementError(
+                    f"Ambiguous column '{column}' in JOIN; qualify it with a table name"
+                )
+            raise InvalidSQLStatementError(
+                f"Column '{column}' does not exist in either joined table"
+            )
+        return f"{candidates[0]}.{column}"
     
     def _execute_join(self, main_table: str, main_rows: List, join_table: str, 
                      join_type: str, join_condition: str, current_state: dict) -> List[dict]:
@@ -178,6 +224,8 @@ class QueryExecutor(BaseExecutor):
         
         join_rows = current_state['tables'][join_table]['rows']
         joined_rows = []
+        main_columns = self._schema_columns(current_state, main_table)
+        join_columns = self._schema_columns(current_state, join_table)
 
         # Special case for cross joins which don't have a join condition
         if join_type == 'cross':
@@ -194,7 +242,10 @@ class QueryExecutor(BaseExecutor):
         for row in main_rows:
             match_found = False
             for join_row in join_rows:
-                if join_type != 'cross' and row[main_column] == join_row[join_column]:
+                main_value = row.get(main_column) if join_type != 'cross' else None
+                join_value = join_row.get(join_column) if join_type != 'cross' else None
+                if (join_type != 'cross' and main_value is not None and
+                        join_value is not None and main_value == join_value):
                     joined_row = {
                         **{f"{main_table_name}.{k}": v for k, v in row.items()},
                         **{f"{join_table_name}.{k}": v for k, v in join_row.items()}
@@ -205,7 +256,7 @@ class QueryExecutor(BaseExecutor):
             if join_type == 'left' and not match_found:
                 joined_row = {
                     **{f"{main_table_name}.{k}": v for k, v in row.items()},
-                    **{f"{join_table_name}.{k}": None for k in join_rows[0].keys()}
+                    **{f"{join_table_name}.{k}": None for k in join_columns}
                 }
                 joined_rows.append(joined_row)
 
@@ -214,12 +265,15 @@ class QueryExecutor(BaseExecutor):
             for join_row in join_rows:
                 match_found = False
                 for row in main_rows:
-                    if row[main_column] == join_row[join_column]:
+                    main_value = row.get(main_column)
+                    join_value = join_row.get(join_column)
+                    if (main_value is not None and join_value is not None and
+                            main_value == join_value):
                         match_found = True
                         break
                 if not match_found:
                     joined_row = {
-                        **{f"{main_table_name}.{k}": None for k in main_rows[0].keys()},
+                        **{f"{main_table_name}.{k}": None for k in main_columns},
                         **{f"{join_table_name}.{k}": v for k, v in join_row.items()}
                     }
                     joined_rows.append(joined_row)
@@ -455,6 +509,8 @@ class QueryExecutor(BaseExecutor):
         hash_table = {}
         for row in build_rows:
             key = row.get(build_col)
+            if key is None:
+                continue
             if key not in hash_table:
                 hash_table[key] = []
             hash_table[key].append(row)
@@ -466,7 +522,7 @@ class QueryExecutor(BaseExecutor):
         
         for probe_row in probe_rows:
             key = probe_row.get(probe_col)
-            matches = hash_table.get(key, [])
+            matches = [] if key is None else hash_table.get(key, [])
             
             if matches:
                 matched_build_keys.add(key)
@@ -489,7 +545,7 @@ class QueryExecutor(BaseExecutor):
         if join_type == 'left':
             if join_plan.build_side == 'right':
                 # Main table is probe side — unmatched probes are unmatched main rows
-                right_cols = join_rows[0].keys() if join_rows else []
+                right_cols = self._schema_columns(current_state, join_table)
                 for probe_row in unmatched_probe_rows:
                     joined_row = {
                         **{f"{main_table}.{k}": v for k, v in probe_row.items()},
@@ -498,7 +554,7 @@ class QueryExecutor(BaseExecutor):
                     joined_rows.append(joined_row)
             else:
                 # Main table is build side — unmatched builds are unmatched main rows
-                right_cols = join_rows[0].keys() if join_rows else []
+                right_cols = self._schema_columns(current_state, join_table)
                 for build_row in build_rows:
                     key = build_row.get(build_col)
                     if key not in matched_build_keys:
@@ -510,7 +566,7 @@ class QueryExecutor(BaseExecutor):
         
         # Handle RIGHT JOIN unmatched rows
         if join_type == 'right':
-            left_cols = main_rows[0].keys() if main_rows else []
+            left_cols = self._schema_columns(current_state, main_table)
             if join_plan.build_side == 'right':
                 # Join table is build side — unmatched builds are unmatched join rows
                 for build_row in build_rows:
@@ -620,7 +676,7 @@ class QueryExecutor(BaseExecutor):
         
         # Handle LEFT JOIN: add unmatched left rows with NULL right columns
         if join_type == 'left':
-            right_cols = join_rows[0].keys() if join_rows else []
+            right_cols = self._schema_columns(current_state, join_table)
             for left_row in left_sorted:
                 if id(left_row) not in left_matched:
                     joined_row = {
@@ -631,7 +687,7 @@ class QueryExecutor(BaseExecutor):
         
         # Handle RIGHT JOIN: add unmatched right rows with NULL left columns
         if join_type == 'right':
-            left_cols = main_rows[0].keys() if main_rows else []
+            left_cols = self._schema_columns(current_state, main_table)
             for right_row in right_sorted:
                 if id(right_row) not in right_matched:
                     joined_row = {
@@ -707,7 +763,7 @@ class QueryExecutor(BaseExecutor):
             
             # Handle LEFT JOIN: unmatched outer (left) rows
             if join_type == 'left':
-                inner_cols = inner_rows[0].keys() if inner_rows else []
+                inner_cols = self._schema_columns(current_state, join_table)
                 for idx, outer_row in enumerate(outer_rows):
                     if idx not in matched_outer:
                         joined_row = {
@@ -718,7 +774,7 @@ class QueryExecutor(BaseExecutor):
             
             # Handle RIGHT JOIN: unmatched inner (right) rows
             if join_type == 'right':
-                outer_cols = outer_rows[0].keys() if outer_rows else []
+                outer_cols = self._schema_columns(current_state, main_table)
                 for idx, inner_row in enumerate(inner_rows):
                     if idx not in matched_inner_indices:
                         joined_row = {
@@ -757,7 +813,7 @@ class QueryExecutor(BaseExecutor):
             
             # Handle LEFT JOIN: unmatched left (main/inner) rows
             if join_type == 'left':
-                right_cols = join_rows[0].keys() if join_rows else []
+                right_cols = self._schema_columns(current_state, join_table)
                 for idx, inner_row in enumerate(inner_rows):
                     if idx not in matched_inner_indices:
                         joined_row = {
@@ -768,7 +824,7 @@ class QueryExecutor(BaseExecutor):
             
             # Handle RIGHT JOIN: unmatched right (join/outer) rows
             if join_type == 'right':
-                left_cols = main_rows[0].keys() if main_rows else []
+                left_cols = self._schema_columns(current_state, main_table)
                 for idx, outer_row in enumerate(outer_rows):
                     if idx not in matched_outer:
                         joined_row = {

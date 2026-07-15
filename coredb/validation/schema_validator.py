@@ -75,10 +75,28 @@ class SchemaValidator:
                     self._check_table_exists(table_name, current_state, original_sql)
                     self._check_column_exists(table_name, col_name, current_state, original_sql)
                 else:
-                    # For unqualified columns in SELECT without JOIN, check main table
-                    if not query.join_table:
+                    if query.join_table:
+                        matching_tables = [
+                            table_name
+                            for table_name in (query.table, query.join_table)
+                            if table_name in current_state['tables'] and col_expr in {
+                                column['name']
+                                for column in current_state['tables'][table_name]['columns']
+                            }
+                        ]
+                        if len(matching_tables) > 1:
+                            raise InvalidSQLStatementError(
+                                f"Ambiguous column '{col_expr}' in JOIN; "
+                                "qualify it with a table name",
+                                sql=original_sql,
+                            )
+                        if not matching_tables:
+                            raise InvalidSQLStatementError(
+                                f"Column '{col_expr}' does not exist in either joined table",
+                                sql=original_sql,
+                            )
+                    else:
                         self._check_column_exists(query.table, col_expr, current_state, original_sql)
-                    # For JOINs with unqualified columns, we allow them (ambiguity checked at runtime)
         
         # Validate join table if present
         if query.join_table:

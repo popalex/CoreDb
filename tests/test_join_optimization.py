@@ -12,6 +12,7 @@ Covers:
 import pytest
 import os
 from coredb.database import Database
+from coredb.exceptions import InvalidSQLStatementError
 from coredb.query_planner import QueryPlanner
 from coredb.query_plan import SelectPlan, JoinPlan
 from coredb.query_objects import SelectQuery
@@ -424,12 +425,7 @@ def test_hash_join_right_join(medium_tables_db):
 # ===== Test Category 5: Edge Cases =====
 
 def test_join_with_null_keys(db):
-    """Join columns with NULL values should not match in optimized joins.
-    
-    Note: The nested loop join (used for small tables) currently allows
-    NULL == NULL matches (Python semantics). The optimized algorithms
-    (sort-merge, index-NL, hash) correctly skip NULLs per SQL standard.
-    """
+    """Join columns with NULL values should not match."""
     db.execute("CREATE TABLE t1 (id int, val str)")
     db.execute("CREATE TABLE t2 (id int, ref int, val str)")
     db.execute("CREATE INDEX idx_t2_ref ON t2 (ref)")
@@ -445,6 +441,76 @@ def test_join_with_null_keys(db):
     )
     assert result.row_count == 1
     assert result.rows[0]['t1.id'] == 1
+
+
+def test_nested_loop_join_does_not_match_null_keys(db):
+    """Small-table nested loops must follow the same NULL semantics."""
+    db.execute("CREATE TABLE t1 (id int, val str)")
+    db.execute("CREATE TABLE t2 (ref int, val str)")
+    db.execute("INSERT INTO t1 VALUES (NULL, 'left-null'), (1, 'left-one')")
+    db.execute("INSERT INTO t2 VALUES (NULL, 'right-null'), (1, 'right-one')")
+
+    result = db.execute(
+        "SELECT t1.val, t2.val FROM t1 INNER JOIN t2 ON t1.id = t2.ref"
+    )
+
+    assert result == [('left-one', 'right-one')]
+
+
+def test_join_wildcard_expands_both_qualified_schemas(db):
+    db.execute("CREATE TABLE t1 (id int, name str)")
+    db.execute("CREATE TABLE t2 (id int, ref int)")
+    db.execute("INSERT INTO t1 VALUES (1, 'left')")
+    db.execute("INSERT INTO t2 VALUES (10, 1)")
+
+    result = db.execute("SELECT * FROM t1 JOIN t2 ON t1.id = t2.ref")
+
+    assert result.columns == ['t1.id', 't1.name', 't2.id', 't2.ref']
+    assert result == [(1, 'left', 10, 1)]
+
+
+def test_left_join_with_empty_right_uses_schema_for_nulls(db):
+    db.execute("CREATE TABLE t1 (id int, name str)")
+    db.execute("CREATE TABLE t2 (id int, ref int)")
+    db.execute("INSERT INTO t1 VALUES (1, 'left')")
+
+    result = db.execute(
+        "SELECT t1.id, t2.id, t2.ref FROM t1 LEFT JOIN t2 ON t1.id = t2.ref"
+    )
+
+    assert result == [(1, None, None)]
+
+
+def test_right_join_with_empty_left_uses_schema_for_nulls(db):
+    db.execute("CREATE TABLE t1 (id int, name str)")
+    db.execute("CREATE TABLE t2 (id int, ref int)")
+    db.execute("INSERT INTO t2 VALUES (10, 1)")
+
+    result = db.execute(
+        "SELECT t1.id, t1.name, t2.id FROM t1 RIGHT JOIN t2 ON t1.id = t2.ref"
+    )
+
+    assert result == [(None, None, 10)]
+
+
+def test_join_rejects_ambiguous_unqualified_projection(db):
+    db.execute("CREATE TABLE t1 (id int)")
+    db.execute("CREATE TABLE t2 (id int, ref int)")
+
+    with pytest.raises(InvalidSQLStatementError, match="Ambiguous column 'id'"):
+        db.execute("SELECT id FROM t1 JOIN t2 ON t1.id = t2.ref")
+
+
+def test_join_resolves_unique_unqualified_projection(db):
+    db.execute("CREATE TABLE t1 (id int, name str)")
+    db.execute("CREATE TABLE t2 (ref int, amount int)")
+    db.execute("INSERT INTO t1 VALUES (1, 'left')")
+    db.execute("INSERT INTO t2 VALUES (1, 50)")
+
+    result = db.execute("SELECT name, amount FROM t1 JOIN t2 ON t1.id = t2.ref")
+
+    assert result.columns == ['t1.name', 't2.amount']
+    assert result == [('left', 50)]
 
 
 def test_join_with_no_matches(db):
