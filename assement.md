@@ -1,0 +1,518 @@
+# CoreDb Production-Grade Code Review
+
+## 1. Executive summary
+
+CoreDb is a well-tested educational embedded database, but it is not production-ready as a durable or concurrently accessed database platform.
+
+The modular split—storage, transactions, indexes, parsing/planning, validation, and executors—is a good foundation. File handles and locks generally use context managers, writes use same-directory temporary files, and the test suite is substantial.
+
+However, focused verification found several failures that can cause lost writes, unreopenable databases, broken constraints, incorrect query results, and memory/disk divergence:
+
+- Numeric or nullable indexes make a persisted database fail to reopen.
+- Two `Database` instances silently overwrite one another’s committed changes.
+- A failed commit removes the transaction and mutates in-memory state even though disk persistence failed.
+- Batch INSERT and multi-row UNIQUE updates are not atomic.
+- Query-plan caching returns wrong results for string literals differing only by case.
+- JOIN results vary by chosen algorithm and mishandle `NULL`, empty tables, and `SELECT *`.
+- Parameter binding is absent; the regex parser cannot safely represent ordinary strings.
+- Backup discovery fails for the relative paths used throughout the README.
+- The transaction stack and database state have no thread or process ownership.
+
+Verification:
+
+- 707 tests passed, 3 skipped.
+- Measured line coverage: 87%.
+- Two auto-recovery integration tests are deliberately skipped.
+- Several test functions are silently overwritten by duplicate names.
+- No existing repository files were changed during the review.
+
+Production-readiness score: **3/10**.
+
+The project cannot approach 10 until persistence is recoverable and versioned, writes are atomic, concurrency either works or is explicitly rejected, SQL parsing/binding is structurally safe, and the critical failure paths are covered by restart, fault-injection, and multiprocess tests.
+
+## 2. Critical and high-priority issues
+
+### C1. Persisted numeric indexes make the database unreopenable
+
+- **Severity:** Critical
+- **Classification:** Confirmed bug
+- **Files:** `coredb/storage/storage_engine.py:175`, `coredb/indexes/index_manager.py:98`
+- **Problem:** Index values are serialized as MessagePack map keys. Integer, float, boolean, and `None` keys are accepted during packing, but `msgpack.unpackb(..., raw=False)` defaults to `strict_map_key=True`, rejecting non-string/bytes map keys.
+- **Why it matters:** Creating an index can turn an otherwise valid database into one that cannot start after a restart.
+- **Failure conditions:** Any persisted index over an integer or nullable column; likely floats and booleans as well.
+- **Observed result:** `ValueError: int is not allowed for map key when strict_map_key=True`.
+- **Recommended fix:** Prefer not persisting derived indexes. Persist rows and index definitions, then rebuild index data on load. Alternatively encode entries as typed pairs such as `[[encoded_value, [row_ids...]], ...]` with an explicit type tag.
+- **Trade-off:** Rebuilding indexes increases startup time. Typed index serialization increases format complexity and requires a migration.
+
+Using `strict_map_key=False` is only a short-term compatibility workaround; it does not solve versioning, typed-key ambiguity, or stale derived indexes.
+
+### C2. Separate instances silently lose committed writes
+
+- **Severity:** Critical
+- **Classification:** Confirmed data-loss bug
+- **Files:** `coredb/storage/storage_engine.py:86`, `coredb/storage/storage_engine.py:194`
+- **Problem:** The file lock covers `load()` or `save()` independently, not the full read-modify-write operation. Each instance holds a private full snapshot indefinitely.
+- **Why it matters:** A later writer replaces the entire file with its stale snapshot, erasing changes committed by another writer.
+- **Failure conditions:** Two processes, threads, or `Database` instances open the same file before either writes.
+- **Observed result:** Instance 1 inserted row `1`; instance 2 inserted row `2`; reopening returned only row `2`.
+- **Recommended fix:** Choose one supported concurrency model:
+
+  - Simplest: single writer; acquire an exclusive lock, reload, apply, durably save, and release for every autocommit statement. Hold the exclusive lock for the entire explicit transaction.
+  - More scalable: persist a generation number and perform optimistic compare-and-swap, returning a conflict when the file changed.
+  - If concurrency is intentionally unsupported, detect a second opener and fail clearly.
+
+- **Trade-off:** Whole-transaction locking reduces concurrency and makes long transactions block readers/writers. Optimistic concurrency needs delta application and conflict handling.
+
+The README’s completed claim that locking “prevents database corruption from concurrent access” should be reopened: it prevents interleaved file writes, not lost updates.
+
+### C3. Failed commits destroy transaction state and split memory from disk
+
+- **Severity:** Critical
+- **Classification:** Confirmed bug
+- **Files:** `coredb/transactions/transaction_manager.py:81`, `coredb/storage/storage_engine.py:244`
+- **Problem:** `commit_transaction()` pops the transaction, applies changes directly to live storage, and only then calls `save()`. If serialization, backup, locking, disk space, rename, or permissions fail, the transaction is gone while memory contains unpersisted changes.
+- **Why it matters:** The caller cannot retry or roll back and cannot tell whether later operations will persist the failed transaction inadvertently.
+- **Failure conditions:** Disk full, permission failure, MessagePack serialization failure, lock timeout, or filesystem error.
+- **Observed result:** Injecting an `OSError` left `is_in_transaction() == False` and the inserted row present in `storage.tables`, while disk remained unchanged.
+- **Recommended fix:** Build a candidate state without modifying published state, persist it durably, then publish and pop the transaction:
+
+```python
+def commit_transaction(self) -> TransactionResult:
+    if not self.transaction_stack:
+        raise InvalidSQLStatementError("No transaction in progress")
+
+    candidate = self._build_candidate_state(self.transaction_stack[-1])
+    self.storage.save_state(candidate)  # temp write, fsync, replace, dir fsync
+
+    self.storage.set_state(candidate)
+    self.transaction_stack.pop()
+    return TransactionResult("commit", True, len(self.transaction_stack))
+```
+
+`save_state()` should flush and `os.fsync()` the temporary file before `os.replace()`, then fsync the directory on POSIX.
+
+- **Trade-off:** Candidate-state construction increases temporary memory. A delta/WAL model avoids full copies but is substantially more complex.
+
+The current atomic rename protects against some partial writes but, without fsync, does not provide durable commit across power loss.
+
+### H1. Statements are not atomic and constraints can be violated
+
+- **Severity:** High
+- **Classification:** Confirmed bugs
+- **Files:** `coredb/executors/dml_executor.py:71`, `coredb/executors/dml_executor.py:258`
+- **Problems:**
+
+  - Batch INSERT mutates one row at a time. A later invalid row leaves earlier rows in memory.
+  - Inside an explicit transaction, a failed batch leaves the partial statement in the transaction.
+  - Multi-row UPDATE validates each UNIQUE value against the original table, so setting several rows to the same value succeeds.
+  - Any autocommit save failure leaves a mutated in-memory table.
+
+- **Why it matters:** Failed statements can cause later, unrelated operations to persist unintended rows or constraint violations.
+- **Failure conditions:** Duplicate key or conversion error after an earlier batch row; multi-row update of a UNIQUE column; persistence failure after mutation.
+- **Observed results:** A duplicate-key batch left its first row in memory but not on disk. Updating two unique values to `'same'` produced two duplicate rows.
+- **Recommended fix:** Execute every modifying statement against a statement-local delta/candidate table, validate the complete post-statement state, then publish it. Within an explicit transaction, use an internal savepoint around each statement.
+- **Trade-off:** Copying a whole table per statement is expensive. A row-delta structure is preferable for scale but takes more engineering.
+
+### H2. Query-plan cache aliases case-distinct literals
+
+- **Severity:** High
+- **Classification:** Confirmed correctness bug
+- **Files:** `coredb/query_cache.py:147`, `coredb/executors/query_executor.py:381`
+- **Problem:** Cache normalization lowercases the complete SQL string, including string literals. Cached plans contain the parsed WHERE AST and literal values.
+- **Why it matters:** A query for `'alice'` can execute a cached predicate for `'Alice'`.
+- **Failure conditions:** Queries differing only by literal case while the plan remains cached.
+- **Observed result:** Querying `'Alice'` and then `'alice'` returned the `'Alice'` row both times.
+- **Recommended fix:** Cache tokenized structural plans separately from bound values. Until parameters exist, preserve literal tokens exactly or disable plan caching for statements containing literals.
+- **Trade-off:** Disabling the cache reduces parser reuse. Proper prepared-plan support is a larger but safer fix.
+
+### H3. JOIN results are algorithm-dependent and incorrect
+
+- **Severity:** High
+- **Classification:** Confirmed correctness bugs
+- **Files:** `coredb/executors/query_executor.py:73`, `coredb/executors/query_executor.py:193`, `coredb/executors/query_executor.py:454`
+- **Problems:**
+
+  - Nested-loop and hash joins match `NULL` with `NULL`; sort-merge and indexed joins do not.
+  - `SELECT *` expands only left-table unqualified columns, while joined rows contain qualified keys, producing `None`.
+  - LEFT/RIGHT nested-loop joins index `join_rows[0]` or `main_rows[0]` and crash when one side is empty.
+  - Unqualified JOIN projections are accepted but return `None` rather than detecting ambiguity.
+  - Different size/index thresholds can therefore change query semantics.
+
+- **Observed results:** An inner join matched two `NULL` keys; `SELECT *` returned `(None, None)`; an empty right-side LEFT JOIN raised `IndexError`.
+- **Recommended fix:** Define one semantic join contract and test every strategy against it. Reject `NULL` equality, derive null-filled columns from schema rather than the first row, and expand JOIN `*` to qualified columns from both schemas.
+- **Trade-off:** Qualification may be a public result-column breaking change; introduce it under a documented version boundary.
+
+### H4. Regex SQL parsing is unsafe and cannot support reliable binding
+
+- **Severity:** High
+- **Classification:** Confirmed correctness and security risk
+- **Files:** `coredb/database.py:186`, `coredb/sql_parser.py:35`, `coredb/sql_parser.py:242`
+- **Problems:**
+
+  - `execute()` accepts no parameters.
+  - INSERT splits values on commas without respecting quotes.
+  - UPDATE splits assignments on every `=` and comma.
+  - Whitespace normalization changes whitespace inside string literals.
+  - Escaping and embedded quotes/parentheses are not modeled.
+  - Unknown WHERE columns are silently accepted and return no rows.
+  - `column = NULL` returns true for null rows, unlike SQL’s three-valued logic.
+  - Several regexes are not end-anchored, allowing trailing garbage.
+
+- **Observed results:** `'Doe, Jane'` became three values; `'a   b'` was stored as `'a b'`; `SET value='a=b'` raised raw `ValueError`; a misspelled column silently returned no rows.
+- **Why it matters:** Applications are forced toward interpolation, ordinary user data cannot be represented reliably, and attacker-controlled predicates can alter update/delete scope.
+- **Recommended fix:** Introduce a tokenizer and typed AST with placeholders:
+
+```python
+Scalar = str | int | float | bool | None
+
+def execute(
+    self,
+    sql: str,
+    params: tuple[Scalar, ...] = (),
+) -> QueryResult | InsertResult | UpdateResult | DeleteResult:
+    ast = self.parser.parse(sql)
+    bound = self.binder.bind(ast, params)
+    return self.executor.execute(bound)
+```
+
+Binding must replace only value-placeholder nodes, never identifiers, and must not use string substitution.
+
+- **Trade-off:** A real tokenizer/parser is meaningful work. Supporting a deliberately small SQL grammar is better than accepting a broad but ambiguous regex subset.
+
+The README’s open “SQL Injection Prevention” TODO is correctly prioritized and should become a release blocker.
+
+### H5. Transaction and state ownership are not thread- or process-safe
+
+- **Severity:** High
+- **Classification:** Confirmed architectural risk
+- **Files:** `coredb/transactions/transaction_manager.py:36`, `coredb/where_clause.py:33`
+- **Problem:** A shared `Database` has one global transaction stack, mutable storage dictionaries, mutable caches, and no lock or owner identity.
+- **Why it matters:** One thread can join, commit, or roll back another thread’s transaction. Constraint checks race with mutation. Serialization can run while another thread mutates state. Forked instances inherit stale snapshots.
+- **Failure conditions:** Any shared instance, fork after opening, or concurrent operations against the same file.
+- **Recommended fix:** Make `Database` explicitly single-thread-owned and enforce owner thread/process IDs initially. For thread support, add a database-level `RLock` and transaction-local state; for multiprocess support, solve C2.
+- **Trade-off:** Serialization limits throughput. Fine-grained locking is unsafe until transaction and index invariants are formalized.
+
+### H6. Backup/recovery is unreliable for documented usage
+
+- **Severity:** High
+- **Classification:** Confirmed bugs and operational risk
+- **Files:** `coredb/storage/backup_manager.py:65`, `coredb/storage/recovery_manager.py:63`, `readme.md:248`
+- **Problems:**
+
+  - Relative database paths produce `./file.backup...`, which fails `startswith("file.backup.")`; backups cannot be listed, cleaned up, or recovered.
+  - `backup_retention=0` deletes every backup, while documentation says it means unlimited.
+  - Backup failure is logged and ignored before continuing the save.
+  - Old-format backups are assumed valid without MessagePack validation.
+  - Restore uses in-place `shutil.copy2`, not atomic replacement.
+  - Auto-recovery runs while holding a shared lock, permitting multiple recovering readers.
+  - Two end-to-end auto-recovery tests are skipped.
+
+- **Recommended fix:** Normalize paths with `Path.resolve()`, use basename matching within a resolved parent, define and validate retention semantics, fully deserialize candidate backups, restore via temp-file/fsync/replace under an exclusive lock, and make “backup required” configurable.
+- **Trade-off:** Strict backup mode makes writes unavailable when backup storage fails. That is preferable for deployments that promise recoverability.
+
+## 3. Architecture and module boundaries
+
+The top-level split is directionally good: `Database` orchestrates specialized executors and managers, and storage/recovery/checksum code is separated.
+
+The boundaries are nevertheless porous:
+
+- **Medium, architectural concern:** Executors, DDL code, and `IndexManager` all depend on a shared undocumented nested-dictionary schema. `coredb/executors/ddl_executor.py:114` reaches directly into `transaction_stack`; transaction code directly mutates storage internals. A schema change requires coordinated edits across most packages. Introduce typed `TableState`, `ColumnSchema`, `IndexDefinition`, and `DatabaseState` models, and expose transaction operations instead of the stack. Trade-off: conversion work and a file migration.
+- **Medium:** Parsing and validation are duplicated across `SQLParser`, `SchemaValidator`, `WhereClauseEvaluator`, `QueryPlanner`, and `QueryExecutor`. This caused literal, JOIN, NULL, and identifier inconsistencies. Validation should consume one typed AST rather than reparsing SQL strings.
+- **Suggestion:** Do not add a generic “database backend” framework yet. There is only one engine. Introduce a narrow `Storage` protocol for testing and format evolution, not PostgreSQL/SQLite-style adapters without a real requirement.
+- **Suggestion:** Remove or temporarily simplify plan caching until it changes execution safely. Currently ordinary `Database.execute()` creates a plan, but `coredb/executors/query_executor.py:118` does not use `plan.access_method` for regular SELECT index access.
+
+There is no domain/business layer, caching service, background-job subsystem, or CLI. That is acceptable for a database library, but these absences should be documented rather than represented by speculative abstractions.
+
+## 4. Public API and abstraction design
+
+- **Medium, confirmed:** `db.storage`, `db.transactions`, `get_state()`, and mutable dictionaries are public and can bypass constraints, transactions, cache invalidation, and persistence. Make components private and return immutable metadata snapshots.
+- **Medium:** SQL and direct APIs behave differently. Direct `create_table()`/`create_index()` do not consistently invalidate plans; `insert_row()` returns `None`, while `insert()` returns `InsertResult`; several direct methods have weak `List`/`Dict` types.
+- **Medium:** `Database.execute()` returns `Any`, making compatibility and static checking difficult. Use overloads where practical or a documented result union.
+- **Low, confirmed:** `insert_row(..., values=[])` uses a mutable default in both `coredb/database.py:383` and `coredb/executors/dml_executor.py:101`. Change it to `None`.
+- **Low:** `coredb/query_objects.py:139` defines `CreateTableQuery` twice and retains an unused `ColumnDefinition` class while the parser returns tuples.
+- **Medium:** `QueryResult.rows` maps by column name, so duplicate projections collapse in dictionary form. It also shallow-copies a list of cached mutable dictionaries, creating inconsistent views after caller mutation. Prefer immutable row objects or tuples plus explicit duplicate-column behavior.
+- **Medium:** There is no library version, compatibility policy, deprecation mechanism, or changelog. This is risky because result formats and JOIN naming already need breaking corrections.
+
+## 5. Connections, pooling, and resource management
+
+CoreDb has no driver connections, cursors, connection pool, or network backend. Those review categories are not applicable.
+
+What exists is an in-memory database handle tied to a file:
+
+- File handles and lock handles are normally context-managed correctly.
+- Temporary files are cleaned after exceptions and `mkstemp()` gives restrictive initial permissions.
+- No `close()` is needed for persistent connections, but explicit transactions need lifecycle management.
+- An abandoned `Database` with an active transaction silently discards it without warning.
+- No graceful-shutdown hook reports active transactions or pending state.
+
+Add `Database.transaction()` as a context manager and optionally `Database.close()` to assert no active transaction. Keep the implementation synchronous: current operations are CPU-bound scans plus blocking filesystem I/O, so an async API would mostly hide blocking work. If serving async callers, run a serialized database worker rather than exposing fake async methods.
+
+## 6. Transactions and data integrity
+
+In addition to C2, C3, H1, and H5:
+
+- **High, confirmed:** Dropping one of several indexes inside a transaction removes its name but leaves the underlying index data. `coredb/transactions/transaction_manager.py:115` overlays remaining entries instead of replacing the table’s index map.
+- **Medium:** Nested `BEGIN TRANSACTION` acts like an unnamed savepoint, but there is no named SAVEPOINT API, isolation-level support, or explicit semantics.
+- **High:** There is no isolation between instances and no snapshot revision. “ACID” in `readme.md:61` is not supported by the implementation.
+- **Medium:** Creating a primary key on existing data does not validate existing duplicates or nulls before sorting and registering it.
+- **Medium:** DDL is autocommitted by default and has no `IF EXISTS`, `IF NOT EXISTS`, destructive-operation guard, or migration boundary.
+
+A minimal safe transaction API would be:
+
+```python
+from contextlib import contextmanager
+from collections.abc import Iterator
+
+@contextmanager
+def transaction(self) -> Iterator[None]:
+    self.begin_transaction()
+    try:
+        yield
+    except BaseException:
+        self.rollback_transaction()
+        raise
+    else:
+        self.commit_transaction()
+```
+
+This improves caller cleanup but must be combined with durable candidate-state commit; by itself it does not fix C3.
+
+## 7. Query construction and SQL safety
+
+The parser should be treated as a small custom language parser, not a SQL parser with backend-compatible semantics.
+
+Additional concerns:
+
+- **High:** Full SQL text is part of parser errors and logs, making safe parameterization and redaction impossible.
+- **Medium:** Some invalid statements leak `IndexError`, `ValueError`, or `KeyError` instead of the project exception hierarchy.
+- **Medium:** Identifier quoting is absent; identifiers are restricted to `\w+`, case-sensitive in stored metadata, and cannot represent reserved words.
+- **Medium:** SQL NULL behavior is inconsistent: `= NULL` and `IN (..., NULL)` can match; there is no `IS NULL`.
+- **Medium:** LIKE is always case-insensitive, unlike many SQL systems.
+- **Medium:** DELETE without a WHERE clause does nothing while UPDATE without WHERE updates every row. This asymmetry should be explicitly specified or corrected.
+- **Medium:** Plan and AST caches retain literal values, including potentially sensitive/high-cardinality input.
+
+## 8. Database compatibility and adapter design
+
+Supported backend: **one embedded Python/MessagePack engine**. There are no external database drivers or backend adapters.
+
+| Capability | Current behavior |
+|---|---|
+| Parameters/prepared statements | None |
+| Autocommit | Full-file save after most DDL/DML |
+| Isolation levels | None |
+| Savepoints | Unnamed nested transaction layers only |
+| Upsert/RETURNING | Unsupported |
+| Identifier quoting/namespaces | Unsupported |
+| Boolean handling | Custom permissive casting |
+| Dates/time zones/UUID/Decimal/JSON | Unsupported |
+| Binary values | MessagePack can encode bytes internally, but SQL type/API does not support them |
+| NULL ordering | Always first, including descending |
+| NULL comparisons | Non-SQL semantics |
+| Pagination | LIMIT/OFFSET after full materialization |
+| Case sensitivity | Commands insensitive; identifiers effectively sensitive; LIKE insensitive |
+| Error model | Custom errors plus leaked built-ins and separate lock errors |
+| Migrations | None |
+
+Do not claim compatibility with SQLite, PostgreSQL, MySQL, or DB-API 2.0. If multiple backends become a requirement, define semantics first and implement backend conformance tests before introducing adapters.
+
+## 9. Concurrency, async behavior, and thread safety
+
+- **High:** File locking is advisory and path-based. Different symlink/relative aliases can create different `.lock` files for the same database.
+- **High:** A `Database` inherited across `fork()` carries stale state and is unsafe.
+- **Medium:** Lock retry uses fixed 100 ms polling with no jitter or cancellation.
+- **Medium:** Network-filesystem semantics for `flock` are undocumented and may not provide the expected guarantees.
+- **High:** Retrying a failed mutating operation is unsafe because the caller cannot determine whether memory, disk, or both changed.
+- **Medium:** There is no idempotency key or commit generation for duplicate-execution detection.
+
+Keep the core synchronous. Async would materially help only if storage were moved to a real asynchronous driver or a dedicated worker process capable of overlapping independent requests safely.
+
+## 10. Performance and memory usage
+
+- **High, performance risk:** Every autocommit write serializes the entire database, computes a full checksum, writes the full database, and by default copies the previous full database as a backup.
+- **High:** Load holds the file bytes, a checksum-sliced copy, and the unpacked state concurrently. Save similarly creates multiple database-sized byte buffers.
+- **High:** First write in a transaction deep-copies an entire table—not a row—even for one-row updates.
+- **Medium:** SELECT, JOIN, ORDER BY, LIMIT/OFFSET, and `QueryResult` all materialize full collections. LIMIT is applied only after projection and optional sorting.
+- **Medium:** Cross joins can allocate an unbounded Cartesian product.
+- **Medium:** UNIQUE and primary-key checks are O(n); batch insertion can become O(n²).
+- **Medium:** Primary-key insertion and positional indexes require shifting row/index positions, typically O(n) per write.
+- **Medium, confirmed:** Planned ordinary SELECT index access is not used by the executor, despite the README’s completed indexing claim.
+- **Low:** `QueryResult` can hold tuples and then another full dictionary representation.
+
+Before benchmarking advanced join algorithms, establish workload limits and benchmark full persistence cost, transaction copy cost, restart time, and indexed point lookups.
+
+## 11. Schema management and migrations
+
+- **High, architectural concern:** The on-disk state has no independent schema/version field or migration chain. The checksum header version describes the envelope, not table/index schema compatibility.
+- **High:** Loaded state is accepted with `.get(..., {})` and no structural validation. Missing or incompatible fields fail later with unrelated runtime errors.
+- **Medium:** There is no schema drift detection, migration ordering, rollback metadata, or pre-migration backup verification.
+- **Medium:** Destructive DROP operations have no safety policy.
+- **Medium:** Persisted derived indexes couple the file format to row positions and index implementation.
+
+Introduce:
+
+1. `format_version` and `schema_version` in the payload.
+2. Strict load-time validation.
+3. Ordered, idempotent migration functions.
+4. Pre-migration backup plus post-migration verification.
+5. Rebuildable derived indexes rather than persisted positional maps.
+
+## 12. Security and secret handling
+
+Confirmed positives:
+
+- No pickle or unsafe code execution is used.
+- No shell commands or subprocesses are used by the library.
+- Temporary files are created securely with `mkstemp`.
+- SQL is interpreted internally, so injection cannot escape into an external database driver.
+
+Risks:
+
+- **High:** `coredb/database.py:199` logs full SQL before the structured preview. `log_values=False` does not prevent values from appearing in query logs.
+- **High:** Parser errors attach full SQL, potentially exposing personal data, tokens, or credentials.
+- **Medium:** Backups and `.corrupted.*` copies duplicate sensitive database contents without encryption, retention for corrupted copies, or an access-control check.
+- **Medium:** SHA-256 detects accidental corruption but provides no authenticity; an attacker able to rewrite the file can recompute the checksum.
+- **Medium:** Config file paths and database paths are caller-controlled. That is acceptable for a library, but CLI/service boundaries must validate allowed locations.
+- **Medium:** MessagePack decoding has no application-level file-size or row-count limit, creating a resource-exhaustion risk if an untrusted file is opened.
+
+Log a normalized operation/fingerprint and timing by default; make literal SQL logging an explicit development-only option.
+
+## 13. Error handling, logging, and observability
+
+- **Medium:** `FileLockError` is separate from the central `DatabaseLockError` hierarchy, while the latter appears unused.
+- **Medium:** Backup failures are swallowed; constraint/type fallback paths catch broad `Exception`; WHERE evaluation can convert programming errors into generic `WhereClauseError`.
+- **Medium:** Some recovery functions return `False`, others raise, and docs describe exceptions that implementations swallow.
+- **Medium:** There are timings at DEBUG level but no slow-query threshold, transaction ID, database revision, lock-wait metric, backup status, or persistence-size metric.
+- **Medium:** No logging policy distinguishes SQL templates from bound values.
+- **Suggestion:** Preserve causes with `raise ... from exc` consistently and classify failures into parse, schema, constraint, conflict, lock timeout, serialization, corruption, and indeterminate commit errors.
+
+## 14. Type safety and code quality
+
+- **Medium:** The supported type system is only `int`, `float`, `str`, and `bool`; dates, timezone-aware timestamps, UUID, Decimal, binary, and JSON are absent.
+- **Medium, confirmed:** String `'NULL'` is converted to null, so that literal cannot be stored. The tests currently codify this surprising behavior.
+- **Medium:** `int(1.9)` silently truncates direct API values; NaN/infinity are not rejected; Decimal precision is unavailable.
+- **Medium:** Nullable omitted columns are represented as missing dictionary keys rather than explicit `None`, complicating invariants.
+- **Low:** Types widely use raw `List`, `Dict`, and `Any`; storage and transaction dependencies are untyped.
+- **Low:** Query/result classes contain substantial repetitive boilerplate that could be frozen dataclasses.
+- **Low:** Naming and stale comments are inconsistent, including comments claiming index names are unsupported even though they are implemented.
+
+Introduce `Protocol` boundaries only where they aid testing, `TypedDict`/dataclasses for state, a `Scalar` union, and explicit conversion policies.
+
+## 15. Testing strategy and coverage gaps
+
+The suite is a strong starting point: 707 passing tests and 87% line coverage are materially better than typical early-stage database projects.
+
+Coverage quality is weaker than the count suggests:
+
+- **High:** No reopen test after indexing numeric/nullable data.
+- **High:** Concurrency tests assert that the final file is parseable, not that all committed writes survive.
+- **High:** No disk-full, rename failure, serialization failure, or commit-outcome injection.
+- **High:** No statement-atomicity or multi-row UNIQUE-update test.
+- **High:** No differential JOIN tests across strategies, NULLs, empty inputs, and `SELECT *`.
+- **High:** Auto-recovery end-to-end tests are skipped.
+- **Medium:** Tests use fixed project-root filenames and leave `.lock` files; they are not safe for parallel execution or interrupted runs.
+- **Medium:** Duplicate function names silently remove tests in `tests/test_database.py:75` and `tests/test_transactions.py:79`.
+- **Medium:** The suite emitted a `SyntaxWarning` from a malformed tuple assertion.
+- **Medium:** Windows locking is skipped and CI runs only Ubuntu.
+- **Medium:** No property-based parser/transaction tests or persistent performance regression suite.
+
+Recommended balance:
+
+- Unit tests for tokenizer, binder, types, index encoding, and migration functions.
+- Integration tests that always close and reopen the database.
+- Transaction tests with statement savepoints and injected storage failures.
+- Multiprocess concurrency/conflict tests.
+- Property-based state-machine tests comparing operations against a simple reference model.
+- Failure-injection tests around every persistence stage.
+- Benchmarks for full-file save, point lookup, bulk writes, joins, restart, and transaction memory.
+- Compatibility fixtures containing files from every released format version.
+
+## 16. Packaging, deployment, and operational readiness
+
+- **High:** There is no `pyproject.toml`, package version, build configuration, wheel test, or installable project metadata.
+- **Medium:** Runtime and development dependencies are mixed in `requirements.txt`; only `msgpack` is a runtime dependency.
+- **Medium:** There is no declared minimum Python version or supported-OS metadata. CI implies Python 3.11–3.13 and Linux, while code/comments claim cross-platform behavior.
+- **Medium:** The CI uses `pmeier/pytest-results-action@main`, an unpinned mutable third-party action.
+- **Medium:** CI has no type check, linting, package build/install, coverage threshold, Windows job, security scan, or artifact compatibility test.
+- **Low:** Dependabot contains a Docker ecosystem entry but the repository has no Dockerfile.
+- **Medium:** README recovery APIs do not match function signatures or return shapes, defaults are documented incorrectly, and retention zero is documented opposite to behavior.
+- **Medium:** The TODO marks ACID, concurrency locking, indexing, schema validation, joins, and corruption recovery complete even though confirmed defects remain.
+
+The open aggregate, GROUP BY, foreign-key, plugin, JSON, and advanced-caching roadmap items are feature work, not current production blockers. Parameter binding, failure tests, benchmarks, and property tests are correctly identified and should precede new SQL features.
+
+## 17. Refactoring roadmap
+
+1. **Establish a safe single-writer transaction core.** Add owner enforcement, candidate-state commit, statement savepoints, durable replacement, and file generations.
+2. **Fix the persistent format.** Version the payload, validate on load, stop persisting derived positional indexes, and add migrations.
+3. **Replace regex splitting with tokenizer → AST → binder → validator → executor.** Remove duplicate WHERE/JOIN/value parsing.
+4. **Make index and constraint updates operate on a validated candidate state.** Use stable row IDs rather than list positions.
+5. **Hide mutable internals.** Introduce typed state models and a narrow storage protocol; stop external mutation through `db.storage`.
+6. **Correct all join strategies against one reference implementation.** Optimize only after semantic conformance tests pass.
+7. **Reintroduce plan caching after parameter binding.** Cache structure, never literal-bound ASTs.
+8. **Package and version the library.** Add `pyproject.toml`, compatibility fixtures, CI across supported OSes, and documented limits.
+
+## Prioritized action plan
+
+### Fix immediately
+
+- Fix numeric/nullable index persistence or stop persisting index contents.
+- Prevent multi-instance lost writes; enforce single-writer ownership until conflict handling exists.
+- Make commit publish only after durable save succeeds.
+- Make modifying statements atomic and enforce UNIQUE/PK constraints against the complete candidate state.
+- Disable unsafe plan-cache normalization.
+- Correct JOIN `NULL`, empty-side, and `SELECT *` behavior.
+- Add parameter binding or explicitly prohibit untrusted SQL construction.
+
+### Fix before production
+
+- Add payload versioning, load validation, migration tests, fsync, and atomic recovery.
+- Fix relative-path backups and retention-zero semantics.
+- Make transactions thread/process-owned and add a transaction context manager.
+- Remove full SQL/value logging by default.
+- Fix transactional index deletion and index-name/catalog consistency.
+- Add restart, multiprocess, and fault-injection tests.
+- Add installable packaging and a compatibility/version policy.
+
+### Improve soon
+
+- Use typed state models and hide mutable internals.
+- Add stable row IDs and rebuildable indexes.
+- Stream or bound large SELECT/JOIN results and push down LIMIT where safe.
+- Validate configuration ranges and reject string booleans.
+- Consolidate exception classes and add operational metrics.
+- Correct README examples and reopen inaccurate completed TODO items.
+
+### Optional enhancements
+
+- Aggregates, GROUP BY, foreign keys, JSON, plugins, result caching, and automatic index recommendations.
+- Async support only after a storage architecture exists that can benefit from it.
+- Multiple backend adapters only after backend-neutral semantics are formally defined.
+
+## Five highest-risk failure scenarios
+
+1. An integer index is created successfully; the service restarts and can no longer open the database.
+2. Two workers commit different rows; the later full-file save silently erases the earlier commit.
+3. Disk fills during COMMIT; the transaction disappears, memory contains the write, and disk does not.
+4. A batch or multi-row update fails partially or creates duplicate UNIQUE values, later persisted by another operation.
+5. A cached predicate or size-dependent JOIN algorithm returns incorrect rows without raising an error.
+
+## Five most valuable refactoring opportunities
+
+1. Durable candidate-state transaction/unit-of-work core.
+2. Tokenized parser with typed AST and parameter binder.
+3. Stable row IDs plus rebuildable derived indexes.
+4. Versioned storage and atomic recovery pipeline.
+5. Typed, private state boundaries instead of shared mutable dictionaries.
+
+## Five most important missing tests
+
+1. Persist/reopen indexes for every supported value type, including `None`.
+2. Multiprocess committed-write preservation and concurrent UNIQUE/PK races.
+3. Fault injection at serialization, backup, fsync, replace, and commit publication.
+4. Batch/UPDATE statement atomicity and complete post-update constraint validation.
+5. Differential JOIN/cache/parser property tests covering NULLs, empty tables, literals, and every execution strategy.
+
+## Production-readiness score
+
+**3/10**
+
+A score of 10 would require demonstrated crash durability, deterministic transaction semantics, safe concurrency, versioned migrations, secure parameter binding, bounded resource behavior, backend-consistent query semantics, installable releases, and failure-path tests. The current happy-path breadth is promising, but the storage and transaction invariants need to become the center of the design before additional SQL features are added.
