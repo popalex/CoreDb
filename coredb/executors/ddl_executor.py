@@ -32,6 +32,11 @@ class DDLExecutor(BaseExecutor):
         self.index_manager = index_manager
     
     def create_table(self, table: str, columns: List) -> CreateTableResult:
+        """Create a table atomically."""
+        with self.transactions.statement_transaction():
+            return self._create_table(table, columns)
+
+    def _create_table(self, table: str, columns: List) -> CreateTableResult:
         """
         Creates a new table in the database.
 
@@ -85,11 +90,14 @@ class DDLExecutor(BaseExecutor):
 
         logger.debug(f"Table {table} created")
 
-        self.save_if_not_in_transaction()
-        
         return CreateTableResult(table_name=table, columns_created=len(columns))
     
     def drop_table(self, table: str, _=None) -> DropTableResult:
+        """Drop a table atomically."""
+        with self.transactions.statement_transaction():
+            return self._drop_table(table, _)
+
+    def _drop_table(self, table: str, _=None) -> DropTableResult:
         """
         Drops the specified table and all its associated data and indexes.
 
@@ -134,6 +142,4 @@ class DDLExecutor(BaseExecutor):
             else:
                 del self.storage.primary_keys[table]
 
-        self.save_if_not_in_transaction()
-        
         return DropTableResult(table_name=table)

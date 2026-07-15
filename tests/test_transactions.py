@@ -24,6 +24,37 @@ def test_transaction_insert_commit(db):
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
 
+
+def test_failed_commit_keeps_transaction_and_live_state_unpublished(db, monkeypatch):
+    """A persistence failure must leave the transaction retryable."""
+    db.execute("BEGIN TRANSACTION")
+    db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+
+    def fail_save(_state):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(db.storage, "save_state", fail_save)
+
+    with pytest.raises(OSError, match="disk full"):
+        db.execute("COMMIT")
+
+    assert db.transactions.is_in_transaction()
+    assert db.storage.tables["users"]["rows"] == []
+    assert db.execute("SELECT * FROM users") == [
+        (2, 'Jane Doe', 'jane@example.com'),
+    ]
+
+
+def test_transactional_drop_index_removes_index_data(db):
+    db.execute("CREATE INDEX ix_email ON users (email)")
+    db.execute("CREATE INDEX ix_name ON users (name)")
+    db.execute("BEGIN TRANSACTION")
+    db.execute("DROP INDEX ix_email ON users")
+    db.execute("COMMIT")
+
+    assert db.index_names() == ["ix_name"]
+    assert db.indexes("users") == ["name"]
+
 def test_transaction_select_outside_transaction(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("BEGIN TRANSACTION")

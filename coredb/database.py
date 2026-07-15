@@ -245,12 +245,11 @@ class Database:
                 self.query_cache.invalidate_all()
             
             elif isinstance(parsed, CreateIndexQuery):
-                current_state = self.transactions.get_current_state()
-                result = self.index_manager.create_index(
-                    parsed.table, parsed.column, current_state, parsed.index
-                )
-                if not self.transactions.is_in_transaction():
-                    self.storage.save()
+                with self.transactions.statement_transaction():
+                    current_state = self.transactions.get_current_state()
+                    result = self.index_manager.create_index(
+                        parsed.table, parsed.column, current_state, parsed.index
+                    )
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
             
@@ -260,10 +259,9 @@ class Database:
                 self.query_cache.invalidate_all()
             
             elif isinstance(parsed, DropIndexQuery):
-                current_state = self.transactions.get_current_state()
-                result = self.index_manager.drop_index(parsed.index, current_state)
-                if not self.transactions.is_in_transaction():
-                    self.storage.save()
+                with self.transactions.statement_transaction():
+                    current_state = self.transactions.get_current_state()
+                    result = self.index_manager.drop_index(parsed.index, current_state)
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
             
@@ -363,18 +361,17 @@ class Database:
     
     def create_primary_key(self, table_name: str, column_name: str):
         """Create a primary key on a table column."""
-        current_state = self.transactions.get_current_state()
-        self.index_manager.create_primary_key(table_name, column_name, current_state)
-        if not self.transactions.is_in_transaction():
-            self.storage.save()
+        with self.transactions.statement_transaction():
+            current_state = self.transactions.get_current_state()
+            self.index_manager.create_primary_key(table_name, column_name, current_state)
     
     def create_index(self, table_name: str, column_name: str, index_name: Optional[str] = None) -> CreateIndexResult:
         """Create an index on a table column."""
-        current_state = self.transactions.get_current_state()
-        result = self.index_manager.create_index(table_name, column_name, current_state, index_name)
-        if not self.transactions.is_in_transaction():
-            self.storage.save()
-        return result
+        with self.transactions.statement_transaction():
+            current_state = self.transactions.get_current_state()
+            return self.index_manager.create_index(
+                table_name, column_name, current_state, index_name
+            )
     
     def insert(self, table: str, columns: List, values: List):
         """Insert rows into a table."""
@@ -409,11 +406,9 @@ class Database:
     
     def drop_index(self, index_name: str) -> DropIndexResult:
         """Drop an index."""
-        current_state = self.transactions.get_current_state()
-        result = self.index_manager.drop_index(index_name, current_state)
-        if not self.transactions.is_in_transaction():
-            self.storage.save()
-        return result
+        with self.transactions.statement_transaction():
+            current_state = self.transactions.get_current_state()
+            return self.index_manager.drop_index(index_name, current_state)
     
     # Query Plan and Explain support
     

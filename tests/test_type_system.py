@@ -194,6 +194,43 @@ class TestUniqueConstraint:
         result = db.execute("SELECT * FROM test")
         assert result == [(1, 'test@example.com')]
 
+    def test_multi_row_update_cannot_create_duplicate_unique_values(self, db):
+        db.execute("CREATE TABLE test (id int, email str unique)")
+        db.execute("INSERT INTO test VALUES (1, 'one@example.com'), (2, 'two@example.com')")
+
+        with pytest.raises(IntegrityError, match="UNIQUE constraint"):
+            db.execute("UPDATE test SET email='same@example.com'")
+
+        assert db.execute("SELECT * FROM test ORDER BY id") == [
+            (1, 'one@example.com'),
+            (2, 'two@example.com'),
+        ]
+
+    def test_failed_batch_insert_is_atomic(self, db):
+        db.execute("CREATE TABLE test (id int primary key, email str)")
+
+        with pytest.raises(IntegrityError, match="Primary key"):
+            db.execute(
+                "INSERT INTO test VALUES "
+                "(1, 'one@example.com'), (1, 'duplicate@example.com')"
+            )
+
+        assert db.execute("SELECT * FROM test") == []
+
+    def test_failed_batch_insert_is_statement_atomic_inside_transaction(self, db):
+        db.execute("CREATE TABLE test (id int primary key, email str)")
+        db.execute("BEGIN TRANSACTION")
+
+        with pytest.raises(IntegrityError, match="Primary key"):
+            db.execute(
+                "INSERT INTO test VALUES "
+                "(1, 'one@example.com'), (1, 'duplicate@example.com')"
+            )
+
+        assert db.execute("SELECT * FROM test") == []
+        assert db.transactions.is_in_transaction()
+        db.execute("ROLLBACK")
+
 
 class TestPrimaryKeyConstraint:
     """Test PRIMARY KEY constraint validation."""

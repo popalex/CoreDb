@@ -232,6 +232,29 @@ def test_cache_miss_for_different_sql(populated_db):
     assert misses_after_second == misses_after_first + 1
 
 
+def test_cache_does_not_alias_case_distinct_literals(populated_db):
+    """A cached literal-bound AST must only serve the exact SQL statement."""
+    populated_db.execute(
+        "INSERT INTO users VALUES (4, 'alice', 20, 'lowercase@test.com')"
+    )
+
+    uppercase = populated_db.execute("SELECT id FROM users WHERE name = 'Alice'")
+    misses_after_uppercase = populated_db.query_cache.stats()['misses']
+    lowercase = populated_db.execute("SELECT id FROM users WHERE name = 'alice'")
+
+    assert uppercase == [(1,)]
+    assert lowercase == [(4,)]
+    assert populated_db.query_cache.stats()['misses'] == misses_after_uppercase + 1
+
+
+def test_cache_key_preserves_whitespace_inside_literals(populated_db):
+    cache = populated_db.query_cache
+
+    assert cache._normalize_sql("SELECT * FROM users WHERE name='a b'") != (
+        cache._normalize_sql("SELECT * FROM users WHERE name='a  b'")
+    )
+
+
 def test_cache_lru_eviction(db_path):
     """Test LRU eviction when cache is full."""
     # Create DB with small cache

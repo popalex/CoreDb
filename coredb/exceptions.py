@@ -103,6 +103,20 @@ class DatabaseLockTimeoutError(DatabaseLockError):
         )
 
 
+class ConcurrentWriteError(Exception):
+    """Raised when a stale database snapshot attempts to overwrite newer data."""
+
+    def __init__(self, filename: str, expected_revision: int, actual_revision: int):
+        self.filename = filename
+        self.expected_revision = expected_revision
+        self.actual_revision = actual_revision
+        super().__init__(
+            "Database changed since it was loaded "
+            f"(expected revision {expected_revision}, found {actual_revision}; "
+            f"file: {filename}). Reload before retrying the operation."
+        )
+
+
 class CorruptionError(SQLParserError):
     """Raised when database corruption is detected."""
     

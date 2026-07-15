@@ -25,7 +25,7 @@ from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
-from ..exceptions import CorruptionError
+from ..exceptions import ConcurrentWriteError, CorruptionError
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,8 @@ class StorageEngine:
             enable_checksums: Add/verify checksums for integrity
             auto_recover: Attempt auto-recovery on corruption detection
         """
-        self.filename = filename
+        # All aliases of the same database must share one lock file.
+        self.filename = os.path.realpath(os.path.abspath(filename))
         self.lock_timeout = lock_timeout
         self.use_locking = use_locking
         self.enable_backups = enable_backups
@@ -74,6 +75,7 @@ class StorageEngine:
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        self.revision = 0
         
         # Initialize corruption detection managers
         self.checksum_manager = ChecksumManager()
@@ -112,6 +114,7 @@ class StorageEngine:
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        self.revision = 0
     
     def _load_from_file(self):
         """
@@ -172,11 +175,17 @@ class StorageEngine:
                 data = file_content
             
             # Deserialize MessagePack
-            state = msgpack.unpackb(data, raw=False)
+            # Legacy files persisted index values as MessagePack map keys.  Those
+            # keys may be integers, floats, booleans, or None, so they cannot be
+            # decoded with msgpack's default strict_map_key=True setting.  Index
+            # contents are derived data and are rebuilt below from rows and
+            # index_names rather than trusted from the file.
+            state = msgpack.unpackb(data, raw=False, strict_map_key=False)
             self.tables = state.get('tables', {})
-            self.indexes = state.get('indexes', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
+            self.revision = self._validate_revision(state.get('revision', 0))
+            self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             logger.debug(f"Database loaded from {self.filename}")
             
         except msgpack.exceptions.ExtraData as e:
@@ -207,14 +216,31 @@ class StorageEngine:
                 self._save_to_file()
         else:
             self._save_to_file()
-    
-    def _save_to_file(self):
+
+    def save_state(self, state: dict) -> None:
+        """Durably persist a candidate state without publishing it in memory."""
+        if self.use_locking:
+            with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
+                self._save_to_file(state)
+        else:
+            self._save_to_file(state)
+
+    def _save_to_file(self, state: Optional[dict] = None):
         """
         Internal method to save data to file with backup and checksum.
         
         Uses atomic write pattern: write to temp file, then rename.
         This prevents partial writes from corrupting the database.
         """
+        persisted_revision = self._read_persisted_revision()
+        if persisted_revision != self.revision:
+            raise ConcurrentWriteError(
+                self.filename,
+                expected_revision=self.revision,
+                actual_revision=persisted_revision,
+            )
+        next_revision = self.revision + 1
+
         # Create backup before save if enabled
         if self.enable_backups and os.path.exists(self.filename):
             try:
@@ -224,11 +250,17 @@ class StorageEngine:
                 logger.warning(f"Backup creation failed (continuing with save): {e}")
         
         # Serialize to MessagePack
+        source = state if state is not None else self.get_state()
         data = {
-            'tables': self.tables,
-            'indexes': self.indexes,
-            'index_names': self.index_names,
-            'primary_keys': self.primary_keys
+            'tables': source.get('tables', {}),
+            # Index contents are derived from rows and index_names.  Persisting
+            # them duplicated data, coupled the format to row positions, and
+            # made numeric index keys impossible to load with safe MessagePack
+            # defaults.  Keep the field for backward-compatible payload shape.
+            'indexes': {},
+            'index_names': source.get('index_names', {}),
+            'primary_keys': source.get('primary_keys', {}),
+            'revision': next_revision,
         }
         msgpack_data = msgpack.packb(data, use_bin_type=True)
         
@@ -246,23 +278,45 @@ class StorageEngine:
         try:
             with os.fdopen(fd, 'wb') as file:
                 file.write(file_content)
-            
-            # Atomic rename (on POSIX; on Windows, need to remove first)
-            if os.name == 'nt':  # Windows
-                if os.path.exists(self.filename):
-                    os.replace(temp_path, self.filename)
-                else:
-                    os.rename(temp_path, self.filename)
-            else:  # POSIX - atomic rename
-                os.rename(temp_path, self.filename)
-            
+                file.flush()
+                os.fsync(file.fileno())
+
+            os.replace(temp_path, self.filename)
+
+            # The rename is atomic, but fsync the containing directory on
+            # platforms that support it so the new directory entry survives a
+            # sudden power loss.  A failure here is logged because replace has
+            # already published the file and reporting a failed commit would
+            # leave the caller with an ambiguous outcome.
+            self._fsync_directory(dir_path)
+            self.revision = next_revision
+
             logger.debug(f"Database saved to {self.filename}")
         except Exception:
             # Clean up temp file on error
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
             raise
-    
+
+    @staticmethod
+    def _fsync_directory(dir_path: str) -> None:
+        """Best-effort durability for an already completed atomic replace."""
+        flags = os.O_RDONLY
+        if hasattr(os, 'O_DIRECTORY'):
+            flags |= os.O_DIRECTORY
+        try:
+            directory_fd = os.open(dir_path, flags)
+        except OSError as exc:
+            logger.warning("Unable to open database directory for fsync: %s", exc)
+            return
+
+        try:
+            os.fsync(directory_fd)
+        except OSError as exc:
+            logger.warning("Unable to fsync database directory: %s", exc)
+        finally:
+            os.close(directory_fd)
+
     def get_state(self) -> dict:
         """
         Get current database state as a dictionary.
@@ -274,7 +328,8 @@ class StorageEngine:
             'tables': self.tables,
             'indexes': self.indexes,
             'index_names': self.index_names,
-            'primary_keys': self.primary_keys
+            'primary_keys': self.primary_keys,
+            'revision': self.revision,
         }
     
     def set_state(self, state: dict):
@@ -288,3 +343,87 @@ class StorageEngine:
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})
         self.primary_keys = state.get('primary_keys', {})
+        if 'revision' in state:
+            self.revision = self._validate_revision(state['revision'])
+
+    def _read_persisted_revision(self) -> int:
+        """Read the current on-disk revision while the caller owns the write lock."""
+        if not os.path.exists(self.filename):
+            return 0
+
+        with open(self.filename, 'rb') as file:
+            file_content = file.read()
+
+        # An empty path created by tempfile is equivalent to a not-yet-created
+        # database for a fresh StorageEngine. A previously loaded engine has a
+        # non-zero revision and will still detect truncation as a conflict.
+        if not file_content:
+            return 0
+
+        data = file_content
+        if self.checksum_manager.has_checksum_header(file_content):
+            data, is_valid = self.checksum_manager.extract_and_verify(file_content)
+            if not is_valid:
+                raise CorruptionError(
+                    f"Database corruption detected: {self.filename}",
+                    file_path=self.filename,
+                )
+
+        try:
+            state = msgpack.unpackb(data, raw=False, strict_map_key=False)
+        except (ValueError, msgpack.exceptions.ExtraData) as exc:
+            raise CorruptionError(
+                f"Cannot read database revision: {exc}",
+                file_path=self.filename,
+            ) from exc
+        return self._validate_revision(state.get('revision', 0))
+
+    def _validate_revision(self, revision: object) -> int:
+        """Validate persisted optimistic-concurrency metadata."""
+        if type(revision) is not int or revision < 0:
+            raise CorruptionError(
+                f"Invalid database revision: {revision!r}",
+                file_path=self.filename,
+            )
+        return revision
+
+    def _rebuild_indexes(self, legacy_indexes: dict) -> dict:
+        """Rebuild persisted indexes from authoritative rows and definitions.
+
+        Older files may not contain ``index_names``.  In that case retain their
+        decoded index data so they remain readable; the next schema operation
+        can register definitions and future saves will omit derived contents.
+        """
+        if not self.index_names:
+            return legacy_indexes
+
+        rebuilt = {}
+        for index_name, index_info in self.index_names.items():
+            if not isinstance(index_info, (list, tuple)) or len(index_info) != 2:
+                raise CorruptionError(
+                    f"Invalid index definition for {index_name}: {index_info!r}",
+                    file_path=self.filename,
+                )
+
+            table_name, column_name = index_info
+            table = self.tables.get(table_name)
+            if table is None:
+                raise CorruptionError(
+                    f"Index {index_name} references missing table {table_name}",
+                    file_path=self.filename,
+                )
+
+            columns = {column.get('name') for column in table.get('columns', [])}
+            if column_name not in columns:
+                raise CorruptionError(
+                    f"Index {index_name} references missing column "
+                    f"{table_name}.{column_name}",
+                    file_path=self.filename,
+                )
+
+            column_index = rebuilt.setdefault(table_name, {}).setdefault(column_name, {})
+            for row_position, row in enumerate(table.get('rows', [])):
+                value = row.get(column_name)
+                column_index.setdefault(value, []).append(row_position)
+
+        return rebuilt

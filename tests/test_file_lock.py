@@ -12,6 +12,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from coredb.exceptions import ConcurrentWriteError
 from coredb.storage.file_lock import (
     FileLock, FileLockError, FileLockTimeoutError, IS_WINDOWS
 )
@@ -304,8 +305,8 @@ class TestStorageEngineLocking:
         assert engine.tables == {}
         assert engine.indexes == {}
     
-    def test_concurrent_saves_are_serialized(self, temp_db_file):
-        """Test that concurrent saves don't corrupt data."""
+    def test_concurrent_saves_detect_stale_snapshots(self, temp_db_file):
+        """Only one writer may commit a shared snapshot revision."""
         # First, initialize the database file with valid data
         initial_engine = StorageEngine(temp_db_file, use_locking=True)
         initial_engine.tables = {'data': {'value': -1, 'rows': []}}
@@ -314,13 +315,14 @@ class TestStorageEngineLocking:
         results = []
         errors = []
         lock = threading.Lock()
+        writers_ready = threading.Barrier(5)
         
         def save_data(value):
             try:
                 engine = StorageEngine(temp_db_file, use_locking=True, lock_timeout=30)
                 engine.load()
                 engine.tables = {'data': {'value': value, 'rows': []}}
-                time.sleep(0.05)  # Simulate some work
+                writers_ready.wait(timeout=10)
                 engine.save()
                 with lock:
                     results.append(value)
@@ -339,8 +341,9 @@ class TestStorageEngineLocking:
         for t in threads:
             t.join(timeout=30)
         
-        assert len(errors) == 0, f"Errors occurred: {errors}"
-        assert len(results) == 5
+        assert len(results) == 1
+        assert len(errors) == 4
+        assert all(isinstance(error, ConcurrentWriteError) for error in errors)
         
         # Final state should be valid
         engine = StorageEngine(temp_db_file, use_locking=True)
