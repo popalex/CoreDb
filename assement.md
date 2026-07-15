@@ -30,7 +30,7 @@ Production-readiness score: **3/10**.
 
 The project cannot approach 10 until persistence is recoverable and versioned, writes are atomic, concurrency either works or is explicitly rejected, SQL parsing/binding is structurally safe, and the critical failure paths are covered by restart, fault-injection, and multiprocess tests.
 
-### Remediation status on `fix/critical-production-safety`
+### Remediation status
 
 The review above is the original baseline. The following findings have since
 been implemented and independently committed; unresolved findings remain open
@@ -46,12 +46,14 @@ and this status does not imply that the project is production-ready.
 | H3 — algorithm-dependent JOIN results | ✅ Done | `f141915` | NULL, wildcard, ambiguity, and empty-side JOIN regressions |
 | Transactional index deletion noted in section 6 | ✅ Done | `2f6852c` | Drop-one-of-several-indexes transaction test |
 | H4 — tokenizer, AST binding, and parameterized execution | ⏳ Open | — | Required before accepting untrusted SQL input |
-| H5 — shared-instance thread/process ownership | ⏳ Open | — | Owner enforcement and shared-instance concurrency tests still required |
-| H6 — backup/recovery correctness | ⏳ Open | — | Relative paths, retention-zero semantics, and atomic restore remain open |
+| H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
+| H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
+| Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
 
-Post-remediation verification on this branch: **728 tests passed, 3 skipped**.
-The skipped auto-recovery tests and the other open findings in this assessment
-remain production blockers.
+Latest post-remediation verification: **752 tests passed, 1 platform-specific
+test skipped**. The auto-recovery integration tests now run. Parameter binding,
+mandatory-backup policy, format migrations, and the other open findings in this
+assessment remain production blockers.
 
 ## 2. Critical and high-priority issues
 

@@ -9,6 +9,7 @@ Includes checksum verification and automatic backup/recovery.
 import logging
 import os
 import tempfile
+import threading
 from typing import Optional
 
 import msgpack
@@ -25,7 +26,11 @@ from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
-from ..exceptions import ConcurrentWriteError, CorruptionError
+from ..exceptions import (
+    ConcurrentWriteError,
+    CorruptionError,
+    DatabaseOwnershipError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +74,8 @@ class StorageEngine:
         self.backup_retention = backup_retention
         self.enable_checksums = enable_checksums
         self.auto_recover = auto_recover
+        self._owner_pid = os.getpid()
+        self._owner_thread_id = threading.get_ident()
         
         # Initialize state
         self.tables = {}
@@ -84,6 +91,19 @@ class StorageEngine:
             checksum_manager=self.checksum_manager,
             backup_manager=self.backup_manager
         )
+
+    def assert_owner(self) -> None:
+        """Reject storage access from a different process or thread."""
+        current_pid = os.getpid()
+        current_thread_id = threading.get_ident()
+        if (current_pid != self._owner_pid or
+                current_thread_id != self._owner_thread_id):
+            raise DatabaseOwnershipError(
+                owner_pid=self._owner_pid,
+                owner_thread_id=self._owner_thread_id,
+                current_pid=current_pid,
+                current_thread_id=current_thread_id,
+            )
     
     def load(self):
         """
@@ -98,15 +118,42 @@ class StorageEngine:
             FileLockError: If locking fails for other reasons
             CorruptionError: If corruption detected and recovery fails
         """
+        self.assert_owner()
         try:
-            if self.use_locking:
-                with FileLock(self.filename, mode='shared', timeout=self.lock_timeout):
-                    self._load_from_file()
-            else:
-                self._load_from_file()
+            self._load_once()
         except FileNotFoundError:
             logger.debug(f"Database file {self.filename} not found, initializing empty database")
             self._initialize_empty_state()
+        except CorruptionError as original_error:
+            if not self.auto_recover:
+                raise
+
+            # The shared load lock has been released before recovery attempts
+            # to acquire the exclusive restore lock.
+            logger.info("Attempting automatic recovery for %s", self.filename)
+            recovered = self.recovery_manager.auto_recover(
+                self.filename,
+                lock_timeout=self.lock_timeout,
+                use_locking=self.use_locking,
+            )
+            if not recovered:
+                backups = self.backup_manager.list_backups(self.filename)
+                raise CorruptionError(
+                    f"Database corrupted and recovery failed: {self.filename}",
+                    file_path=self.filename,
+                    backup_available=bool(backups),
+                ) from original_error
+
+            logger.info("Recovery successful, retrying load")
+            self._load_once()
+
+    def _load_once(self) -> None:
+        """Load once while holding the configured shared lock."""
+        if self.use_locking:
+            with FileLock(self.filename, mode='shared', timeout=self.lock_timeout):
+                self._load_from_file()
+        else:
+            self._load_from_file()
     
     def _initialize_empty_state(self):
         """Initialize empty database state."""
@@ -139,26 +186,12 @@ class StorageEngine:
                         
                         if not is_valid:
                             logger.warning(f"Checksum verification failed for {self.filename}")
-                            
-                            if self.auto_recover:
-                                logger.info("Attempting automatic recovery...")
-                                if self.recovery_manager.auto_recover(self.filename):
-                                    # Retry loading after recovery
-                                    logger.info("Recovery successful, retrying load...")
-                                    return self._load_from_file()
-                                else:
-                                    backups = self.backup_manager.list_backups(self.filename)
-                                    raise CorruptionError(
-                                        f"Database corrupted and recovery failed: {self.filename}",
-                                        file_path=self.filename,
-                                        backup_available=len(backups) > 0
-                                    )
-                            else:
-                                raise CorruptionError(
-                                    f"Database corruption detected: {self.filename}",
-                                    file_path=self.filename,
-                                    backup_available=True
-                                )
+                            backups = self.backup_manager.list_backups(self.filename)
+                            raise CorruptionError(
+                                f"Database corruption detected: {self.filename}",
+                                file_path=self.filename,
+                                backup_available=bool(backups),
+                            )
                     except ValueError as e:
                         # Invalid header format
                         logger.error(f"Invalid checksum header: {e}")
@@ -188,7 +221,7 @@ class StorageEngine:
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             logger.debug(f"Database loaded from {self.filename}")
             
-        except msgpack.exceptions.ExtraData as e:
+        except (ValueError, TypeError, msgpack.exceptions.ExtraData) as e:
             logger.error(f"MessagePack deserialization failed: {e}")
             raise CorruptionError(
                 f"Database file corrupted (invalid MessagePack data): {self.filename}",
@@ -211,6 +244,7 @@ class StorageEngine:
             FileLockTimeoutError: If lock cannot be acquired within timeout
             FileLockError: If locking fails for other reasons
         """
+        self.assert_owner()
         if self.use_locking:
             with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
                 self._save_to_file()
@@ -219,6 +253,7 @@ class StorageEngine:
 
     def save_state(self, state: dict) -> None:
         """Durably persist a candidate state without publishing it in memory."""
+        self.assert_owner()
         if self.use_locking:
             with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
                 self._save_to_file(state)
@@ -324,6 +359,7 @@ class StorageEngine:
         Returns:
             Dictionary containing tables, indexes, index_names, and primary_keys
         """
+        self.assert_owner()
         return {
             'tables': self.tables,
             'indexes': self.indexes,
@@ -339,6 +375,7 @@ class StorageEngine:
         Args:
             state: Dictionary containing tables, indexes, index_names, and primary_keys
         """
+        self.assert_owner()
         self.tables = state.get('tables', {})
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})
