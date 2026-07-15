@@ -71,6 +71,23 @@ def test_direct_transaction_state_access_is_owner_guarded(tmp_path):
     assert isinstance(errors.get_nowait(), DatabaseOwnershipError)
 
 
+def test_direct_storage_access_is_owner_guarded(tmp_path):
+    db = Database(str(tmp_path / "storage_owner.db"), enable_backups=False)
+    errors = queue.Queue()
+
+    def inspect_storage_from_non_owner() -> None:
+        try:
+            db.storage.get_state()
+        except BaseException as exc:
+            errors.put(exc)
+
+    worker = threading.Thread(target=inspect_storage_from_non_owner)
+    worker.start()
+    worker.join(timeout=10)
+
+    assert isinstance(errors.get_nowait(), DatabaseOwnershipError)
+
+
 def test_separate_instance_created_in_worker_thread_is_allowed(tmp_path):
     db_path = tmp_path / "per_thread.db"
     owner = Database(str(db_path), enable_backups=False)

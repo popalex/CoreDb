@@ -9,6 +9,7 @@ Includes checksum verification and automatic backup/recovery.
 import logging
 import os
 import tempfile
+import threading
 from typing import Optional
 
 import msgpack
@@ -25,7 +26,11 @@ from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
-from ..exceptions import ConcurrentWriteError, CorruptionError
+from ..exceptions import (
+    ConcurrentWriteError,
+    CorruptionError,
+    DatabaseOwnershipError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +74,8 @@ class StorageEngine:
         self.backup_retention = backup_retention
         self.enable_checksums = enable_checksums
         self.auto_recover = auto_recover
+        self._owner_pid = os.getpid()
+        self._owner_thread_id = threading.get_ident()
         
         # Initialize state
         self.tables = {}
@@ -84,6 +91,19 @@ class StorageEngine:
             checksum_manager=self.checksum_manager,
             backup_manager=self.backup_manager
         )
+
+    def assert_owner(self) -> None:
+        """Reject storage access from a different process or thread."""
+        current_pid = os.getpid()
+        current_thread_id = threading.get_ident()
+        if (current_pid != self._owner_pid or
+                current_thread_id != self._owner_thread_id):
+            raise DatabaseOwnershipError(
+                owner_pid=self._owner_pid,
+                owner_thread_id=self._owner_thread_id,
+                current_pid=current_pid,
+                current_thread_id=current_thread_id,
+            )
     
     def load(self):
         """
@@ -98,6 +118,7 @@ class StorageEngine:
             FileLockError: If locking fails for other reasons
             CorruptionError: If corruption detected and recovery fails
         """
+        self.assert_owner()
         try:
             self._load_once()
         except FileNotFoundError:
@@ -223,6 +244,7 @@ class StorageEngine:
             FileLockTimeoutError: If lock cannot be acquired within timeout
             FileLockError: If locking fails for other reasons
         """
+        self.assert_owner()
         if self.use_locking:
             with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
                 self._save_to_file()
@@ -231,6 +253,7 @@ class StorageEngine:
 
     def save_state(self, state: dict) -> None:
         """Durably persist a candidate state without publishing it in memory."""
+        self.assert_owner()
         if self.use_locking:
             with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
                 self._save_to_file(state)
@@ -336,6 +359,7 @@ class StorageEngine:
         Returns:
             Dictionary containing tables, indexes, index_names, and primary_keys
         """
+        self.assert_owner()
         return {
             'tables': self.tables,
             'indexes': self.indexes,
@@ -351,6 +375,7 @@ class StorageEngine:
         Args:
             state: Dictionary containing tables, indexes, index_names, and primary_keys
         """
+        self.assert_owner()
         self.tables = state.get('tables', {})
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})
