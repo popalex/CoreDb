@@ -47,3 +47,27 @@ If a credential is committed, revoke or rotate it immediately. Removing it in a
 later commit is insufficient because Git history preserves the value. After
 rotation, rewrite affected history if necessary and rerun the repository's
 full-history secret scan before making the repository public.
+
+## Repository secret scanning
+
+The `Full-history secret scan` workflow fetches every branch and tag, verifies a
+pinned Gitleaks binary by SHA-256, scans `git log --all`, and separately scans
+the checked-out worktree. Output is redacted, and reports are not uploaded as
+artifacts because a secret report can itself contain sensitive metadata.
+
+Before the repository is made public, Gitleaks 8.30.1 was run locally against
+all fetched refs and the worktree on 2026-07-15 and reported zero findings.
+This is a point-in-time result, not proof that a future commit is safe; the CI
+scan checks subsequent changes.
+
+Run the same checks locally with a trusted Gitleaks installation:
+
+```sh
+git fetch --all --tags --prune
+gitleaks git --log-opts="--all" --redact --no-banner .
+gitleaks dir --redact --no-banner .
+```
+
+Do not add an allowlist merely to make CI green. Confirm that a finding is a
+synthetic false positive, scope any exception to the narrowest path/commit/rule,
+and explain it in review.
