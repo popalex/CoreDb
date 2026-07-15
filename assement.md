@@ -45,13 +45,15 @@ and this status does not imply that the project is production-ready.
 | H2 — case-distinct literals alias in plan cache | ✅ Done | `ca504ef` | Case- and whitespace-distinct cache-key regressions |
 | H3 — algorithm-dependent JOIN results | ✅ Done | `f141915` | NULL, wildcard, ambiguity, and empty-side JOIN regressions |
 | Transactional index deletion noted in section 6 | ✅ Done | `2f6852c` | Drop-one-of-several-indexes transaction test |
-| H4 — tokenizer, AST binding, and parameterized execution | ⏳ Open | — | Required before accepting untrusted SQL input |
+| H4a — quote-aware typed tokenizer foundation | ✅ Done | `e80dafc`, `4cdf09c` | Typed token, literal-preservation, escaping, source-span, placeholder, malformed-input, and statement-boundary tests |
+| H4b — AST parsing, binding, and parameterized execution | ⏳ Open | — | The tokenizer is not yet connected to execution; required before accepting untrusted SQL input |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
 
-Latest post-remediation verification: **752 tests passed, 1 platform-specific
-test skipped**. The auto-recovery integration tests now run. Parameter binding,
+Latest post-remediation verification: **775 tests passed, 1 platform-specific
+test skipped**. The auto-recovery integration tests now run. The quote-aware
+typed tokenizer foundation is complete, but AST parsing and parameter binding,
 mandatory-backup policy, format migrations, and the other open findings in this
 assessment remain production blockers.
 
@@ -168,6 +170,11 @@ The current atomic rename protects against some partial writes but, without fsyn
 - **Trade-off:** Qualification may be a public result-column breaking change; introduce it under a documented version boundary.
 
 ### H4. Regex SQL parsing is unsafe and cannot support reliable binding
+
+**Remediation status:** The standalone quote-aware tokenizer is complete and
+covered by focused tests. The active parser still uses the regex paths described
+below; adopting the token stream in a typed AST parser and adding structural
+parameter binding remain open.
 
 - **Severity:** High
 - **Classification:** Confirmed correctness and security risk
