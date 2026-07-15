@@ -71,6 +71,7 @@ class SQLTokenizer:
             "INDEX",
             "INNER",
             "INSERT",
+            "INTO",
             "IS",
             "JOIN",
             "KEY",

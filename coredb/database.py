@@ -232,7 +232,12 @@ class Database:
                 )
             
             elif isinstance(parsed, InsertQuery):
-                result = self.dml_executor.insert(parsed.table, parsed.columns, parsed.values, plan=plan)
+                result = self.dml_executor.insert(
+                    parsed.table,
+                    parsed.columns,
+                    parsed.literal_values(),
+                    plan=plan,
+                )
             
             elif isinstance(parsed, UpdateQuery):
                 result = self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause, plan=plan)

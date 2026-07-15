@@ -11,6 +11,9 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   InsertQuery,
                                   Query, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
+from coredb.sql_ast import LiteralExpression, PlaceholderExpression
+from coredb.sql_token_parser import SQLTokenCursor
+from coredb.sql_tokenizer import SQLTokenKind, SQLTokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,7 @@ class SQLParser:
         self._cache_max_size = 512
         self._cache_hits = 0
         self._cache_misses = 0
+        self._tokenizer = SQLTokenizer()
     
     def parse(self, sql: str) -> Query:
         """
@@ -32,8 +36,20 @@ class SQLParser:
         Returns:
             Query object representing the parsed SQL
         """
-        # Normalize SQL for cache key
-        normalized = re.sub(r'\s+', ' ', sql).strip().rstrip(';')
+        stripped = sql.strip()
+        command_parts = stripped.split(None, 1)
+        uses_token_parser = bool(
+            command_parts and command_parts[0].lower() == "insert"
+        )
+
+        # Token-parsed statements retain exact whitespace and terminators so
+        # literal contents and malformed trailing input cannot alias a cached
+        # statement. Legacy statements keep their existing cache behavior.
+        normalized = (
+            stripped
+            if uses_token_parser
+            else re.sub(r'\s+', ' ', stripped).rstrip(';')
+        )
         
         # Check cache
         if normalized in self._parse_cache:
@@ -240,39 +256,102 @@ class SQLParser:
         return type_map[type_str]
 
     def _parse_insert(self, sql: str) -> InsertQuery:
-        # Normalize whitespace
-        sql = re.sub(r'\s+', ' ', sql).strip()
+        cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
+        cursor.expect_keyword("INSERT")
+        cursor.expect_keyword("INTO")
+        table = self._parse_insert_identifier(cursor, "table name")
 
-        # Handle INSERT INTO table VALUES (val1, val2, ...), (val3, val4, ...)
-        match = re.match(r"insert into\s*(\w+)\s*values\s*(\(.+\))", sql, re.IGNORECASE)
-        if match:
-            table = match.group(1)
-            values_str = match.group(2)
-            # Split values by '), (' and keep the parentheses
-            values = re.findall(r'\(.*?\)', values_str)
-            # Split each value set into individual values
-            # values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
-            values = [[None if v.strip().upper() == 'NULL' else v.strip() for v in val.strip('()').split(',')] for val in values]
-            
-            # return ("insert", table, None, [tuple(val) for val in values])
-            return InsertQuery(table, None, [tuple(val) for val in values])
+        columns = None
+        if cursor.match(SQLTokenKind.LEFT_PAREN) is not None:
+            columns = [self._parse_insert_identifier(cursor, "column name")]
+            while cursor.match(SQLTokenKind.COMMA) is not None:
+                columns.append(self._parse_insert_identifier(cursor, "column name"))
+            cursor.expect(SQLTokenKind.RIGHT_PAREN, description="')'")
 
-        # Handle INSERT INTO table (col1, col2) VALUES (val1, val2)
-        match = re.match(r"insert into (\w+)\s*\((.+)\) values\s*(\(.+\))", sql, re.IGNORECASE)
-        if match:
-            table = match.group(1)
-            columns = [col.strip() for col in match.group(2).split(",")]
-            values_str = match.group(3)
-            # Split values by '), (' and keep the parentheses
-            values = re.findall(r'\(.*?\)', values_str)
-            # Split each value set into individual values
-            # values = [[v.strip() for v in val.strip('()').split(',')] for val in values]
-            values = [[None if v.strip().upper() == 'NULL' else v.strip() for v in val.strip('()').split(',')] for val in values]
-            
-            # return ("insert", table, columns, [tuple(val) for val in values])
-            return InsertQuery(table, columns, [tuple(val) for val in values])
+        cursor.expect_keyword("VALUES")
+        rows = []
+        placeholder_index = 0
+        while True:
+            cursor.expect(SQLTokenKind.LEFT_PAREN, description="'('")
+            row = []
+            expression, placeholder_index = self._parse_insert_value(
+                cursor, placeholder_index
+            )
+            row.append(expression)
+            while cursor.match(SQLTokenKind.COMMA) is not None:
+                expression, placeholder_index = self._parse_insert_value(
+                    cursor, placeholder_index
+                )
+                row.append(expression)
+            cursor.expect(SQLTokenKind.RIGHT_PAREN, description="')'")
+            rows.append(tuple(row))
+            if cursor.match(SQLTokenKind.COMMA) is None:
+                break
 
-        raise InvalidSQLStatementError(f"Invalid INSERT statement {sql}")
+        cursor.finish_statement()
+        return InsertQuery(table, columns, rows)
+
+    @staticmethod
+    def _parse_insert_identifier(
+        cursor: SQLTokenCursor, description: str
+    ) -> str:
+        token = cursor.expect(SQLTokenKind.IDENTIFIER, description=description)
+        if not isinstance(token.value, str):
+            raise InvalidSQLStatementError(
+                f"Expected {description} at position {token.position}"
+            )
+        return token.value
+
+    @staticmethod
+    def _parse_insert_value(
+        cursor: SQLTokenCursor, placeholder_index: int
+    ) -> tuple[LiteralExpression | PlaceholderExpression, int]:
+        sign_token = cursor.match(SQLTokenKind.OPERATOR, "+")
+        sign = 1
+        if sign_token is None:
+            sign_token = cursor.match(SQLTokenKind.OPERATOR, "-")
+            if sign_token is not None:
+                sign = -1
+
+        token = cursor.current
+        if sign_token is not None:
+            if token.kind not in {SQLTokenKind.INTEGER, SQLTokenKind.FLOAT}:
+                raise InvalidSQLStatementError(
+                    f"Expected numeric literal at position {token.position}"
+                )
+            cursor.advance()
+            if not isinstance(token.value, (int, float)) or isinstance(
+                token.value, bool
+            ):
+                raise InvalidSQLStatementError(
+                    f"Expected numeric literal at position {token.position}"
+                )
+            return (
+                LiteralExpression(sign * token.value, sign_token.position),
+                placeholder_index,
+            )
+
+        if token.kind in {
+            SQLTokenKind.STRING,
+            SQLTokenKind.INTEGER,
+            SQLTokenKind.FLOAT,
+            SQLTokenKind.BOOLEAN,
+            SQLTokenKind.NULL,
+        }:
+            cursor.advance()
+            return LiteralExpression(token.value, token.position), placeholder_index
+
+        if token.kind is SQLTokenKind.PLACEHOLDER:
+            cursor.advance()
+            return (
+                PlaceholderExpression(placeholder_index, token.position),
+                placeholder_index + 1,
+            )
+
+        raise InvalidSQLStatementError(
+            "Expected literal or parameter placeholder at position "
+            f"{token.position}"
+        )
 
     def _parse_select(self, sql: str) -> SelectQuery:
         # Normalize whitespace
