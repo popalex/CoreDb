@@ -8,6 +8,7 @@ import os
 import shutil
 import logging
 from datetime import datetime
+from pathlib import Path
 from typing import List
 
 from ..config import DEFAULT_BACKUP_RETENTION
@@ -26,7 +27,7 @@ class BackupManager:
         Args:
             retention: Number of backups to keep (default: 5)
         """
-        self.retention = retention
+        self.retention = self._validate_retention(retention)
     
     def create_backup(self, source_file: str) -> str:
         """
@@ -41,25 +42,28 @@ class BackupManager:
         Raises:
             BackupError: If backup creation fails
         """
-        if not os.path.exists(source_file):
+        source_path = Path(source_file).expanduser().resolve()
+        if not source_path.exists():
             raise BackupError(
-                f"Source file does not exist: {source_file}",
-                file_path=source_file
+                f"Source file does not exist: {source_path}",
+                file_path=str(source_path)
             )
         
         # Generate timestamped backup filename (microseconds for uniqueness)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_file = f"{source_file}.backup.{timestamp}"
+        backup_path = source_path.with_name(
+            f"{source_path.name}.backup.{timestamp}"
+        )
         
         try:
-            shutil.copy2(source_file, backup_file)
-            logger.info(f"Created backup: {backup_file}")
-            return backup_file
+            shutil.copy2(source_path, backup_path)
+            logger.info(f"Created backup: {backup_path}")
+            return str(backup_path)
             
         except Exception as e:
             raise BackupError(
                 f"Failed to create backup: {e}",
-                file_path=source_file
+                file_path=str(source_path)
             )
     
     def list_backups(self, db_file: str) -> List[str]:
@@ -72,15 +76,14 @@ class BackupManager:
         Returns:
             List of backup file paths, sorted newest to oldest
         """
-        backup_pattern = f"{db_file}.backup."
-        directory = os.path.dirname(db_file) or '.'
+        db_path = Path(db_file).expanduser().resolve()
+        backup_prefix = f"{db_path.name}.backup."
         
         backups = []
         try:
-            for filename in os.listdir(directory):
-                full_path = os.path.join(directory, filename)
-                if full_path.startswith(backup_pattern) and os.path.isfile(full_path):
-                    backups.append(full_path)
+            for candidate in db_path.parent.iterdir():
+                if candidate.name.startswith(backup_prefix) and candidate.is_file():
+                    backups.append(str(candidate))
         except Exception as e:
             logger.warning(f"Error listing backups: {e}")
             return []
@@ -102,6 +105,13 @@ class BackupManager:
         """
         if keep is None:
             keep = self.retention
+        else:
+            keep = self._validate_retention(keep)
+
+        # Zero is the documented unlimited-retention mode.
+        if keep == 0:
+            logger.debug("Backup cleanup disabled because retention is unlimited")
+            return 0
         
         backups = self.list_backups(db_file)
         
@@ -185,3 +195,10 @@ class BackupManager:
                 logger.warning(f"Could not get size of {backup_file}: {e}")
         
         return total_size
+
+    @staticmethod
+    def _validate_retention(retention: int) -> int:
+        """Return a valid retention count; zero means unlimited."""
+        if type(retention) is not int or retention < 0:
+            raise ValueError("Backup retention must be a non-negative integer")
+        return retention
