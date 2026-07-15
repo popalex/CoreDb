@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coredb"
+version = "0.1.0"
+description = "An experimental educational embedded SQL database for Python"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Alex Popescu" },
+]
+keywords = ["database", "embedded-database", "educational", "sql"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database :: Database Engines/Servers",
+]
+dependencies = [
+    "msgpack>=1.2,<2",
+]
+
+[project.optional-dependencies]
+test = [
+    "coverage>=7.15,<8",
+    "pytest>=9.1,<10",
+]
+
+[project.urls]
+Homepage = "https://github.com/popalex/CoreDb"
+Issues = "https://github.com/popalex/CoreDb/issues"
+Repository = "https://github.com/popalex/CoreDb.git"
+
+[tool.setuptools.packages.find]
+include = ["coredb*"]
+
+[tool.setuptools.package-data]
+coredb = ["default_config.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

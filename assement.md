@@ -221,7 +221,7 @@ The README’s open “SQL Injection Prevention” TODO is correctly prioritized
 
 - **Severity:** High
 - **Classification:** Confirmed bugs and operational risk
-- **Files:** `coredb/storage/backup_manager.py:65`, `coredb/storage/recovery_manager.py:63`, `readme.md:248`
+- **Files:** `coredb/storage/backup_manager.py:65`, `coredb/storage/recovery_manager.py:63`, `README.md:248`
 - **Problems:**
 
   - Relative database paths produce `./file.backup...`, which fails `startswith("file.backup.")`; backups cannot be listed, cleaned up, or recovered.
@@ -278,7 +278,7 @@ In addition to C2, C3, H1, and H5:
 
 - **High, confirmed:** Dropping one of several indexes inside a transaction removes its name but leaves the underlying index data. `coredb/transactions/transaction_manager.py:115` overlays remaining entries instead of replacing the table’s index map.
 - **Medium:** Nested `BEGIN TRANSACTION` acts like an unnamed savepoint, but there is no named SAVEPOINT API, isolation-level support, or explicit semantics.
-- **High:** There is no isolation between instances and no snapshot revision. “ACID” in `readme.md:61` is not supported by the implementation.
+- **High:** There is no isolation between instances and no snapshot revision. “ACID” in `README.md:61` is not supported by the implementation.
 - **Medium:** Creating a primary key on existing data does not validate existing duplicates or nulls before sorting and registering it.
 - **Medium:** DDL is autocommitted by default and has no `IF EXISTS`, `IF NOT EXISTS`, destructive-operation guard, or migration boundary.
 

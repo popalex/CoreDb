@@ -146,8 +146,11 @@ python -m venv .venv
 # On macOS/Linux
 source .venv/bin/activate
 
-# Install dependencies
-pip install -r requirements.txt
+# Install CoreDb and its test dependencies in editable mode
+python -m pip install -e ".[test]"
+
+# Run the test suite
+python -m pytest
 ```
 
 ## Usage
