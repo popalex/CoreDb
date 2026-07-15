@@ -4,6 +4,7 @@ Tests for RecoveryManager - Database corruption detection and recovery.
 
 import os
 import tempfile
+import msgpack
 import pytest
 from coredb.storage.checksum_manager import ChecksumManager
 from coredb.storage.backup_manager import BackupManager
@@ -32,7 +33,8 @@ class TestRecoveryManager:
     def _create_valid_file(self, content: bytes = b"Valid data") -> str:
         """Helper to create a valid checksummed database file."""
         filepath = os.path.join(self.temp_dir, "test.db")
-        file_content = self.checksum_manager.add_checksum_header(content)
+        payload = self._database_payload(content)
+        file_content = self.checksum_manager.add_checksum_header(payload)
         with open(filepath, 'wb') as f:
             f.write(file_content)
         return filepath
@@ -41,8 +43,22 @@ class TestRecoveryManager:
         """Helper to create an old format file without checksum."""
         filepath = os.path.join(self.temp_dir, "test.db")
         with open(filepath, 'wb') as f:
-            f.write(content)
+            f.write(self._database_payload(content))
         return filepath
+
+    @staticmethod
+    def _database_payload(content: bytes = b"data") -> bytes:
+        return msgpack.packb(
+            {
+                'tables': {},
+                'indexes': {},
+                'index_names': {},
+                'primary_keys': {},
+                'revision': 0,
+                'test_content': content,
+            },
+            use_bin_type=True,
+        )
     
     def _corrupt_file(self, filepath: str):
         """Helper to corrupt a file by flipping bits in data section."""
@@ -79,13 +95,27 @@ class TestRecoveryManager:
         
         assert is_corrupt is True
     
-    def test_detect_corruption_old_format_assumed_valid(self):
-        """Test old format files without checksums are assumed valid."""
+    def test_detect_corruption_valid_old_format_payload(self):
+        """A legacy payload remains valid when its MessagePack state is sound."""
         db_file = self._create_old_format_file()
         
         is_corrupt = self.manager.detect_corruption(db_file)
         
         assert is_corrupt is False
+
+    def test_detect_corruption_rejects_arbitrary_legacy_bytes(self):
+        db_file = os.path.join(self.temp_dir, "test.db")
+        with open(db_file, 'wb') as file:
+            file.write(b"not a database payload")
+
+        assert self.manager.detect_corruption(db_file) is True
+
+    def test_detect_corruption_rejects_valid_checksum_over_invalid_payload(self):
+        db_file = os.path.join(self.temp_dir, "test.db")
+        with open(db_file, 'wb') as file:
+            file.write(self.checksum_manager.add_checksum_header(b"not messagepack"))
+
+        assert self.manager.detect_corruption(db_file) is True
     
     def test_detect_corruption_nonexistent_file(self):
         """Test corruption detection on nonexistent file."""
@@ -164,6 +194,15 @@ class TestRecoveryManager:
         
         # Old format assumed valid
         assert valid_backup == backup
+
+    def test_find_latest_valid_backup_skips_invalid_payload_with_valid_checksum(self):
+        db_file = self._create_valid_file(b"older valid state")
+        older_backup = self.backup_manager.create_backup(db_file)
+        with open(db_file, 'wb') as file:
+            file.write(self.checksum_manager.add_checksum_header(b"not messagepack"))
+        self.backup_manager.create_backup(db_file)
+
+        assert self.manager.find_latest_valid_backup(db_file) == older_backup
     
     def test_auto_recover_success(self):
         """Test successful auto-recovery."""

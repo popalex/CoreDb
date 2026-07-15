@@ -6,6 +6,7 @@ This module coordinates checksum verification and backup restoration.
 
 import os
 import logging
+import msgpack
 from typing import Optional, Dict, List
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
@@ -45,16 +46,9 @@ class RecoveryManager:
         try:
             with open(file_path, 'rb') as f:
                 file_content = f.read()
-            
-            # Check if file has checksum header
-            if not self.checksum_manager.has_checksum_header(file_content):
-                # Old format without checksum - assume valid
-                logger.debug(f"File has no checksum header (old format): {file_path}")
-                return False
-            
-            # Verify checksum
-            _, is_valid = self.checksum_manager.extract_and_verify(file_content)
-            return not is_valid
+
+            self._validate_file_content(file_content, file_path)
+            return False
             
         except Exception as e:
             logger.error(f"Error detecting corruption: {e}")
@@ -76,21 +70,10 @@ class RecoveryManager:
             try:
                 with open(backup_file, 'rb') as f:
                     file_content = f.read()
-                
-                # Check if backup has checksum
-                if not self.checksum_manager.has_checksum_header(file_content):
-                    # Old format - assume valid
-                    logger.info(f"Found valid backup (no checksum): {backup_file}")
-                    return backup_file
-                
-                # Verify checksum
-                _, is_valid = self.checksum_manager.extract_and_verify(file_content)
-                
-                if is_valid:
-                    logger.info(f"Found valid backup: {backup_file}")
-                    return backup_file
-                else:
-                    logger.warning(f"Backup corrupted: {backup_file}")
+
+                self._validate_file_content(file_content, backup_file)
+                logger.info(f"Found valid backup: {backup_file}")
+                return backup_file
                     
             except Exception as e:
                 logger.warning(f"Error checking backup {backup_file}: {e}")
@@ -98,6 +81,30 @@ class RecoveryManager:
         
         logger.warning(f"No valid backup found for {db_file}")
         return None
+
+    def _validate_file_content(self, file_content: bytes, file_path: str) -> dict:
+        """Validate the checksum envelope and deserialize database state."""
+        data = file_content
+        if self.checksum_manager.has_checksum_header(file_content):
+            data, is_valid = self.checksum_manager.extract_and_verify(file_content)
+            if not is_valid:
+                raise ValueError("checksum verification failed")
+
+        state = msgpack.unpackb(data, raw=False, strict_map_key=False)
+        if not isinstance(state, dict):
+            raise ValueError("database payload must be a mapping")
+
+        required_mappings = ('tables', 'indexes', 'index_names', 'primary_keys')
+        for field in required_mappings:
+            if field not in state or not isinstance(state[field], dict):
+                raise ValueError(
+                    f"database payload field {field!r} must be a mapping"
+                )
+
+        revision = state.get('revision', 0)
+        if type(revision) is not int or revision < 0:
+            raise ValueError("database revision must be a non-negative integer")
+        return state
     
     def auto_recover(self, db_file: str) -> bool:
         """
