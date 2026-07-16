@@ -268,7 +268,9 @@ When checksums are enabled, database files use this format:
 - **Data**: MessagePack serialized database state
 - **Payload version**: New writes include application `payload_version=1`;
   legacy unversioned payloads load as version 0, while unknown future versions
-  are rejected without automatic recovery or overwrite.
+  are rejected without automatic recovery or overwrite. Supported legacy
+  versions migrate in order on a disposable copy; opening alone does not rewrite
+  the source file.
 
 **Backward Compatibility**: Databases without checksums (old format) continue to load normally. They are automatically upgraded to the new format on the next save operation when `enable_checksums=True`.
 

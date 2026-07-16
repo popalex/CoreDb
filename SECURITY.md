@@ -12,8 +12,9 @@ best-effort basis; there is no response-time or long-term-support guarantee.
 | `main` / latest pre-alpha release | Best effort |
 | Older commits and releases | Not supported |
 
-Known limitations include the absence of an ordered payload migration chain and
-unbounded resource use when opening large or hostile database files. Structural
+Known limitations include incomplete durable migration publication/invariant
+validation and unbounded resource use when opening large or hostile database
+files. Structural
 parameter binding covers INSERT values, UPDATE assignments, and WHERE values in
 SELECT, UPDATE, and DELETE. Placeholders cannot replace identifiers, joins,
 projections, ordering, or DDL; those parts must not be assembled from untrusted
