@@ -322,7 +322,7 @@ class QueryExecutor(BaseExecutor):
             first_dot = where.index('.')
             # Look for common operators
             op_positions = []
-            for op in ['<=', '>=', '!=', '<>', '=', '<', '>', ' LIKE ', ' IN ', ' BETWEEN ']:
+            for op in ['<=', '>=', '!=', '<>', '=', '<', '>', ' LIKE ', ' IN ', ' BETWEEN ', ' IS ']:
                 if op in where:
                     op_positions.append(where.index(op))
             

@@ -2,7 +2,8 @@
 WHERE Clause Evaluator for CoreDb.
 
 This module provides robust WHERE clause parsing and evaluation with support for:
-- Comparison operators: =, <, >, <=, >=, !=, LIKE, IN, BETWEEN
+- Comparison operators: =, <, >, <=, >=, !=, LIKE, IN, BETWEEN,
+  IS NULL, IS NOT NULL
 - Logical operators: AND, OR, NOT
 - Type-aware comparisons using the centralized type system
 - AST caching for performance optimization
@@ -105,7 +106,12 @@ class WhereClauseEvaluator:
         
         # Evaluate the expression tree against each row
         try:
-            return [row for row in rows if self._eval_expression(expr_tree, row, compiled_patterns)]
+            return [
+                row
+                for row in rows
+                if self._eval_expression(expr_tree, row, compiled_patterns)
+                is True
+            ]
         except Exception as exc:
             logger.error(
                 "Error evaluating WHERE clause [fingerprint=%s error_type=%s]",
@@ -379,8 +385,12 @@ class WhereClauseEvaluator:
             # Return as string
             return value_str
     
-    def _eval_expression(self, expr_tree: Dict, row: Dict, 
-                        compiled_patterns: Optional[Dict[str, Any]] = None) -> bool:
+    def _eval_expression(
+        self,
+        expr_tree: Dict,
+        row: Dict,
+        compiled_patterns: Optional[Dict[str, Any]] = None,
+    ) -> Optional[bool]:
         """
         Evaluate an expression tree against a row.
         
@@ -396,21 +406,50 @@ class WhereClauseEvaluator:
         
         # Logical operators
         if op == 'AND':
-            return self._eval_expression(expr_tree['left'], row, compiled_patterns) and \
-                   self._eval_expression(expr_tree['right'], row, compiled_patterns)
+            left = self._eval_expression(
+                expr_tree['left'], row, compiled_patterns
+            )
+            if left is False:
+                return False
+            right = self._eval_expression(
+                expr_tree['right'], row, compiled_patterns
+            )
+            if right is False:
+                return False
+            if left is None or right is None:
+                return None
+            return True
         
         if op == 'OR':
-            return self._eval_expression(expr_tree['left'], row, compiled_patterns) or \
-                   self._eval_expression(expr_tree['right'], row, compiled_patterns)
+            left = self._eval_expression(
+                expr_tree['left'], row, compiled_patterns
+            )
+            if left is True:
+                return True
+            right = self._eval_expression(
+                expr_tree['right'], row, compiled_patterns
+            )
+            if right is True:
+                return True
+            if left is None or right is None:
+                return None
+            return False
         
         if op == 'NOT':
-            return not self._eval_expression(expr_tree['expr'], row, compiled_patterns)
+            value = self._eval_expression(
+                expr_tree['expr'], row, compiled_patterns
+            )
+            return None if value is None else not value
         
         # Comparison operators
         return self._eval_comparison(expr_tree, row, compiled_patterns)
     
-    def _eval_comparison(self, expr: Dict, row: Dict,
-                        compiled_patterns: Optional[Dict[str, Any]] = None) -> bool:
+    def _eval_comparison(
+        self,
+        expr: Dict,
+        row: Dict,
+        compiled_patterns: Optional[Dict[str, Any]] = None,
+    ) -> Optional[bool]:
         """
         Evaluate a comparison expression against a row.
         
@@ -424,7 +463,7 @@ class WhereClauseEvaluator:
         """
         op = expr['op']
         column = expr['left']
-        value = expr['right']
+        value = expr.get('right')
         
         # Handle table-qualified column names
         column_name = column.split('.')[-1] if '.' in column else column
@@ -441,6 +480,11 @@ class WhereClauseEvaluator:
         else:
             # Column not found
             return False
+
+        if op == 'IS NULL':
+            return row_value is None
+        if op == 'IS NOT NULL':
+            return row_value is not None
         
         # Get column metadata for type casting
         try:
@@ -455,7 +499,10 @@ class WhereClauseEvaluator:
             return self._compare_equal(row_value, value, col_type, column_name)
         
         elif op in ('!=', '<>'):
-            return not self._compare_equal(row_value, value, col_type, column_name)
+            equal = self._compare_equal(
+                row_value, value, col_type, column_name
+            )
+            return None if equal is None else not equal
         
         elif op == '<':
             return self._compare_less_than(row_value, value, col_type, column_name)
@@ -466,12 +513,16 @@ class WhereClauseEvaluator:
         elif op == '<=':
             equal = self._compare_equal(row_value, value, col_type, column_name)
             less = self._compare_less_than(row_value, value, col_type, column_name)
-            return equal or less
+            if equal is True:
+                return True
+            return less
         
         elif op == '>=':
             equal = self._compare_equal(row_value, value, col_type, column_name)
             greater = self._compare_greater_than(row_value, value, col_type, column_name)
-            return equal or greater
+            if equal is True:
+                return True
+            return greater
         
         elif op == 'LIKE':
             value = self._raw_value(value)
@@ -492,12 +543,12 @@ class WhereClauseEvaluator:
         else:
             raise WhereClauseError(f"Unsupported operator: {op}")
     
-    def _compare_equal(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
+    def _compare_equal(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> Optional[bool]:
         """Compare for equality with type awareness."""
         # Handle NULL comparisons
         raw_compare_value = self._raw_value(compare_value)
         if row_value is None or raw_compare_value is None:
-            return row_value is None and raw_compare_value is None
+            return None
         
         # Cast compare_value to match column type if possible
         if col_type:
@@ -510,11 +561,11 @@ class WhereClauseEvaluator:
         # Fall back to direct comparison
         return row_value == raw_compare_value
     
-    def _compare_less_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
+    def _compare_less_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> Optional[bool]:
         """Compare less than with type awareness."""
         # NULL is not less than anything
         if row_value is None or self._raw_value(compare_value) is None:
-            return False
+            return None
         
         # Cast and compare
         if col_type:
@@ -526,11 +577,11 @@ class WhereClauseEvaluator:
         
         return row_value < self._raw_value(compare_value)
     
-    def _compare_greater_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
+    def _compare_greater_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> Optional[bool]:
         """Compare greater than with type awareness."""
         # NULL is not greater than anything
         if row_value is None or self._raw_value(compare_value) is None:
-            return False
+            return None
         
         # Cast and compare
         if col_type:
@@ -542,7 +593,7 @@ class WhereClauseEvaluator:
         
         return row_value > self._raw_value(compare_value)
     
-    def _compare_like(self, row_value: Any, pattern: str) -> bool:
+    def _compare_like(self, row_value: Any, pattern: str) -> Optional[bool]:
         """
         Compare using LIKE pattern matching.
         
@@ -550,8 +601,8 @@ class WhereClauseEvaluator:
         - % matches zero or more characters
         - _ matches exactly one character
         """
-        if row_value is None:
-            return False
+        if row_value is None or pattern is None:
+            return None
         
         # Convert row value to string
         row_str = str(row_value)
@@ -561,7 +612,7 @@ class WhereClauseEvaluator:
         
         return bool(re.match(regex_pattern, row_str, re.IGNORECASE))
     
-    def _compare_like_compiled(self, row_value: Any, compiled_pattern: Any) -> bool:
+    def _compare_like_compiled(self, row_value: Any, compiled_pattern: Any) -> Optional[bool]:
         """
         Compare using a pre-compiled LIKE regex pattern.
         
@@ -573,7 +624,7 @@ class WhereClauseEvaluator:
             True if value matches the pattern
         """
         if row_value is None:
-            return False
+            return None
         
         row_str = str(row_value)
         return bool(compiled_pattern.match(row_str))
@@ -637,28 +688,41 @@ class WhereClauseEvaluator:
         elif op == 'NOT':
             self._extract_like_patterns(expr_tree['expr'], patterns)
     
-    def _compare_in(self, row_value: Any, values: List[Any], col_type: Optional[str], column_name: str) -> bool:
+    def _compare_in(self, row_value: Any, values: List[Any], col_type: Optional[str], column_name: str) -> Optional[bool]:
         """Compare if row value is in a list of values."""
-        # Handle NULL - NULL IN (...) is always false
         raw_values = [self._raw_value(value) for value in values]
         if row_value is None:
-            return None in raw_values
+            return None
+
+        has_null = None in raw_values
         
         # Cast values to proper type and check membership
         if col_type:
             try:
-                typed_values = [self._cast_value(v, col_type, column_name) if v is not None else None for v in values]
-                return row_value in typed_values
+                typed_values = [
+                    self._cast_value(value, col_type, column_name)
+                    for value, raw_value in zip(values, raw_values)
+                    if raw_value is not None
+                ]
+                if row_value in typed_values:
+                    return True
+                return None if has_null else False
             except Exception:
                 pass
         
-        return row_value in raw_values
+        if row_value in raw_values:
+            return True
+        return None if has_null else False
     
-    def _compare_between(self, row_value: Any, low: Any, high: Any, col_type: Optional[str], column_name: str) -> bool:
+    def _compare_between(self, row_value: Any, low: Any, high: Any, col_type: Optional[str], column_name: str) -> Optional[bool]:
         """Compare if row value is between low and high (inclusive)."""
         # NULL is not between anything
-        if row_value is None:
-            return False
+        if (
+            row_value is None
+            or self._raw_value(low) is None
+            or self._raw_value(high) is None
+        ):
+            return None
         
         # Cast and compare
         if col_type:

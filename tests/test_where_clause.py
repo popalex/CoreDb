@@ -299,24 +299,21 @@ class TestComplexQueries:
 class TestEdgeCases:
     """Test edge cases and special scenarios"""
     
-    def test_null_with_equals(self, db):
-        """Test NULL comparisons with = operator"""
+    def test_null_with_equals_is_unknown(self, db):
+        """Ordinary equality with NULL does not select rows."""
         db.execute("CREATE TABLE test (id int, value str)")
         db.execute("INSERT INTO test VALUES (1, 'a'), (2, NULL), (3, 'c')")
         
         result = db.execute("SELECT * FROM test WHERE value = NULL")
-        assert len(result) == 1
-        assert result[0] == {'id': 2, 'value': None}
+        assert result == []
     
-    def test_null_with_not_equals(self, db):
-        """Test NULL comparisons with != operator"""
+    def test_null_with_not_equals_is_unknown(self, db):
+        """Ordinary inequality with NULL does not select rows."""
         db.execute("CREATE TABLE test (id int, value str)")
         db.execute("INSERT INTO test VALUES (1, 'a'), (2, NULL), (3, 'c')")
         
         result = db.execute("SELECT * FROM test WHERE value != NULL")
-        # In SQL, NULL != NULL is false, so we should get non-NULL values
-        assert len(result) == 2
-        assert all(row['value'] is not None for row in result)
+        assert result == []
     
     def test_like_with_special_characters(self, db):
         """Test LIKE with regex special characters in pattern"""
@@ -332,7 +329,7 @@ class TestEdgeCases:
         db.execute("INSERT INTO test VALUES (1, 'a'), (2, NULL), (3, 'c')")
         
         result = db.execute("SELECT * FROM test WHERE value IN ('a', NULL)")
-        assert len(result) == 2
+        assert result == [(1, 'a')]
     
     def test_between_boundary_values(self, db):
         """Test BETWEEN with boundary values (inclusive)"""

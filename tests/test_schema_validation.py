@@ -415,7 +415,7 @@ class TestSchemaValidationSpecialValues:
     def test_select_with_null_where(self, db):
         """Test SELECT with NULL in WHERE clause."""
         db.execute("INSERT INTO users VALUES (2, NULL, 'test@example.com')")
-        result = db.execute("SELECT * FROM users WHERE name = NULL")
+        result = db.execute("SELECT * FROM users WHERE name IS NULL")
         assert len(result) == 1
     
     def test_update_with_null_value(self, db):
