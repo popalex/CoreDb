@@ -9,7 +9,11 @@ from coredb.sql_parser import SQLParser
 def test_create_table_query_has_one_tuple_schema_contract() -> None:
     signature = inspect.signature(CreateTableQuery)
 
-    assert list(signature.parameters) == ["table", "columns"]
+    assert list(signature.parameters) == [
+        "table",
+        "columns",
+        "if_not_exists",
+    ]
     assert not hasattr(query_objects, "ColumnDefinition")
     assert get_type_hints(SQLParser._parse_column_tokens)["return"] == ColumnSchema
 
