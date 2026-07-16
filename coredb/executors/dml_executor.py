@@ -220,7 +220,13 @@ class DMLExecutor(BaseExecutor):
         Returns:
             UpdateResult with rows_affected and rows_matched counts
         """
-        logger.debug(f"Updating table {table} with set clause {set_clause}")
+        logger.debug(
+            "Updating columns %s in table %s",
+            list(set_clause),
+            table,
+        )
+        if self.log_values:
+            logger.debug("Update values: %s", set_clause)
         
         current_state = self.get_current_state()
 

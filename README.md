@@ -4,9 +4,9 @@
 > **CoreDb is an experimental, educational embedded database.** Its APIs and
 > on-disk MessagePack format may change without a migration path. Do not use it
 > for critical, irreplaceable, regulated, or production data. Keep independent
-> backups. Positional parameter binding currently protects only INSERT values;
-> do not assemble SELECT, UPDATE, DELETE, DDL, or identifiers from untrusted
-> input.
+> backups. Positional parameter binding currently protects INSERT values and
+> UPDATE assignments only; do not assemble predicates, SELECT, DELETE, DDL, or
+> identifiers from untrusted input.
 
 See the [compatibility and versioning policy](COMPATIBILITY.md) before upgrading
 CoreDb or opening an existing database with a different release.
@@ -97,7 +97,7 @@ The database is backed by MessagePack.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [X] **File Locking and Write Conflicts**: Serialize file replacement with OS-level locks and reject stale snapshot overwrites using persisted revisions.
 - [X] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
-- [ ] **SQL Injection Prevention**: INSERT value placeholders are supported; migrate SELECT, UPDATE, DELETE, and the remaining regex grammar to structural parameter binding.
+- [ ] **SQL Injection Prevention**: INSERT values and UPDATE assignments support placeholders; migrate WHERE predicates, SELECT, DELETE, and the remaining regex grammar to structural parameter binding.
 
 ### High Priority - Performance
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
@@ -183,8 +183,11 @@ db.execute(
 # Select rows from the table
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
 
-# Update rows in the table
-db.execute("UPDATE users SET email='john.doe@example.com' WHERE name='John Doe'")
+# UPDATE assignments can be bound; the predicate must still be trusted SQL.
+db.execute(
+    "UPDATE users SET email=? WHERE name='John Doe'",
+    ("john.doe@example.com",),
+)
 
 # Delete rows from the table
 db.execute("DELETE FROM users WHERE name='John Doe'")

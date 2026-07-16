@@ -150,7 +150,7 @@ def test_update_plan(populated_db):
     
     assert isinstance(plan, UpdatePlan)
     assert plan.table == 'users'
-    assert plan.set_columns == {'age': '31'}
+    assert plan.set_columns == {'age': None}
     assert plan.where_ast is not None
     # Age column is being updated and has an index
     assert 'users_age_idx' in plan.affected_indexes

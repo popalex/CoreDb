@@ -1,7 +1,7 @@
 import pytest
 
 from coredb.exceptions import ParameterBindingError, SQLParserError
-from coredb.query_objects import InsertQuery, SelectQuery
+from coredb.query_objects import InsertQuery, SelectQuery, UpdateQuery
 from coredb.sql_ast import (BoundParameterExpression, LiteralExpression,
                             PlaceholderExpression)
 from coredb.sql_binder import SQLBinder
@@ -39,6 +39,44 @@ def test_literal_insert_without_parameters_is_reused(binder: SQLBinder) -> None:
     query = SQLParser().parse("INSERT INTO items VALUES (1, 'literal')")
 
     assert binder.bind(query) is query
+
+
+def test_binds_update_assignments_into_fresh_ast(binder: SQLBinder) -> None:
+    query = SQLParser().parse(
+        "UPDATE items SET name=?, note='fixed', score=? WHERE id=1"
+    )
+
+    bound = binder.bind(query, ("updated", 2.5))
+
+    assert isinstance(bound, UpdateQuery)
+    assert bound is not query
+    assert bound.literal_set_clause() == {
+        "name": "updated",
+        "note": "fixed",
+        "score": 2.5,
+    }
+    assert isinstance(bound.set_clause["name"], BoundParameterExpression)
+    assert isinstance(bound.set_clause["note"], LiteralExpression)
+    assert isinstance(bound.set_clause["score"], BoundParameterExpression)
+    assert isinstance(query.set_clause["name"], PlaceholderExpression)
+    assert isinstance(query.set_clause["score"], PlaceholderExpression)
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ((), "UPDATE statement expects 2 parameters but 0 were provided"),
+        ((1,), "UPDATE statement expects 2 parameters but 1 was provided"),
+        ((1, 2, 3), "UPDATE statement expects 2 parameters but 3 were provided"),
+    ],
+)
+def test_rejects_update_parameter_count_mismatch(
+    binder: SQLBinder, params: tuple, message: str
+) -> None:
+    query = SQLParser().parse("UPDATE items SET name=?, score=? WHERE id=1")
+
+    with pytest.raises(ParameterBindingError, match=message):
+        binder.bind(query, params)
 
 
 @pytest.mark.parametrize(
