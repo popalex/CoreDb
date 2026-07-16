@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from coredb.exceptions import ParameterBindingError
-from coredb.query_objects import InsertQuery, Query, UpdateQuery
+from coredb.query_objects import (DeleteQuery, InsertQuery, Query, SelectQuery,
+                                  UpdateQuery)
 from coredb.sql_ast import (BoundParameterExpression, PlaceholderExpression,
                             ScalarExpression, ScalarValue)
+from coredb.sql_predicate_parser import SQLPredicateParser
 
 
 class SQLBinder:
@@ -27,6 +29,10 @@ class SQLBinder:
             return self._bind_insert(query, values)
         if isinstance(query, UpdateQuery):
             return self._bind_update(query, values)
+        if isinstance(query, SelectQuery):
+            return self._bind_select(query, values)
+        if isinstance(query, DeleteQuery):
+            return self._bind_delete(query, values)
         if values:
             operation = type(query).__name__.removesuffix("Query").upper()
             raise ParameterBindingError(
@@ -67,15 +73,17 @@ class SQLBinder:
         query: UpdateQuery,
         values: tuple[ScalarValue, ...],
     ) -> UpdateQuery:
-        placeholders = [
+        assignment_placeholders = [
             expression
             for expression in query.set_clause.values()
             if isinstance(expression, PlaceholderExpression)
         ]
+        where_ast = self._parse_where(
+            query.where_clause,
+            placeholder_offset=len(assignment_placeholders),
+        )
+        placeholders = assignment_placeholders + self._find_placeholders(where_ast)
         self._validate_placeholder_arity("UPDATE", placeholders, values)
-
-        if not placeholders:
-            return query
 
         return UpdateQuery(
             query.table,
@@ -84,7 +92,96 @@ class SQLBinder:
                 for column, expression in query.set_clause.items()
             },
             query.where_clause,
+            self._bind_predicate(where_ast, values),
         )
+
+    def _bind_select(
+        self,
+        query: SelectQuery,
+        values: tuple[ScalarValue, ...],
+    ) -> SelectQuery:
+        where_ast = self._parse_where(query.where_clause)
+        placeholders = self._find_placeholders(where_ast)
+        self._validate_placeholder_arity("SELECT", placeholders, values)
+        if where_ast is None:
+            return query
+        return SelectQuery(
+            query.table,
+            list(query.columns),
+            query.join_type,
+            query.join_table,
+            query.join_condition,
+            query.where_clause,
+            query.order_by,
+            query.order_direction,
+            query.limit,
+            query.offset,
+            self._bind_predicate(where_ast, values),
+        )
+
+    def _bind_delete(
+        self,
+        query: DeleteQuery,
+        values: tuple[ScalarValue, ...],
+    ) -> DeleteQuery:
+        where_ast = self._parse_where(query.where_clause)
+        placeholders = self._find_placeholders(where_ast)
+        self._validate_placeholder_arity("DELETE", placeholders, values)
+        if where_ast is None:
+            return query
+        return DeleteQuery(
+            query.table,
+            query.where_clause,
+            self._bind_predicate(where_ast, values),
+        )
+
+    @staticmethod
+    def _parse_where(
+        where_clause: str | None,
+        placeholder_offset: int = 0,
+    ) -> dict | None:
+        if where_clause is None:
+            return None
+        return SQLPredicateParser().parse(
+            where_clause,
+            allow_placeholders=True,
+            placeholder_offset=placeholder_offset,
+        )
+
+    @classmethod
+    def _find_placeholders(cls, value: object) -> list[PlaceholderExpression]:
+        if isinstance(value, PlaceholderExpression):
+            return [value]
+        if isinstance(value, dict):
+            placeholders = []
+            for child in value.values():
+                placeholders.extend(cls._find_placeholders(child))
+            return placeholders
+        if isinstance(value, (list, tuple)):
+            placeholders = []
+            for child in value:
+                placeholders.extend(cls._find_placeholders(child))
+            return placeholders
+        return []
+
+    @classmethod
+    def _bind_predicate(
+        cls,
+        value: object,
+        values: tuple[ScalarValue, ...],
+    ) -> object:
+        if isinstance(value, PlaceholderExpression):
+            return cls._bind_expression(value, values)
+        if isinstance(value, dict):
+            return {
+                key: cls._bind_predicate(child, values)
+                for key, child in value.items()
+            }
+        if isinstance(value, list):
+            return [cls._bind_predicate(child, values) for child in value]
+        if isinstance(value, tuple):
+            return tuple(cls._bind_predicate(child, values) for child in value)
+        return value
 
     @staticmethod
     def _bind_expression(

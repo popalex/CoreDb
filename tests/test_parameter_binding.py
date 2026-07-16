@@ -95,10 +95,10 @@ def test_unsupported_parameter_error_does_not_expose_value(db: Database) -> None
     assert db.execute("SELECT * FROM records") == []
 
 
-def test_parameters_are_rejected_for_unmigrated_statements(db: Database) -> None:
+def test_parameters_are_rejected_without_select_placeholders(db: Database) -> None:
     with pytest.raises(
         ParameterBindingError,
-        match="not supported for SELECT statements yet",
+        match="SELECT statement expects 0 parameters but 1 was provided",
     ):
         db.execute("SELECT * FROM records", (1,))
 

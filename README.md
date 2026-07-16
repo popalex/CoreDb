@@ -4,9 +4,10 @@
 > **CoreDb is an experimental, educational embedded database.** Its APIs and
 > on-disk MessagePack format may change without a migration path. Do not use it
 > for critical, irreplaceable, regulated, or production data. Keep independent
-> backups. Positional parameter binding currently protects INSERT values and
-> UPDATE assignments only; do not assemble predicates, SELECT, DELETE, DDL, or
-> identifiers from untrusted input.
+> backups. Positional parameter binding protects INSERT values, UPDATE
+> assignments, and WHERE predicate values in SELECT, UPDATE, and DELETE. It
+> cannot replace identifiers or other statement structure; do not assemble
+> those parts or DDL from untrusted input.
 
 See the [compatibility and versioning policy](COMPATIBILITY.md) before upgrading
 CoreDb or opening an existing database with a different release.
@@ -97,7 +98,7 @@ The database is backed by MessagePack.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [X] **File Locking and Write Conflicts**: Serialize file replacement with OS-level locks and reject stale snapshot overwrites using persisted revisions.
 - [X] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
-- [ ] **SQL Injection Prevention**: INSERT values and UPDATE assignments support placeholders, and WHERE expressions use the token parser; add predicate binding and migrate SELECT, DELETE, and the remaining statement grammar.
+- [ ] **SQL Injection Prevention**: INSERT values, UPDATE assignments, and SELECT/UPDATE/DELETE predicate values support structural placeholders; migrate the remaining SELECT, DELETE, and DDL statement grammar so untrusted input is never used as statement structure.
 
 ### High Priority - Performance
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
@@ -180,17 +181,15 @@ db.execute(
     (2, "Jane Doe", "jane@example.com"),
 )
 
-# Select rows from the table
-print(db.execute("SELECT * FROM users WHERE name='John Doe'"))
+# Bind predicate values for SELECT, UPDATE, and DELETE.
+print(db.execute("SELECT * FROM users WHERE name=?", ("John Doe",)))
 
-# UPDATE assignments can be bound; the predicate must still be trusted SQL.
 db.execute(
-    "UPDATE users SET email=? WHERE name='John Doe'",
-    ("john.doe@example.com",),
+    "UPDATE users SET email=? WHERE name=?",
+    ("john.doe@example.com", "John Doe"),
 )
 
-# Delete rows from the table
-db.execute("DELETE FROM users WHERE name='John Doe'")
+db.execute("DELETE FROM users WHERE name=?", ("John Doe",))
 ```
 
 ## Configuration Management

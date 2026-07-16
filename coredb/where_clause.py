@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Callable, ClassVar
 import logging
 
 from coredb.exceptions import WhereClauseError
+from coredb.sql_ast import BoundParameterExpression
 from coredb.sql_predicate_parser import SQLPredicateParser
 
 logger = logging.getLogger(__name__)
@@ -462,6 +463,7 @@ class WhereClauseEvaluator:
             return equal or greater
         
         elif op == 'LIKE':
+            value = self._raw_value(value)
             # Use pre-compiled pattern if available
             pattern_key = f"{column}:{value}"
             if compiled_patterns and pattern_key in compiled_patterns:
@@ -482,8 +484,9 @@ class WhereClauseEvaluator:
     def _compare_equal(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
         """Compare for equality with type awareness."""
         # Handle NULL comparisons
-        if row_value is None or compare_value is None:
-            return row_value is None and compare_value is None
+        raw_compare_value = self._raw_value(compare_value)
+        if row_value is None or raw_compare_value is None:
+            return row_value is None and raw_compare_value is None
         
         # Cast compare_value to match column type if possible
         if col_type:
@@ -494,12 +497,12 @@ class WhereClauseEvaluator:
                 pass
         
         # Fall back to direct comparison
-        return row_value == compare_value
+        return row_value == raw_compare_value
     
     def _compare_less_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
         """Compare less than with type awareness."""
         # NULL is not less than anything
-        if row_value is None or compare_value is None:
+        if row_value is None or self._raw_value(compare_value) is None:
             return False
         
         # Cast and compare
@@ -510,12 +513,12 @@ class WhereClauseEvaluator:
             except Exception:
                 pass
         
-        return row_value < compare_value
+        return row_value < self._raw_value(compare_value)
     
     def _compare_greater_than(self, row_value: Any, compare_value: Any, col_type: Optional[str], column_name: str) -> bool:
         """Compare greater than with type awareness."""
         # NULL is not greater than anything
-        if row_value is None or compare_value is None:
+        if row_value is None or self._raw_value(compare_value) is None:
             return False
         
         # Cast and compare
@@ -526,7 +529,7 @@ class WhereClauseEvaluator:
             except Exception:
                 pass
         
-        return row_value > compare_value
+        return row_value > self._raw_value(compare_value)
     
     def _compare_like(self, row_value: Any, pattern: str) -> bool:
         """
@@ -608,6 +611,8 @@ class WhereClauseEvaluator:
         if op == 'LIKE':
             column = expr_tree['left']
             pattern_str = expr_tree['right']
+            if not isinstance(pattern_str, str):
+                return
             pattern_key = f"{column}:{pattern_str}"
             
             if pattern_key not in patterns:
@@ -624,8 +629,9 @@ class WhereClauseEvaluator:
     def _compare_in(self, row_value: Any, values: List[Any], col_type: Optional[str], column_name: str) -> bool:
         """Compare if row value is in a list of values."""
         # Handle NULL - NULL IN (...) is always false
+        raw_values = [self._raw_value(value) for value in values]
         if row_value is None:
-            return None in values
+            return None in raw_values
         
         # Cast values to proper type and check membership
         if col_type:
@@ -635,7 +641,7 @@ class WhereClauseEvaluator:
             except Exception:
                 pass
         
-        return row_value in values
+        return row_value in raw_values
     
     def _compare_between(self, row_value: Any, low: Any, high: Any, col_type: Optional[str], column_name: str) -> bool:
         """Compare if row value is between low and high (inclusive)."""
@@ -652,4 +658,10 @@ class WhereClauseEvaluator:
             except Exception:
                 pass
         
-        return low <= row_value <= high
+        return self._raw_value(low) <= row_value <= self._raw_value(high)
+
+    @staticmethod
+    def _raw_value(value: Any) -> Any:
+        if isinstance(value, BoundParameterExpression):
+            return value.value
+        return value

@@ -416,10 +416,6 @@ class SQLParser:
                 SQLTokenKind.EOF,
                 SQLTokenKind.SEMICOLON,
             }:
-                if cursor.current.kind is SQLTokenKind.PLACEHOLDER:
-                    raise InvalidSQLStatementError(
-                        "UPDATE WHERE placeholders are not supported yet"
-                    )
                 cursor.advance()
             where_clause = sql[where_start:cursor.current.position].strip()
 

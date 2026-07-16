@@ -7,7 +7,7 @@ Supports query plan execution for optimized performance.
 
 import logging
 import re
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from ..exceptions import InvalidSQLStatementError
 from ..result import QueryResult
@@ -42,7 +42,8 @@ class QueryExecutor(BaseExecutor):
               join_table: Optional[str] = None, join_condition: Optional[str] = None, 
               where: Optional[str] = None, order_by: Optional[str] = None, 
               order_direction: str = 'ASC', limit: Optional[int] = None, 
-              offset: Optional[int] = None, plan: Optional['SelectPlan'] = None) -> QueryResult:
+              offset: Optional[int] = None, plan: Optional['SelectPlan'] = None,
+              where_ast: Optional[dict[str, Any]] = None) -> QueryResult:
         """
         Execute a SELECT query with optional joins, filtering, ordering, and pagination.
         
@@ -132,8 +133,12 @@ class QueryExecutor(BaseExecutor):
 
         # Apply WHERE clause filtering
         if where:
+            if where_ast is not None:
+                filtered_rows = self._apply_where_filter_with_ast(
+                    where, where_ast, joined_rows, table, current_state
+                )
             # Use plan if available (has pre-parsed AST and compiled patterns)
-            if plan and plan.where_ast:
+            elif plan and plan.where_ast:
                 filtered_rows = self._apply_where_filter_with_plan(
                     joined_rows, table, join_table, current_state, plan
                 )
@@ -461,6 +466,24 @@ class QueryExecutor(BaseExecutor):
             pre_parsed_ast=plan.where_ast,
             compiled_patterns=plan.like_patterns
         )
+
+    def _apply_where_filter_with_ast(
+        self,
+        where: str,
+        where_ast: dict[str, Any],
+        rows: List[dict],
+        table: str,
+        current_state: dict,
+    ) -> List[dict]:
+        """Apply an execution-specific predicate AST instead of a cached plan AST."""
+        evaluator = self.where_evaluator_class(
+            table=table,
+            get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(
+                tbl, col, current_state
+            ),
+            cast_value_fn=self.type_system.cast_value,
+        )
+        return evaluator.evaluate(where, rows, pre_parsed_ast=where_ast)
     
     def _execute_hash_join(self, main_table: str, main_rows: List[dict],
                           join_plan, current_state: dict) -> List[dict]:

@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from coredb.exceptions import InvalidSQLStatementError
 from coredb.sql_ast import (BoundParameterExpression, ExecutionValue,
@@ -16,7 +16,8 @@ class SelectQuery(Query):
                  join_table: Optional[str] = None, join_condition: Optional[str] = None, 
                  where_clause: Optional[str] = None, order_by: Optional[str] = None,
                  order_direction: str = 'ASC', limit: Optional[int] = None, 
-                 offset: Optional[int] = None):
+                 offset: Optional[int] = None,
+                 where_ast: Optional[dict[str, Any]] = None):
         self.table = table
         self.columns = columns
         self.join_type = join_type
@@ -27,12 +28,14 @@ class SelectQuery(Query):
         self.order_direction = order_direction.upper()
         self.limit = limit
         self.offset = offset
+        self.where_ast = where_ast
 
     def __repr__(self):
         return (f"SelectQuery(table={self.table}, columns={self.columns}, join_type={self.join_type}, "
                 f"join_table={self.join_table}, join_condition={self.join_condition}, "
                 f"where_clause={self.where_clause}, order_by={self.order_by}, "
-                f"order_direction={self.order_direction}, limit={self.limit}, offset={self.offset})")
+                f"order_direction={self.order_direction}, limit={self.limit}, "
+                f"offset={self.offset}, where_ast={self.where_ast})")
     
     def __eq__(self, value):
         if not isinstance(value, SelectQuery):
@@ -47,7 +50,8 @@ class SelectQuery(Query):
             self.order_by == value.order_by and
             self.order_direction == value.order_direction and
             self.limit == value.limit and
-            self.offset == value.offset
+            self.offset == value.offset and
+            self.where_ast == value.where_ast
         )
 
 # You can add other query objects here, such as:
@@ -121,7 +125,8 @@ class InsertQuery(Query):
         )
 
 class UpdateQuery(Query):
-    def __init__(self, table: str, set_clause: dict, where_clause: Optional[str] = None):
+    def __init__(self, table: str, set_clause: dict, where_clause: Optional[str] = None,
+                 where_ast: Optional[dict[str, Any]] = None):
         self.table = table
         self.set_clause = {
             column: value
@@ -137,6 +142,7 @@ class UpdateQuery(Query):
             for column, value in set_clause.items()
         }
         self.where_clause = where_clause
+        self.where_ast = where_ast
 
     def literal_set_clause(self) -> dict[str, ScalarValue]:
         """Resolve assignment literals, rejecting unbound placeholders."""
@@ -164,7 +170,8 @@ class UpdateQuery(Query):
         return resolved
 
     def __repr__(self):
-        return f"UpdateQuery(table={self.table}, set_clause={self.set_clause}, where_clause={self.where_clause})"
+        return (f"UpdateQuery(table={self.table}, set_clause={self.set_clause}, "
+                f"where_clause={self.where_clause}, where_ast={self.where_ast})")
     
     def __eq__(self, value):
         if not isinstance(value, UpdateQuery):
@@ -172,23 +179,28 @@ class UpdateQuery(Query):
         return (
             self.table == value.table and
             self.set_clause == value.set_clause and
-            self.where_clause == value.where_clause
+            self.where_clause == value.where_clause and
+            self.where_ast == value.where_ast
         )
 
 class DeleteQuery(Query):
-    def __init__(self, table: str, where_clause: Optional[str] = None):
+    def __init__(self, table: str, where_clause: Optional[str] = None,
+                 where_ast: Optional[dict[str, Any]] = None):
         self.table = table
         self.where_clause = where_clause
+        self.where_ast = where_ast
 
     def __repr__(self):
-        return f"DeleteQuery(table={self.table}, where_clause={self.where_clause})"
+        return (f"DeleteQuery(table={self.table}, where_clause={self.where_clause}, "
+                f"where_ast={self.where_ast})")
     
     def __eq__(self, value):
         if not isinstance(value, DeleteQuery):
             return False
         return (
             self.table == value.table and
-            self.where_clause == value.where_clause
+            self.where_clause == value.where_clause and
+            self.where_ast == value.where_ast
         )
     
 

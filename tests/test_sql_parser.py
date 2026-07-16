@@ -300,12 +300,12 @@ def test_update_rejects_malformed_or_trailing_input(parser, sql):
         parser.parse(sql)
 
 
-def test_update_rejects_where_placeholders_until_where_ast_exists(parser):
-    with pytest.raises(
-        InvalidSQLStatementError,
-        match="WHERE placeholders are not supported yet",
-    ):
-        parser.parse("UPDATE notes SET title=? WHERE id=?")
+def test_update_preserves_where_placeholders_for_structural_binding(parser):
+    query = parser.parse("UPDATE notes SET title=? WHERE id=?")
+
+    assert isinstance(query.set_clause["title"], PlaceholderExpression)
+    assert query.set_clause["title"].index == 0
+    assert query.where_clause == "id=?"
 
 
 def test_update_cache_does_not_alias_assignment_whitespace(parser):

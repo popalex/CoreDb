@@ -240,7 +240,8 @@ class Database:
                 result = self.query_executor.select(
                     parsed.table, parsed.columns, parsed.join_type, parsed.join_table,
                     parsed.join_condition, parsed.where_clause, parsed.order_by,
-                    parsed.order_direction, parsed.limit, parsed.offset, plan=plan
+                    parsed.order_direction, parsed.limit, parsed.offset, plan=plan,
+                    where_ast=parsed.where_ast,
                 )
             
             elif isinstance(parsed, InsertQuery):
@@ -257,10 +258,16 @@ class Database:
                     parsed.execution_set_clause(),
                     parsed.where_clause,
                     plan=plan,
+                    where_ast=parsed.where_ast,
                 )
             
             elif isinstance(parsed, DeleteQuery):
-                result = self.dml_executor.delete(parsed.table, parsed.where_clause, plan=plan)
+                result = self.dml_executor.delete(
+                    parsed.table,
+                    parsed.where_clause,
+                    plan=plan,
+                    where_ast=parsed.where_ast,
+                )
             
             elif isinstance(parsed, CreateTableQuery):
                 result = self.ddl_executor.create_table(parsed.table, parsed.columns)

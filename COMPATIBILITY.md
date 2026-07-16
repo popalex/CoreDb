@@ -53,13 +53,13 @@ layer for SQLite, PostgreSQL, MySQL, or another database backend. Behavior that
 is not documented and tested by CoreDb must not be inferred from another SQL
 engine.
 
-Positional parameter binding is implemented for INSERT values and UPDATE
-assignments through `Database.execute(sql, params)`. UPDATE WHERE placeholders
-remain unsupported. Placeholders cannot replace identifiers, and parameters
-for SELECT, DELETE, or DDL are rejected. SQL predicates and unsupported
-statement types assembled from untrusted input remain unsafe. Supported
-identifiers, scalar types, `NULL` behavior, joins, ordering, and transactions
-may be narrower than standard SQL.
+Positional parameter binding is implemented for INSERT values, UPDATE
+assignments, and WHERE predicate values in SELECT, UPDATE, and DELETE through
+`Database.execute(sql, params)`. Placeholders cannot replace identifiers or
+other statement structure, and parameters for DDL are rejected. Statement
+structure assembled from untrusted input remains unsafe. Supported identifiers,
+scalar types, `NULL` behavior, joins, ordering, and transactions may be narrower
+than standard SQL.
 
 ## On-disk format compatibility
 
