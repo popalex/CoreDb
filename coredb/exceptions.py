@@ -173,6 +173,19 @@ class DatabaseResourceLimitError(RuntimeError):
         )
 
 
+class QueryResourceLimitError(RuntimeError):
+    """Raised when query intermediate results exceed a configured boundary."""
+
+    def __init__(self, resource: str, limit: int, actual: int):
+        self.resource = resource
+        self.limit = limit
+        self.actual = actual
+        super().__init__(
+            f"Query {resource} limit exceeded: configured maximum {limit}, "
+            f"would materialize at least {actual} rows"
+        )
+
+
 class DuplicateResultColumnError(ValueError):
     """Raised when a dictionary result view would lose duplicate columns."""
 

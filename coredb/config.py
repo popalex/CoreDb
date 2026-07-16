@@ -26,6 +26,7 @@ class CoreDbConfig:
     dml_max_batch_size: int
     max_database_size_bytes: int = 268435456
     max_total_rows: int = 1000000
+    max_join_rows: int = 100000
 
     @classmethod
     def from_dict(cls, config: Dict[str, Any]) -> "CoreDbConfig":
@@ -43,6 +44,7 @@ class CoreDbConfig:
                 config.get("max_database_size_bytes", 268435456)
             ),
             max_total_rows=int(config.get("max_total_rows", 1000000)),
+            max_join_rows=int(config.get("max_join_rows", 100000)),
         )
 
     @classmethod
@@ -74,3 +76,4 @@ DEFAULT_QUERY_CACHE_SIZE = DEFAULT_CONFIG.query_cache_size
 DEFAULT_DML_MAX_BATCH_SIZE = DEFAULT_CONFIG.dml_max_batch_size
 DEFAULT_MAX_DATABASE_SIZE_BYTES = DEFAULT_CONFIG.max_database_size_bytes
 DEFAULT_MAX_TOTAL_ROWS = DEFAULT_CONFIG.max_total_rows
+DEFAULT_MAX_JOIN_ROWS = DEFAULT_CONFIG.max_join_rows

@@ -7,6 +7,7 @@ from coredb.config import (
     DEFAULT_DML_MAX_BATCH_SIZE,
     DEFAULT_LOCK_TIMEOUT,
     DEFAULT_MAX_DATABASE_SIZE_BYTES,
+    DEFAULT_MAX_JOIN_ROWS,
     DEFAULT_MAX_TOTAL_ROWS,
     DEFAULT_QUERY_CACHE_SIZE,
 )
@@ -24,6 +25,7 @@ def test_database_uses_default_configuration_values(tmp_path):
     assert db.dml_executor.max_batch_size == DEFAULT_DML_MAX_BATCH_SIZE
     assert db.storage.max_database_size_bytes == DEFAULT_MAX_DATABASE_SIZE_BYTES
     assert db.storage.max_total_rows == DEFAULT_MAX_TOTAL_ROWS
+    assert db.query_executor.max_join_rows == DEFAULT_MAX_JOIN_ROWS
 
 
 def test_database_loads_configuration_from_json_file(tmp_path):
@@ -40,6 +42,7 @@ def test_database_loads_configuration_from_json_file(tmp_path):
         "auto_recover": False,
         "query_cache_size": 64,
         "dml_max_batch_size": 1500,
+        "max_join_rows": 250,
     }
     config_file.write_text(json.dumps(config), encoding="utf-8")
 
@@ -52,6 +55,7 @@ def test_database_loads_configuration_from_json_file(tmp_path):
     assert db.storage.auto_recover is False
     assert db.query_cache.stats()["max_size"] == 64
     assert db.dml_executor.max_batch_size == 1500
+    assert db.query_executor.max_join_rows == 250
 
 
 def test_explicit_database_arguments_override_config_source(tmp_path):
@@ -66,6 +70,7 @@ def test_explicit_database_arguments_override_config_source(tmp_path):
         "auto_recover": False,
         "query_cache_size": 10,
         "dml_max_batch_size": 100,
+        "max_join_rows": 200,
     }
 
     db = Database(
@@ -76,6 +81,7 @@ def test_explicit_database_arguments_override_config_source(tmp_path):
         dml_max_batch_size=321,
         max_database_size_bytes=4096,
         max_total_rows=17,
+        max_join_rows=19,
     )
 
     # From config source
@@ -88,3 +94,4 @@ def test_explicit_database_arguments_override_config_source(tmp_path):
     assert db.dml_executor.max_batch_size == 321
     assert db.storage.max_database_size_bytes == 4096
     assert db.storage.max_total_rows == 17
+    assert db.query_executor.max_join_rows == 19

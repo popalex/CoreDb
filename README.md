@@ -236,7 +236,8 @@ db = Database(
     config={'backup_retention': 2, 'query_cache_size': 64, 'lock_timeout': 5.0,
             'use_locking': True, 'enable_backups': True, 'enable_checksums': True,
             'auto_recover': True, 'dml_max_batch_size': 1500,
-            'max_database_size_bytes': 268435456, 'max_total_rows': 1000000},
+            'max_database_size_bytes': 268435456, 'max_total_rows': 1000000,
+            'max_join_rows': 100000},
     query_cache_size=128
 )
 ```
@@ -277,11 +278,17 @@ db = Database(
 - `auto_recover` (bool): Automatically restore from latest valid backup when corruption is detected
 - `max_database_size_bytes` (int): Maximum encoded database/recovery-candidate size; default 256 MiB
 - `max_total_rows` (int): Maximum total persisted rows across all tables; default 1,000,000
+- `max_join_rows` (int): Maximum rows materialized by one join; default 100,000
 
 Files larger than the byte limit are rejected before a full read. Persisted
 states over the row limit are rejected before visibility or publication.
 Resource-policy failures raise `DatabaseResourceLimitError` and do not trigger
 automatic corruption recovery.
+
+Join strategies enforce `max_join_rows` before appending beyond the configured
+boundary. Cartesian products whose size is known up front are rejected before
+allocation. These query-local failures raise `QueryResourceLimitError`; a
+`LIMIT` clause does not bypass the intermediate-result ceiling.
 
 ### SQL diagnostics
 

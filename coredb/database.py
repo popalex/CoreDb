@@ -72,6 +72,7 @@ class Database:
         dml_max_batch_size: Optional[int] = None,
         max_database_size_bytes: Optional[int] = None,
         max_total_rows: Optional[int] = None,
+        max_join_rows: Optional[int] = None,
         config: Optional[Union[CoreDbConfig, Dict[str, Any], str]] = None,
     ):
         """
@@ -90,6 +91,8 @@ class Database:
             dml_max_batch_size: Maximum rows allowed for batch INSERT (default 4000)
             max_database_size_bytes: Maximum persisted file size (default 256 MiB)
             max_total_rows: Maximum rows across all persisted tables (default 1,000,000)
+            max_join_rows: Maximum rows in a materialized join intermediate
+                (default 100,000)
             config: Optional config source (CoreDbConfig, dict, or JSON file path)
         """
         logger.debug(f"Initializing database with file {filename}")
@@ -133,6 +136,11 @@ class Database:
             max_total_rows
             if max_total_rows is not None
             else base_config.max_total_rows
+        )
+        resolved_max_join_rows = (
+            max_join_rows
+            if max_join_rows is not None
+            else base_config.max_join_rows
         )
         self.log_values = log_values
         
@@ -178,8 +186,9 @@ class Database:
         )
         
         self.query_executor = QueryExecutor(
-            self.storage, self.transactions, self.type_system, 
-            WhereClauseEvaluator
+            self.storage, self.transactions, self.type_system,
+            WhereClauseEvaluator,
+            max_join_rows=resolved_max_join_rows,
         )
     
     # Public API - Property accessors
