@@ -58,6 +58,7 @@ class SQLTokenizer:
             "AS",
             "ASC",
             "BEGIN",
+            "BETWEEN",
             "BY",
             "COMMIT",
             "CREATE",

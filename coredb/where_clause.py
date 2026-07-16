@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Callable, ClassVar
 import logging
 
 from coredb.exceptions import WhereClauseError
+from coredb.sql_predicate_parser import SQLPredicateParser
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,8 @@ class WhereClauseEvaluator:
         - Logical: {'op': 'AND', 'left': {...}, 'right': {...}}
         - Unary: {'op': 'NOT', 'expr': {...}}
         """
+        return SQLPredicateParser().parse(expr)
+
         expr = expr.strip()
         
         # Handle parentheses - find outermost level
