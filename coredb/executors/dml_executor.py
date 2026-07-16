@@ -154,7 +154,11 @@ class DMLExecutor(BaseExecutor):
                 )
 
         # Process and validate each value
-        processed_row = {}
+        # Persist one complete row shape. Omitted nullable columns are SQL NULL,
+        # not an absent implementation detail.
+        processed_row = {
+            col_def['name']: None for col_def in table_meta['columns']
+        }
         for col, val in zip(columns, values):
             if col not in column_metadata:
                 raise InvalidSQLStatementError(f"Column {col} does not exist in table {table}")

@@ -60,6 +60,30 @@ def _migrate_v2_to_v3(state: dict) -> dict:
     return state
 
 
+def _normalize_row_shapes(state: dict) -> None:
+    """Represent every omitted schema column as an explicit SQL NULL."""
+    tables = state.get("tables")
+    if not isinstance(tables, dict):
+        return
+    for table in tables.values():
+        if not isinstance(table, dict):
+            continue
+        columns = table.get("columns")
+        rows = table.get("rows")
+        if not isinstance(columns, list) or not isinstance(rows, list):
+            continue
+        column_names = [
+            column.get("name")
+            for column in columns
+            if isinstance(column, dict) and isinstance(column.get("name"), str)
+        ]
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            for column_name in column_names:
+                row.setdefault(column_name, None)
+
+
 PAYLOAD_MIGRATIONS: dict[int, PayloadMigration] = {
     0: _migrate_v0_to_v1,
     1: _migrate_v1_to_v2,
@@ -141,6 +165,7 @@ def prepare_payload(
             )
         version = next_version
 
+    _normalize_row_shapes(candidate)
     validate_schema_version(candidate, file_path)
     _validate_candidate_shape(candidate, file_path, max_total_rows)
     return candidate
