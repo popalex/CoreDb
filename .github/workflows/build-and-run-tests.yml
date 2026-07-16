@@ -11,14 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  build_with_docker:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-
-    # - name: Build Docker image
-    #   run: docker build -t fa .
-
   build:
     runs-on: ubuntu-latest
     strategy:
