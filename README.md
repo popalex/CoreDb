@@ -266,6 +266,9 @@ When checksums are enabled, database files use this format:
 - **Header**: `COREDB_V1_MSGPACK_CHKSUM_SHA256_` (identifies format version)
 - **Checksum**: SHA-256 hash of the MessagePack data (hex encoded)
 - **Data**: MessagePack serialized database state
+- **Payload version**: New writes include application `payload_version=1`;
+  legacy unversioned payloads load as version 0, while unknown future versions
+  are rejected without automatic recovery or overwrite.
 
 **Backward Compatibility**: Databases without checksums (old format) continue to load normally. They are automatically upgraded to the new format on the next save operation when `enable_checksums=True`.
 

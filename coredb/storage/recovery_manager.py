@@ -12,6 +12,7 @@ from ..config import DEFAULT_LOCK_TIMEOUT
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .file_lock import FileLock
+from .payload_format import validate_payload_version
 from ..exceptions import RecoveryError, CorruptionError
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ class RecoveryManager:
         state = msgpack.unpackb(data, raw=False, strict_map_key=False)
         if not isinstance(state, dict):
             raise ValueError("database payload must be a mapping")
+        validate_payload_version(state, file_path)
 
         required_mappings = ('tables', 'indexes', 'index_names', 'primary_keys')
         for field in required_mappings:
