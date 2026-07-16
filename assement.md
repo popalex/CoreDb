@@ -87,8 +87,9 @@ and this status does not imply that the project is production-ready.
 | Strict configuration validation from the prioritized action plan | ✅ Done | `fe62ee9`, `b441200` | Config objects, dictionaries, JSON, and explicit overrides share exact boolean/numeric/range validation; missing/unknown keys, non-finite timeouts, coercion-shaped values, zero boundaries, unsupported sources, and pre-open failure semantics are covered |
 | Windows CI and supported-OS metadata from sections 15/16 | ✅ Done | `85b9ba0`, `a23ce54`, `03556ed` | A pinned Windows/Python 3.12 job runs the complete suite including the native lock path with JUnit reporting; a repository contract protects the gate and package metadata advertises only gated Linux/Windows systems |
 | Coarse-clock backup uniqueness exposed by Windows CI | ✅ Done | `a953be5`, `c285d0e` | Backup names retain sortable microsecond timestamps but are atomically reserved and advanced on collision, preventing rapid or concurrent backup overwrite; frozen-clock, retention, recovery, and canonical-path behavior are covered |
+| Explicit nullable row shapes from section 14 | ✅ Done | `6a1cb07`, `e5d492b` | New SQL/direct rows initialize every schema column and legacy payloads normalize on disposable load/save copies; nullable indexes, transactions, reopen persistence, current-version compatibility, and missing NOT NULL rejection are covered |
 
-Latest post-remediation verification: **1184 tests passed, 1 platform-specific
+Latest post-remediation verification: **1190 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -125,7 +126,8 @@ without truthiness, integer, or floating-point coercion before storage opens.
 Windows now has a dedicated complete-suite CI gate instead of leaving its
 locking implementation permanently skipped by Linux-only automation. Backup
 creation now remains unique on platforms whose wall clock repeats across rapid
-calls.
+calls. Stored rows now represent omitted nullable columns as explicit `None`
+values rather than missing dictionary keys.
 
 ## 2. Critical and high-priority issues
 
