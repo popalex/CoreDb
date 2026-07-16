@@ -79,6 +79,7 @@ and this status does not imply that the project is production-ready.
 | Unified lock exception hierarchy from section 13 | ✅ Done | `a025cc7`, `e161c5b` | Public `DatabaseLockError`/`DatabaseLockTimeoutError` now back the legacy storage names by identity, remain catch-compatible with formatted filename/timeout metadata, and distinguish immediate non-blocking failure from elapsed timeout |
 | Null-shaped string conversion from section 14 | ✅ Done | `809af90`, `5ac6bd5` | Quoted SQL, direct, and bound `"NULL"` strings remain exact data distinct from actual null; literal/bound updates, predicates, constraints, incompatible numeric casts, and reopen durability are covered |
 | Exact finite numeric conversion from section 14 | ✅ Done | `59710b8`, `9d1c8cd` | Fractional-to-integer truncation, NaN/infinity storage and boolean coercion, and float overflow are rejected through project exceptions; exact integral floats remain supported, failed DML is atomic, and persisted non-finite floats fail invariant validation |
+| Installed package artifact gate from section 16 | ✅ Done | `a3f0271`, `a7fd6d4` | CI builds exactly one wheel and sdist, installs the wheel into a clean environment, imports outside the checkout, verifies distribution/import versions and bundled configuration, and runs parameterized persistence/reopen smoke coverage |
 
 Latest post-remediation verification: **1109 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
@@ -104,6 +105,8 @@ templates remain reusable. Lock failures now use one public exception hierarchy
 without breaking the legacy storage-layer import names. Null conversion now
 requires an actual null value rather than a null-shaped string. Numeric
 conversion now requires exact integers and finite floating-point values.
+Built distributions are now installed and exercised independently of the source
+checkout on every pull request and main-branch build.
 
 ## 2. Critical and high-priority issues
 
