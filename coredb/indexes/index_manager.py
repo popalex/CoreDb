@@ -210,13 +210,19 @@ class IndexManager:
             column_name=column_name
         )
 
-    def drop_index(self, index_name: str, current_state: dict) -> DropIndexResult:
+    def drop_index(
+        self,
+        index_name: str,
+        current_state: dict,
+        expected_table_name: Optional[str] = None,
+    ) -> DropIndexResult:
         """
         Drops the index with the specified name.
 
         Args:
             index_name: The name of the index to drop
             current_state: Current database state (for transaction support)
+            expected_table_name: SQL table qualifier that must own the index
             
         Returns:
             DropIndexResult with index name
@@ -231,6 +237,15 @@ class IndexManager:
             raise InvalidSQLStatementError(f"Index {index_name} does not exist")
         
         table_name, column_name = current_state['index_names'][index_name]
+
+        if (
+            expected_table_name is not None
+            and table_name != expected_table_name
+        ):
+            raise InvalidSQLStatementError(
+                f"Index {index_name} belongs to table {table_name}, not "
+                f"{expected_table_name}"
+            )
 
         if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
