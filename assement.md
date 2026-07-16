@@ -68,8 +68,9 @@ and this status does not imply that the project is production-ready.
 | Exception-safe transaction lifecycle from section 5 | ✅ Done | `328db83`, `6f58280` | Public synchronous context manager, normal commit/reopen, body and BaseException rollback, nested unnamed-savepoint behavior, full inner-layer unwind, and retryable outer commit failure |
 | Existing-data primary-key creation from section 6 | ✅ Done | `c18bf5a`, `2b2b4e6` | Pre-mutation NULL/duplicate/type validation, synchronized column/global metadata, row ordering with secondary-index rebuild, persistence/reopen, existing-key rejection, and transaction rollback atomicity |
 | Mutable `insert_row` default from section 4 | ✅ Done | `0cd55c6`, `065b447` | Public/executor signatures use `None`, repeated omitted-value failures are isolated, caller lists remain unchanged, and failed direct calls leave state/revision/transaction depth untouched |
+| Duplicate CREATE TABLE models from section 4 | ✅ Done | `9d69c68`, `2d21528` | One `CreateTableQuery` definition, explicit five-field `ColumnSchema` tuple contract, matching parser annotation, removal of dead `ColumnDefinition`, and parser/import/representation identity tests |
 
-Latest post-remediation verification: **1018 tests passed, 1 platform-specific
+Latest post-remediation verification: **1020 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are

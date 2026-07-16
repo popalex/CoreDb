@@ -6,7 +6,7 @@ from coredb.database import Database
 from coredb.exceptions import (IntegrityError, InvalidSQLStatementError,
                                ParameterBindingError, SQLParserError,
                                UnsupportedSQLOperationError)
-from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition, CommitTransactionQuery, CreateIndexQuery, CreateTableQuery,
+from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery, CreateIndexQuery, CreateTableQuery,
                                   DeleteQuery, DropIndexQuery, DropTableQuery, InsertQuery, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
 from coredb.sql_parser import SQLParser
@@ -432,18 +432,22 @@ def test_selectquery_repr_contains_key_fields():
 def test_createindex_and_coldef_repr():
     iq = CreateIndexQuery(table="users", index="ix_users_email", column="email")
     dq = DropIndexQuery(table="users", index="ix_users_email")
-    cd = ColumnDefinition(name="id", column_type=int, is_primary_key=True, is_not_null=True)
     insert_q = InsertQuery(table="users", columns=["id", "name", "email"], values=[(1, "John Doe", "john@example.com")])
     update_q = UpdateQuery(table="users", set_clause={"email": "john@example.com"}, where_clause="id=1")
     delete_q = DeleteQuery(table="users", where_clause="id=1")
-    create_q = CreateTableQuery(table="users", columns=["id", "name"], primary_key="id")
+    create_q = CreateTableQuery(
+        table="users",
+        columns=[
+            ("id", int, True, False, False),
+            ("name", str, False, False, False),
+        ],
+    )
     drop_q = DropTableQuery(table="users")
     begin_q = BeginTransactionQuery()
     commit_q = CommitTransactionQuery()
     rollback_q = RollbackTransactionQuery()
     s = repr(insert_q)
     rs = repr(iq)
-    rc = repr(cd)
     rd = repr(delete_q)
     ru = repr(update_q)
     rq = repr(dq)
@@ -453,14 +457,13 @@ def test_createindex_and_coldef_repr():
     rcm = repr(commit_q)
     rrb = repr(rollback_q)
     assert "CreateIndexQuery" in rs and "ix_users_email" in rs
-    assert "ColumnDefinition" in rc and "id" in rc and "int" in rc
     assert "InsertQuery" in s
     assert "users" in s
     assert "UpdateQuery" in ru
     assert "DeleteQuery" in rd
     assert "users" in ru and "users" in rd
     assert "DropIndexQuery" in rq and "ix_users_email" in rq
-    assert "CreateTableQuery" in rct and "primary_key" in rct
+    assert "CreateTableQuery" in rct and "users" in rct
     assert "DropTableQuery" in rdt and "users" in rdt
     assert "BeginTransactionQuery" in rbt
     assert "CommitTransactionQuery" in rcm

@@ -4,7 +4,7 @@ from collections import OrderedDict
 from typing import List, Optional, Tuple, Union
 
 from coredb.exceptions import (InvalidSQLStatementError, UnsupportedSQLOperationError)
-from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
+from coredb.query_objects import (BeginTransactionQuery, ColumnSchema,
                                   CommitTransactionQuery, CreateIndexQuery,
                                   CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, ExplainQuery,
@@ -230,7 +230,7 @@ class SQLParser:
     def _parse_column_tokens(
         self,
         cursor: SQLTokenCursor,
-    ) -> ColumnDefinition:
+    ) -> ColumnSchema:
         name = self._parse_identifier(cursor, "column name")
         type_name = self._parse_identifier(cursor, "column type")
         column_type = self._get_type(type_name)

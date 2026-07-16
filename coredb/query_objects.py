@@ -6,6 +6,8 @@ from coredb.sql_ast import (BoundParameterExpression, ExecutionValue,
                             LiteralExpression, PlaceholderExpression,
                             ScalarExpression, ScalarValue)
 
+ColumnSchema = tuple[str, type, bool, bool, bool]
+
 class Query:
     """Base class for all query types."""
     pass
@@ -243,41 +245,23 @@ class DropIndexQuery(Query):
         )
     
 class CreateTableQuery(Query):
-    def __init__(self, table: str, columns: List[str], primary_key: Optional[str] = None):
+    def __init__(
+        self,
+        table: str,
+        columns: Sequence[ColumnSchema],
+    ):
         self.table = table
         self.columns = columns
-        self.primary_key = primary_key
 
     def __repr__(self):
-        return (f"CreateTableQuery(table={self.table}, columns={self.columns}, "
-                f"primary_key={self.primary_key})")
+        return f"CreateTableQuery(table={self.table}, columns={self.columns})"
     
     def __eq__(self, other):
         if not isinstance(other, CreateTableQuery):
             return False
         return (
             self.table == other.table and
-            self.columns == other.columns and
-            self.primary_key == other.primary_key
-        )
-
-class CreateTableQuery(Query):
-    def __init__(self, table: str, columns: List[str], primary_key: Optional[str] = None):
-        self.table = table
-        self.columns = columns
-        self.primary_key = primary_key
-
-    def __repr__(self):
-        return (f"CreateTableQuery(table={self.table}, columns={self.columns}, "
-                f"primary_key={self.primary_key})")
-    
-    def __eq__(self, other):
-        if not isinstance(other, CreateTableQuery):
-            return False
-        return (
-            self.table == other.table and
-            self.columns == other.columns and
-            self.primary_key == other.primary_key
+            self.columns == other.columns
         )
     
 class DropTableQuery(Query):
@@ -327,24 +311,3 @@ class ExplainQuery(Query):
     
     def __eq__(self, other):
         return isinstance(other, ExplainQuery) and self.explained_query == other.explained_query
-    
-class ColumnDefinition:
-    def __init__(self, name: str, column_type: type, is_primary_key: bool = False, is_not_null: bool = False):
-        self.name = name
-        self.column_type = column_type
-        self.is_primary_key = is_primary_key
-        self.is_not_null = is_not_null
-
-    def __repr__(self):
-        return (f"ColumnDefinition(name={self.name}, column_type={self.column_type.__name__}, "
-                f"is_primary_key={self.is_primary_key}, is_not_null={self.is_not_null})")
-    
-    def __eq__(self, value):
-        if not isinstance(value, ColumnDefinition):
-            return False
-        return (
-            self.name == value.name and
-            self.column_type == value.column_type and
-            self.is_primary_key == value.is_primary_key and
-            self.is_not_null == value.is_not_null
-        )

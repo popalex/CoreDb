@@ -2,7 +2,7 @@ import pytest
 
 from coredb.exceptions import (InvalidSQLStatementError, SQLParserError,
                                UnsupportedSQLOperationError)
-from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
+from coredb.query_objects import (BeginTransactionQuery,
                                   CommitTransactionQuery, CreateIndexQuery,
                                   CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
