@@ -232,6 +232,14 @@ Predicates without a supported equality access path, including ranges and `OR`,
 continue to use a full scan. `EXPLAIN` reports `index_lookup` only for the
 supported shapes.
 
+### Stored row shape
+
+Every stored row contains every column declared by its table. Omitting a
+nullable column in SQL or the direct insert API stores an explicit `None`/SQL
+`NULL`; it does not leave the key absent. Existing payloads with omitted
+nullable keys remain compatible: CoreDb normalizes a disposable copy when
+loading and writes the complete shape on the next successful persistence.
+
 ## Configuration Management
 
 CoreDb now centralizes operational defaults in [coredb/default_config.json](coredb/default_config.json).
