@@ -97,7 +97,7 @@ class QueryPlanner:
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, schema_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            where_ast = SQLPredicateParser().parse(
+            where_ast = query.where_ast or SQLPredicateParser().parse(
                 query.where_clause,
                 allow_placeholders=True,
             )
@@ -264,7 +264,7 @@ class QueryPlanner:
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, schema_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            where_ast = SQLPredicateParser().parse(
+            where_ast = query.where_ast or SQLPredicateParser().parse(
                 query.where_clause,
                 allow_placeholders=True,
             )
