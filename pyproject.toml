@@ -49,3 +49,11 @@ coredb = ["default_config.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["coredb"]
+
+[tool.coverage.report]
+fail_under = 89
+precision = 2
+show_missing = true
