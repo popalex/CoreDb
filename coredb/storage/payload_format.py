@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime
+import math
 import re
 from typing import Callable
 
@@ -235,6 +236,12 @@ def _validate_tables(state: dict, file_path: str, max_total_rows: int) -> None:
                     _invalid(
                         f"Column {table_name}.{name} row {row_number} has value type "
                         f"{type(value).__name__!r}, expected {column['type']!r}",
+                        file_path,
+                    )
+                if isinstance(value, float) and not math.isfinite(value):
+                    _invalid(
+                        f"Column {table_name}.{name} row {row_number} has "
+                        "non-finite float value",
                         file_path,
                     )
                 if name in unique_values:
