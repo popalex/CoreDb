@@ -23,18 +23,22 @@ from ..config import (
     DEFAULT_ENABLE_BACKUPS,
     DEFAULT_ENABLE_CHECKSUMS,
     DEFAULT_LOCK_TIMEOUT,
+    DEFAULT_MAX_DATABASE_SIZE_BYTES,
+    DEFAULT_MAX_TOTAL_ROWS,
     DEFAULT_USE_LOCKING,
 )
 from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
+from .resource_limits import read_bounded_file, validate_positive_limit
 from .payload_format import (CURRENT_PAYLOAD_VERSION, PAYLOAD_VERSION_FIELD,
                              prepare_payload, validate_payload_version)
 from ..exceptions import (
     ConcurrentWriteError,
     CorruptionError,
     DatabaseOwnershipError,
+    DatabaseResourceLimitError,
     RecoveryError,
 )
 
@@ -59,6 +63,8 @@ class StorageEngine:
         backup_retention: int = DEFAULT_BACKUP_RETENTION,
         enable_checksums: bool = DEFAULT_ENABLE_CHECKSUMS,
         auto_recover: bool = DEFAULT_AUTO_RECOVER,
+        max_database_size_bytes: int = DEFAULT_MAX_DATABASE_SIZE_BYTES,
+        max_total_rows: int = DEFAULT_MAX_TOTAL_ROWS,
     ):
         """
         Initialize storage engine.
@@ -71,6 +77,8 @@ class StorageEngine:
             backup_retention: Number of backups to keep
             enable_checksums: Add/verify checksums for integrity
             auto_recover: Attempt auto-recovery on corruption detection
+            max_database_size_bytes: Maximum persisted file size to read/write
+            max_total_rows: Maximum persisted rows across all tables
         """
         # All aliases of the same database must share one lock file.
         self.filename = os.path.realpath(os.path.abspath(filename))
@@ -80,6 +88,12 @@ class StorageEngine:
         self.backup_retention = backup_retention
         self.enable_checksums = enable_checksums
         self.auto_recover = auto_recover
+        self.max_database_size_bytes = validate_positive_limit(
+            max_database_size_bytes, "max_database_size_bytes"
+        )
+        self.max_total_rows = validate_positive_limit(
+            max_total_rows, "max_total_rows"
+        )
         self._owner_pid = os.getpid()
         self._owner_thread_id = threading.get_ident()
         
@@ -97,7 +111,9 @@ class StorageEngine:
         self.backup_manager = BackupManager(retention=backup_retention)
         self.recovery_manager = RecoveryManager(
             checksum_manager=self.checksum_manager,
-            backup_manager=self.backup_manager
+            backup_manager=self.backup_manager,
+            max_database_size_bytes=self.max_database_size_bytes,
+            max_total_rows=self.max_total_rows,
         )
 
     def assert_owner(self) -> None:
@@ -186,8 +202,9 @@ class StorageEngine:
             raise FileNotFoundError(f"Database file not found: {self.filename}")
         
         try:
-            with open(self.filename, 'rb') as file:
-                file_content = file.read()
+            file_content = read_bounded_file(
+                self.filename, self.max_database_size_bytes
+            )
             
             # Verify checksum if enabled
             if self.enable_checksums:
@@ -232,7 +249,11 @@ class StorageEngine:
                     file_path=self.filename,
                 )
             loaded_version = validate_payload_version(state, self.filename)
-            state = prepare_payload(state, self.filename)
+            state = prepare_payload(
+                state,
+                self.filename,
+                max_total_rows=self.max_total_rows,
+            )
             self.tables = state.get('tables', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
@@ -333,7 +354,11 @@ class StorageEngine:
             ),
             'revision': next_revision,
         }
-        data = prepare_payload(data, self.filename)
+        data = prepare_payload(
+            data,
+            self.filename,
+            max_total_rows=self.max_total_rows,
+        )
         msgpack_data = msgpack.packb(data, use_bin_type=True)
         
         # Add checksum if enabled
@@ -341,6 +366,13 @@ class StorageEngine:
             file_content = self.checksum_manager.add_checksum_header(msgpack_data)
         else:
             file_content = msgpack_data
+        if len(file_content) > self.max_database_size_bytes:
+            raise DatabaseResourceLimitError(
+                "file size",
+                self.max_database_size_bytes,
+                len(file_content),
+                self.filename,
+            )
         
         # Get directory of the database file
         dir_path = os.path.dirname(os.path.abspath(self.filename)) or '.'
@@ -531,8 +563,9 @@ class StorageEngine:
         if not os.path.exists(self.filename):
             return None
 
-        with open(self.filename, 'rb') as file:
-            file_content = file.read()
+        file_content = read_bounded_file(
+            self.filename, self.max_database_size_bytes
+        )
 
         # An empty path created by tempfile is equivalent to a not-yet-created
         # database for a fresh StorageEngine. A previously loaded engine has a

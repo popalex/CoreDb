@@ -8,7 +8,10 @@ from datetime import datetime
 import re
 from typing import Callable
 
-from ..exceptions import CorruptionError, UnsupportedDatabaseVersionError
+from ..config import DEFAULT_MAX_TOTAL_ROWS
+from ..exceptions import (CorruptionError, DatabaseResourceLimitError,
+                          UnsupportedDatabaseVersionError)
+from .resource_limits import validate_positive_limit
 
 
 LEGACY_PAYLOAD_VERSION = 0
@@ -69,8 +72,14 @@ def validate_payload_version(state: Mapping, file_path: str) -> int:
     return version
 
 
-def prepare_payload(state: Mapping, file_path: str) -> dict:
+def prepare_payload(
+    state: Mapping,
+    file_path: str,
+    *,
+    max_total_rows: int = DEFAULT_MAX_TOTAL_ROWS,
+) -> dict:
     """Migrate and validate a disposable payload candidate in order."""
+    max_total_rows = validate_positive_limit(max_total_rows, "max_total_rows")
     version = validate_payload_version(state, file_path)
     candidate = deepcopy(dict(state))
 
@@ -103,11 +112,15 @@ def prepare_payload(state: Mapping, file_path: str) -> dict:
             )
         version = next_version
 
-    _validate_candidate_shape(candidate, file_path)
+    _validate_candidate_shape(candidate, file_path, max_total_rows)
     return candidate
 
 
-def _validate_candidate_shape(state: dict, file_path: str) -> None:
+def _validate_candidate_shape(
+    state: dict,
+    file_path: str,
+    max_total_rows: int,
+) -> None:
     for field in ("tables", "indexes", "index_names", "primary_keys"):
         if not isinstance(state.get(field), dict):
             raise CorruptionError(
@@ -120,7 +133,7 @@ def _validate_candidate_shape(state: dict, file_path: str) -> None:
             f"Invalid database revision: {revision!r}",
             file_path=file_path,
         )
-    _validate_tables(state, file_path)
+    _validate_tables(state, file_path, max_total_rows)
     _validate_primary_keys(state, file_path)
     _validate_index_definitions(state, file_path)
     _validate_migration_history(state, file_path)
@@ -130,13 +143,14 @@ def _invalid(message: str, file_path: str) -> None:
     raise CorruptionError(message, file_path=file_path)
 
 
-def _validate_tables(state: dict, file_path: str) -> None:
+def _validate_tables(state: dict, file_path: str, max_total_rows: int) -> None:
     scalar_types = {
         "int": int,
         "float": float,
         "str": str,
         "bool": bool,
     }
+    total_rows = 0
     for table_name, table in state["tables"].items():
         if not isinstance(table_name, str) or not table_name:
             _invalid(f"Invalid table name: {table_name!r}", file_path)
@@ -148,6 +162,11 @@ def _validate_tables(state: dict, file_path: str) -> None:
             _invalid(f"Table {table_name!r} must have a non-empty column list", file_path)
         if not isinstance(rows, list):
             _invalid(f"Table {table_name!r} rows must be a list", file_path)
+        total_rows += len(rows)
+        if total_rows > max_total_rows:
+            raise DatabaseResourceLimitError(
+                "total row count", max_total_rows, total_rows, file_path
+            )
 
         metadata = {}
         for column in columns:
