@@ -7,6 +7,7 @@ delegating to specialized managers and executors for different operations.
 
 import logging
 import time
+import weakref
 from collections.abc import Sequence
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
@@ -208,6 +209,13 @@ class Database:
             self.storage, self.transactions, self.type_system,
             WhereClauseEvaluator,
             max_join_rows=effective_config.max_join_rows,
+        )
+
+        self._lifecycle_finalizer = weakref.finalize(
+            self,
+            self._warn_abandoned_transaction,
+            self.transactions,
+            self.storage.filename,
         )
     
     # Public API - Property accessors
@@ -444,19 +452,16 @@ class Database:
         if transaction_depth:
             raise ActiveTransactionError(transaction_depth)
 
-    def __del__(self) -> None:
-        """Warn when garbage collection would silently discard a transaction."""
+    @staticmethod
+    def _warn_abandoned_transaction(transactions, filename: str) -> None:
+        """Warn when finalization would silently discard a transaction."""
         try:
-            transactions = getattr(self, "transactions", None)
             transaction_depth = len(
                 getattr(transactions, "transaction_stack", ())
             )
             if transaction_depth:
                 import warnings
 
-                filename = getattr(
-                    getattr(self, "storage", None), "filename", "unknown"
-                )
                 warnings.warn(
                     "Database handle for "
                     f"{filename} was abandoned with {transaction_depth} active "
