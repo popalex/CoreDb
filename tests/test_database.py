@@ -185,7 +185,7 @@ def test_delete(db):
 def test_delete_with_null(db):
     db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("INSERT INTO users VALUES (2, 'Jane Doe', NULL)")
-    db.execute("DELETE FROM users WHERE email = NULL")
+    db.execute("DELETE FROM users WHERE email IS NULL")
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com')]
 

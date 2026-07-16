@@ -53,7 +53,8 @@ def test_select_binds_logical_in_between_and_like_predicates(db: Database) -> No
 def test_select_preserves_bound_null_and_null_shaped_strings(db: Database) -> None:
     db.execute("UPDATE records SET note=? WHERE id=2", ("NULL",))
 
-    assert db.execute("SELECT id FROM records WHERE note=?", (None,)) == [(1,)]
+    assert db.execute("SELECT id FROM records WHERE note=?", (None,)) == []
+    assert db.execute("SELECT id FROM records WHERE note IS NULL") == [(1,)]
     assert db.execute("SELECT id FROM records WHERE note=?", ("NULL",)) == [(2,)]
 
 

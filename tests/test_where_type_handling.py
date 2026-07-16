@@ -101,7 +101,7 @@ class TestWhereClauseTypeHandling:
         db.execute("INSERT INTO test VALUES (2, NULL)")
         db.execute("INSERT INTO test VALUES (3, 'third')")
         
-        result = db.execute("SELECT * FROM test WHERE value=NULL")
+        result = db.execute("SELECT * FROM test WHERE value IS NULL")
         assert len(result) == 1
         assert result[0] == {'id': 2, 'value': None}
     
@@ -192,7 +192,7 @@ class TestWhereClauseEdgeCases:
         assert len(result) == 1
         assert result[0] == {'id': 1, 'value': ''}
         
-        result = db.execute("SELECT * FROM test WHERE value=NULL")
+        result = db.execute("SELECT * FROM test WHERE value IS NULL")
         assert len(result) == 1
         assert result[0] == {'id': 2, 'value': None}
     
@@ -207,7 +207,7 @@ class TestWhereClauseEdgeCases:
         assert len(result) == 1
         assert result[0] == {'id': 1, 'value': 0}
         
-        result = db.execute("SELECT * FROM test WHERE value=NULL")
+        result = db.execute("SELECT * FROM test WHERE value IS NULL")
         assert len(result) == 1
         assert result[0] == {'id': 2, 'value': None}
     
