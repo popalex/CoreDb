@@ -7,6 +7,8 @@ with feature-rich objects supporting iteration, indexing, and multiple access pa
 
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+from coredb.exceptions import DuplicateResultColumnError
+
 
 class QueryResult:
     """
@@ -57,25 +59,34 @@ class QueryResult:
             columns: List of column names in order
             data: List of tuples containing row values
         """
-        self._columns = list(columns)
-        self._data = list(data)  # Store original tuples
-        self._rows: Optional[List[Dict[str, Any]]] = None  # Lazy-computed dict rows
+        self._columns = tuple(columns)
+        self._data = tuple(tuple(row) for row in data)
         self._cursor = 0
     
     @property
     def columns(self) -> List[str]:
         """Column names in result order."""
-        return self._columns.copy()
+        return list(self._columns)
     
     @property
     def rows(self) -> List[Dict[str, Any]]:
         """Rows as list of dictionaries with column names as keys."""
-        if self._rows is None:
-            self._rows = [
-                dict(zip(self._columns, row_tuple))
-                for row_tuple in self._data
-            ]
-        return self._rows.copy()
+        self._ensure_mapping_columns()
+        return [
+            dict(zip(self._columns, row_tuple))
+            for row_tuple in self._data
+        ]
+
+    def _ensure_mapping_columns(self) -> None:
+        """Reject lossy dictionary views over duplicate column labels."""
+        seen = set()
+        duplicates = []
+        for column in self._columns:
+            if column in seen and column not in duplicates:
+                duplicates.append(column)
+            seen.add(column)
+        if duplicates:
+            raise DuplicateResultColumnError(duplicates)
     
     @property
     def row_count(self) -> int:
@@ -92,6 +103,7 @@ class QueryResult:
     
     def __iter__(self) -> Iterator[Dict[str, Any]]:
         """Iterate over rows as dictionaries."""
+        self._ensure_mapping_columns()
         for row_tuple in self._data:
             yield dict(zip(self._columns, row_tuple))
     
@@ -106,6 +118,7 @@ class QueryResult:
             For integer index: Row as dictionary
             For slice: List of row dictionaries
         """
+        self._ensure_mapping_columns()
         if isinstance(index, slice):
             return [
                 dict(zip(self._columns, row_tuple))
@@ -123,7 +136,7 @@ class QueryResult:
             return self._columns == other._columns and self._data == other._data
         elif isinstance(other, list):
             # Backward compatibility: compare with list of tuples
-            return self._data == other
+            return list(self._data) == other
         return False
     
     def __contains__(self, item) -> bool:
@@ -165,6 +178,7 @@ class QueryResult:
         """
         if self._cursor >= len(self._data):
             return None
+        self._ensure_mapping_columns()
         row = dict(zip(self._columns, self._data[self._cursor]))
         self._cursor += 1
         return row
@@ -181,6 +195,7 @@ class QueryResult:
         """
         if size < 0:
             size = 0
+        self._ensure_mapping_columns()
         end = min(self._cursor + size, len(self._data))
         rows = [
             dict(zip(self._columns, row_tuple))
@@ -658,4 +673,3 @@ class TransactionResult:
     def __bool__(self) -> bool:
         """Return True if operation succeeded."""
         return self._success
-
