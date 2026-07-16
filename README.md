@@ -245,6 +245,13 @@ Predicates without a supported equality access path, including ranges and `OR`,
 continue to use a full scan. `EXPLAIN` reports `index_lookup` only for the
 supported shapes.
 
+Secondary-index names are globally unique, and each `(table, column)` target
+has at most one physical index. Duplicate creates fail before changing schema,
+revision, transactions, or cached plans. `DROP INDEX name ON table` verifies
+that the qualifier owns the named index. Historical files containing multiple
+names for one physical index remain compatible: removing an alias preserves
+the shared data until the final alias is dropped.
+
 ### Stored row shape
 
 Every stored row contains every column declared by its table. Omitting a

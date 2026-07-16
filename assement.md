@@ -90,8 +90,9 @@ and this status does not imply that the project is production-ready.
 | Explicit nullable row shapes from section 14 | ✅ Done | `6a1cb07`, `e5d492b` | New SQL/direct rows initialize every schema column and legacy payloads normalize on disposable load/save copies; nullable indexes, transactions, reopen persistence, current-version compatibility, and missing NOT NULL rejection are covered |
 | Active transaction lifecycle reporting from section 5 | ✅ Done | `1404756`, `9f6a2a6`, `621e8db`, `31879ef` | `close()` rejects active nested transaction layers without mutation through a public typed error, while abandoned handles warn and discard only unpublished state; reuse, context completion, subprocess-shutdown durability, idle finalization, and owner enforcement are covered |
 | Public `Database.execute()` result union from section 4 | ✅ Done | `c700ba6`, `02ed11a` | Exported `ExecutionResult` and `ExplainResult` replace the `Any` return annotation and expose every SELECT, DML, DDL, transaction, and EXPLAIN variant; type introspection and representative runtime operations are covered |
+| One-to-one index name/catalog identity from sections 6/17 | ✅ Done | `fa90bf4`, `f5ad132`, `91274bf`, `ee8ec5f` | New index names and `(table, column)` targets are unique and SQL DROP qualifiers are enforced without mutation; historical shared aliases retain physical data until the last drop, dangling aliases remain removable, and SQL/direct, cache, transaction, reopen, and repair paths are covered |
 
-Latest post-remediation verification: **1198 tests passed, 1 platform-specific
+Latest post-remediation verification: **1208 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -133,7 +134,9 @@ values rather than missing dictionary keys. Database lifecycle checks now
 reject pending explicit transactions deterministically, and abandoned active
 transactions emit a resource warning instead of disappearing silently. The
 main SQL execution API now publishes a complete result union instead of an
-unconstrained `Any` return.
+unconstrained `Any` return. Secondary-index names now map one-to-one to
+physical table-column indexes for new operations, while historical aliases can
+be removed without prematurely deleting their shared index data.
 
 ## 2. Critical and high-priority issues
 
