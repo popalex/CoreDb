@@ -100,7 +100,7 @@ class SQLBinder:
         query: SelectQuery,
         values: tuple[ScalarValue, ...],
     ) -> SelectQuery:
-        where_ast = self._parse_where(query.where_clause)
+        where_ast = query.where_ast or self._parse_where(query.where_clause)
         placeholders = self._find_placeholders(where_ast)
         self._validate_placeholder_arity("SELECT", placeholders, values)
         if where_ast is None:

@@ -41,7 +41,12 @@ class SQLParser:
         command_parts = stripped.split(None, 1)
         uses_token_parser = bool(
             command_parts
-            and command_parts[0].lower() in {"delete", "insert", "update"}
+            and command_parts[0].lower() in {
+                "delete",
+                "insert",
+                "select",
+                "update",
+            }
         )
 
         # Token-parsed statements retain exact whitespace and terminators so
@@ -356,32 +361,127 @@ class SQLParser:
         )
 
     def _parse_select(self, sql: str) -> SelectQuery:
-        # Normalize whitespace
-        sql = re.sub(r'\s+', ' ', sql).strip()
+        cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
+        cursor.expect_keyword("SELECT")
 
-        if sql.lower().endswith("where"):
-            raise InvalidSQLStatementError("Invalid SELECT statement. WHERE clause is empty")
+        columns = [self._parse_column_reference(cursor, allow_star=True)]
+        while cursor.match(SQLTokenKind.COMMA) is not None:
+            columns.append(self._parse_column_reference(cursor, allow_star=True))
 
-        # match = re.match(r"select (.+?) from (\w+)(?:\s+where\s+(.+))?", sql, re.IGNORECASE)
-        match = re.match(r"select (.+?) from (\w+)(?:\s+(inner|left|right|cross)?\s*join\s+(\w+)(?:\s+on\s+(.+?))?)?(?:\s+where\s+(.+?))?(?:\s+order\s+by\s+(\S+)(?:\s+(asc|desc))?)?(?:\s+limit\s+(\d+))?(?:\s+offset\s+(\d+))?$", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid SELECT statement")
-        
-        columns = [col.strip() for col in match.group(1).split(",")]
-        table = match.group(2)
-        join_table = match.group(4)
-        join_type = match.group(3).lower() if match.group(3) is not None else None
-        # Set default join type to inner
-        if (join_type not in ["inner", "left", "right", "cross"]) & (join_table is not None):
+        cursor.expect_keyword("FROM")
+        table = self._parse_identifier(cursor, "table name")
+
+        join_type = None
+        join_table = None
+        join_condition = None
+        if (
+            cursor.current.kind is SQLTokenKind.KEYWORD
+            and cursor.current.value in {"CROSS", "INNER", "LEFT", "RIGHT"}
+        ):
+            join_type = str(cursor.advance().value).lower()
+            cursor.expect_keyword("JOIN")
+        elif cursor.match(SQLTokenKind.KEYWORD, "JOIN") is not None:
             join_type = "inner"
-        join_condition = match.group(5)
-        where_clause = match.group(6)
-        order_by = match.group(7)
-        order_direction = match.group(8).upper() if match.group(8) else 'ASC'
-        limit = int(match.group(9)) if match.group(9) else None
-        offset = int(match.group(10)) if match.group(10) else None
-        # return ("select", table, columns, join_type, join_table, join_condition, where_clause)
-        return SelectQuery(table, columns, join_type, join_table, join_condition, where_clause, order_by, order_direction, limit, offset)
+
+        if join_type is not None:
+            join_table = self._parse_identifier(cursor, "join table name")
+            if join_type != "cross":
+                cursor.expect_keyword("ON")
+                condition_start = cursor.current.position
+                self._parse_column_reference(cursor)
+                cursor.expect(SQLTokenKind.OPERATOR, "=", "'='")
+                self._parse_column_reference(cursor)
+                join_condition = sql[
+                    condition_start:cursor.current.position
+                ].strip()
+
+        where_clause = None
+        where_ast = None
+        if cursor.match(SQLTokenKind.KEYWORD, "WHERE") is not None:
+            if cursor.current.kind in {
+                SQLTokenKind.EOF,
+                SQLTokenKind.SEMICOLON,
+            }:
+                raise InvalidSQLStatementError("SELECT WHERE clause is empty")
+            where_start = cursor.current.position
+            depth = 0
+            while cursor.current.kind not in {
+                SQLTokenKind.EOF,
+                SQLTokenKind.SEMICOLON,
+            }:
+                token = cursor.current
+                if token.kind is SQLTokenKind.LEFT_PAREN:
+                    depth += 1
+                elif token.kind is SQLTokenKind.RIGHT_PAREN:
+                    depth -= 1
+                elif (
+                    depth == 0
+                    and token.kind is SQLTokenKind.KEYWORD
+                    and token.value in {"LIMIT", "OFFSET", "ORDER"}
+                ):
+                    break
+                cursor.advance()
+            where_clause = sql[where_start:cursor.current.position].strip()
+            where_ast = SQLPredicateParser().parse(
+                where_clause,
+                allow_placeholders=True,
+            )
+
+        order_by = None
+        order_direction = "ASC"
+        if cursor.match(SQLTokenKind.KEYWORD, "ORDER") is not None:
+            cursor.expect_keyword("BY")
+            order_by = self._parse_column_reference(cursor)
+            if cursor.current.kind is SQLTokenKind.KEYWORD and cursor.current.value in {
+                "ASC",
+                "DESC",
+            }:
+                order_direction = str(cursor.advance().value)
+
+        limit = None
+        if cursor.match(SQLTokenKind.KEYWORD, "LIMIT") is not None:
+            limit_token = cursor.expect(SQLTokenKind.INTEGER, description="limit")
+            limit = int(limit_token.value)
+
+        offset = None
+        if cursor.match(SQLTokenKind.KEYWORD, "OFFSET") is not None:
+            offset_token = cursor.expect(SQLTokenKind.INTEGER, description="offset")
+            offset = int(offset_token.value)
+
+        cursor.finish_statement()
+        return SelectQuery(
+            table,
+            columns,
+            join_type,
+            join_table,
+            join_condition,
+            where_clause,
+            order_by,
+            order_direction,
+            limit,
+            offset,
+            where_ast,
+        )
+
+    @classmethod
+    def _parse_column_reference(
+        cls,
+        cursor: SQLTokenCursor,
+        *,
+        allow_star: bool = False,
+    ) -> str:
+        if allow_star and cursor.match(SQLTokenKind.STAR) is not None:
+            return "*"
+
+        reference = cls._parse_identifier(cursor, "column name")
+        if cursor.match(SQLTokenKind.DOT) is not None:
+            if allow_star and cursor.match(SQLTokenKind.STAR) is not None:
+                return f"{reference}.*"
+            reference = (
+                f"{reference}."
+                f"{cls._parse_identifier(cursor, 'column name')}"
+            )
+        return reference
 
     def _parse_update(self, sql: str) -> UpdateQuery:
         cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
