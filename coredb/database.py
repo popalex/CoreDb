@@ -337,13 +337,12 @@ class Database:
                     self.query_cache.invalidate_all()
             
             elif isinstance(parsed, CreateIndexQuery):
-                with self.transactions.statement_transaction():
-                    current_state = self.transactions.get_current_state()
-                    result = self.index_manager.create_index(
-                        parsed.table, parsed.column, current_state, parsed.index
-                    )
-                # Invalidate query cache on schema change
-                self.query_cache.invalidate_all()
+                result = self.create_index(
+                    parsed.table,
+                    parsed.column,
+                    parsed.index,
+                    if_not_exists=parsed.if_not_exists,
+                )
             
             elif isinstance(parsed, DropTableQuery):
                 result = self.ddl_executor.drop_table(
@@ -354,15 +353,11 @@ class Database:
                     self.query_cache.invalidate_all()
             
             elif isinstance(parsed, DropIndexQuery):
-                with self.transactions.statement_transaction():
-                    current_state = self.transactions.get_current_state()
-                    result = self.index_manager.drop_index(
-                        parsed.index,
-                        current_state,
-                        expected_table_name=parsed.table,
-                    )
-                # Invalidate query cache on schema change
-                self.query_cache.invalidate_all()
+                result = self._drop_index(
+                    parsed.index,
+                    expected_table_name=parsed.table,
+                    if_exists=parsed.if_exists,
+                )
             
             elif isinstance(parsed, BeginTransactionQuery):
                 result = self.transactions.begin_transaction()
@@ -529,12 +524,35 @@ class Database:
             self.index_manager.create_primary_key(table_name, column_name, current_state)
         self.query_cache.invalidate_all()
     
-    def create_index(self, table_name: str, column_name: str, index_name: Optional[str] = None) -> CreateIndexResult:
+    def create_index(
+        self,
+        table_name: str,
+        column_name: str,
+        index_name: Optional[str] = None,
+        if_not_exists: bool = False,
+    ) -> CreateIndexResult:
         """Create an index on a table column."""
+        resolved_name = index_name or f"{table_name}_{column_name}_idx"
+        current_state = self.transactions.get_current_state()
+        existing_definition = self.index_manager.get_index_definition(
+            resolved_name,
+            current_state,
+        )
+        if (
+            if_not_exists
+            and existing_definition == (table_name, column_name)
+        ):
+            return CreateIndexResult(
+                index_name=resolved_name,
+                table_name=table_name,
+                column_name=column_name,
+                created=False,
+            )
+
         with self.transactions.statement_transaction():
             current_state = self.transactions.get_current_state()
             result = self.index_manager.create_index(
-                table_name, column_name, current_state, index_name
+                table_name, column_name, current_state, resolved_name
             )
         self.query_cache.invalidate_all()
         return result
@@ -591,11 +609,37 @@ class Database:
             self.query_cache.invalidate_all()
         return result
     
-    def drop_index(self, index_name: str) -> DropIndexResult:
+    def drop_index(
+        self,
+        index_name: str,
+        if_exists: bool = False,
+    ) -> DropIndexResult:
         """Drop an index."""
+        return self._drop_index(index_name, if_exists=if_exists)
+
+    def _drop_index(
+        self,
+        index_name: str,
+        expected_table_name: Optional[str] = None,
+        if_exists: bool = False,
+    ) -> DropIndexResult:
+        current_state = self.transactions.get_current_state()
+        if (
+            if_exists
+            and self.index_manager.get_index_definition(
+                index_name,
+                current_state,
+            ) is None
+        ):
+            return DropIndexResult(index_name=index_name, dropped=False)
+
         with self.transactions.statement_transaction():
             current_state = self.transactions.get_current_state()
-            result = self.index_manager.drop_index(index_name, current_state)
+            result = self.index_manager.drop_index(
+                index_name,
+                current_state,
+                expected_table_name=expected_table_name,
+            )
         self.query_cache.invalidate_all()
         return result
     

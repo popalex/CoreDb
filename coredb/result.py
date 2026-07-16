@@ -533,13 +533,20 @@ class CreateIndexResult:
         index_name: Name of the created index
         table_name: Name of the table the index is on
         column_name: Name of the indexed column
+        created: Whether the index was created instead of already existing
     
     Example:
         result = db.execute("CREATE INDEX idx_users_name ON users (name)")
         print(f"Created index '{result.index_name}' on {result.table_name}.{result.column_name}")
     """
     
-    def __init__(self, index_name: str, table_name: str, column_name: str):
+    def __init__(
+        self,
+        index_name: str,
+        table_name: str,
+        column_name: str,
+        created: bool = True,
+    ):
         """
         Initialize CreateIndexResult.
         
@@ -547,10 +554,12 @@ class CreateIndexResult:
             index_name: Name of the created index
             table_name: Name of the table the index is on
             column_name: Name of the indexed column
+            created: Whether this operation created the index
         """
         self._index_name = index_name
         self._table_name = table_name
         self._column_name = column_name
+        self._created = created
     
     @property
     def index_name(self) -> str:
@@ -566,17 +575,28 @@ class CreateIndexResult:
     def column_name(self) -> str:
         """Name of the indexed column."""
         return self._column_name
+
+    @property
+    def created(self) -> bool:
+        """Whether this operation created the index."""
+        return self._created
     
     def __repr__(self) -> str:
         """Return string representation."""
-        return f"CreateIndexResult(index_name='{self._index_name}', table_name='{self._table_name}', column_name='{self._column_name}')"
+        guard = ", created=False" if not self._created else ""
+        return (
+            f"CreateIndexResult(index_name='{self._index_name}', "
+            f"table_name='{self._table_name}', "
+            f"column_name='{self._column_name}'{guard})"
+        )
     
     def __eq__(self, other) -> bool:
         """Compare CreateIndexResult with another CreateIndexResult or None for backward compatibility."""
         if isinstance(other, CreateIndexResult):
             return (self._index_name == other._index_name and 
                     self._table_name == other._table_name and 
-                    self._column_name == other._column_name)
+                    self._column_name == other._column_name and
+                    self._created == other._created)
         elif other is None:
             # Backward compatibility
             return False
@@ -595,34 +615,44 @@ class DropIndexResult:
     
     Attributes:
         index_name: Name of the dropped index
+        dropped: Whether the index was dropped instead of already being absent
     
     Example:
         result = db.execute("DROP INDEX idx_users_name")
         print(f"Dropped index '{result.index_name}'")
     """
     
-    def __init__(self, index_name: str):
+    def __init__(self, index_name: str, dropped: bool = True):
         """
         Initialize DropIndexResult.
         
         Args:
             index_name: Name of the dropped index
+            dropped: Whether this operation dropped the index
         """
         self._index_name = index_name
+        self._dropped = dropped
     
     @property
     def index_name(self) -> str:
         """Name of the dropped index."""
         return self._index_name
+
+    @property
+    def dropped(self) -> bool:
+        """Whether this operation dropped the index."""
+        return self._dropped
     
     def __repr__(self) -> str:
         """Return string representation."""
-        return f"DropIndexResult(index_name='{self._index_name}')"
+        guard = ", dropped=False" if not self._dropped else ""
+        return f"DropIndexResult(index_name='{self._index_name}'{guard})"
     
     def __eq__(self, other) -> bool:
         """Compare DropIndexResult with another DropIndexResult or None for backward compatibility."""
         if isinstance(other, DropIndexResult):
-            return self._index_name == other._index_name
+            return (self._index_name == other._index_name and
+                    self._dropped == other._dropped)
         elif other is None:
             # Backward compatibility
             return False

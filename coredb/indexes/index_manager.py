@@ -30,6 +30,20 @@ class IndexManager:
         """
         self.storage = storage_engine
         self.transactions = transaction_manager
+
+    @staticmethod
+    def get_index_definition(
+        index_name: str,
+        current_state: dict,
+    ) -> Optional[tuple[str, str]]:
+        """Return a validated catalog target for an index name, if present."""
+        definition = current_state.get('index_names', {}).get(index_name)
+        if not isinstance(definition, (list, tuple)) or len(definition) != 2:
+            return None
+        table_name, column_name = definition
+        if not isinstance(table_name, str) or not isinstance(column_name, str):
+            return None
+        return table_name, column_name
     
     def create_primary_key(self, table_name: str, column_name: str, current_state: dict):
         """

@@ -92,8 +92,9 @@ and this status does not imply that the project is production-ready.
 | Public `Database.execute()` result union from section 4 | ✅ Done | `c700ba6`, `02ed11a` | Exported `ExecutionResult` and `ExplainResult` replace the `Any` return annotation and expose every SELECT, DML, DDL, transaction, and EXPLAIN variant; type introspection and representative runtime operations are covered |
 | One-to-one index name/catalog identity from sections 6/17 | ✅ Done | `fa90bf4`, `f5ad132`, `91274bf`, `ee8ec5f` | New index names and `(table, column)` targets are unique and SQL DROP qualifiers are enforced without mutation; historical shared aliases retain physical data until the last drop, dangling aliases remain removable, and SQL/direct, cache, transaction, reopen, and repair paths are covered |
 | Table DDL existence guards from section 6 | ✅ Done | `08aef9a`, `9297a4f`, `c76788b`, `879423f` | Tokenized `CREATE TABLE IF NOT EXISTS` and `DROP TABLE IF EXISTS` expose explicit created/dropped flags; guarded no-ops preserve files, revisions, transaction depth, and plan caches, while success, strict defaults, direct APIs, rollback, commit, and reopen are covered |
+| Index DDL existence guards from section 6 | ✅ Done | `5e93145`, `07401de`, `ba9ec10`, `ae5a7cc` | Tokenized `CREATE INDEX IF NOT EXISTS` and `DROP INDEX IF EXISTS` expose explicit created/dropped flags with exact-identity semantics; no-ops preserve files, revisions, transaction depth, and plan caches, while conflicts, wrong-table qualifiers, strict defaults, direct APIs, rollback, commit, and reopen are covered |
 
-Latest post-remediation verification: **1222 tests passed, 1 platform-specific
+Latest post-remediation verification: **1239 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -139,7 +140,8 @@ unconstrained `Any` return. Secondary-index names now map one-to-one to
 physical table-column indexes for new operations, while historical aliases can
 be removed without prematurely deleting their shared index data. Table DDL now
 supports explicit existence guards whose no-op paths cause no persistence,
-revision, transaction, or cache side effects.
+revision, transaction, or cache side effects. Secondary-index DDL now has the
+same guarded no-op contract without hiding catalog identity conflicts.
 
 ## 2. Critical and high-priority issues
 
