@@ -97,7 +97,7 @@ The database is backed by MessagePack.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [X] **File Locking and Write Conflicts**: Serialize file replacement with OS-level locks and reject stale snapshot overwrites using persisted revisions.
 - [X] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
-- [ ] **SQL Injection Prevention**: INSERT values and UPDATE assignments support placeholders; migrate WHERE predicates, SELECT, DELETE, and the remaining regex grammar to structural parameter binding.
+- [ ] **SQL Injection Prevention**: INSERT values and UPDATE assignments support placeholders, and WHERE expressions use the token parser; add predicate binding and migrate SELECT, DELETE, and the remaining statement grammar.
 
 ### High Priority - Performance
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.

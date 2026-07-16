@@ -49,17 +49,18 @@ and this status does not imply that the project is production-ready.
 | H4b — typed scalar AST and tokenized INSERT parsing | ✅ Done | `1dcf9a7`, `451881a` | Typed literals/placeholders, quoted values and identifiers, multi-row input, exact cache keys, malformed tails, and execution regressions |
 | H4c — structural INSERT parameter binding | ✅ Done | `90db037`, `eba0653` | Exact arity/type validation, fresh bound ASTs, multi-row ordering, injection-shaped strings, value-free caches/default logs, and failure atomicity |
 | H4d — tokenized UPDATE assignments and structural SET binding | ✅ Done | `6e9f4fa`, `cd8a4ea` | Complex literals, quoted identifiers, exact arity, fresh ASTs, structural plans, value-free default logs, cache reuse, and failure atomicity |
-| H4e — WHERE AST plus remaining parsing and binding | ⏳ Open | — | UPDATE predicates, SELECT, DELETE, DDL, and WHERE still lack structural parameter binding; required before accepting untrusted predicates or identifiers |
+| H4e — token-stream WHERE expression parser | ✅ Done | `14ec9d6`, `9aabdae` | Precedence, grouping, NOT, comparisons, LIKE/IN/BETWEEN, typed and escaped literals, qualified identifiers, malformed input, and evaluator compatibility |
+| H4f — WHERE binding plus remaining statement migrations | ⏳ Open | — | Predicates do not yet accept parameters; SELECT, DELETE, and DDL still need full token/AST migration before accepting untrusted predicates or identifiers |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
 
-Latest post-remediation verification: **852 tests passed, 1 platform-specific
+Latest post-remediation verification: **870 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
-tokenizer and structural INSERT/UPDATE assignment binding are complete, but the
-shared WHERE AST, remaining statement migrations and parameter binding,
-mandatory-backup policy, format migrations, and the other open findings in
-this assessment remain production blockers.
+tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
+WHERE parser are complete, but predicate binding, remaining statement
+migrations, mandatory-backup policy, format migrations, and the other open
+findings in this assessment remain production blockers.
 
 ## 2. Critical and high-priority issues
 
@@ -179,8 +180,9 @@ The current atomic rename protects against some partial writes but, without fsyn
 produces typed literal or positional-placeholder nodes, and structurally binds
 validated scalar parameters through `execute(sql, params)` without SQL text
 substitution. UPDATE assignment lists now use the same token, AST, and binding
-path, while retaining the legacy raw WHERE evaluator. SELECT, DELETE, DDL, and
-WHERE parsing still lack structural parameter binding.
+path. WHERE expressions now use a shared token-stream parser behind the
+evaluator's existing AST contract, but predicate placeholders are not yet
+bound. SELECT, DELETE, and DDL still need complete statement-level migration.
 
 - **Severity:** High
 - **Classification:** Confirmed correctness and security risk
