@@ -12,10 +12,11 @@ best-effort basis; there is no response-time or long-term-support guarantee.
 | `main` / latest pre-alpha release | Best effort |
 | Older commits and releases | Not supported |
 
-Known limitations include the absence of parameterized query binding, an
-unversioned application payload format, and unbounded resource use when opening
-large or hostile database files. These limitations are documented publicly and
-must not be treated as security guarantees.
+Known limitations include parameterized binding being restricted to INSERT
+values, an unversioned application payload format, and unbounded resource use
+when opening large or hostile database files. SELECT, UPDATE, DELETE, DDL, and
+identifiers must not be assembled from untrusted input. These limitations are
+documented publicly and must not be treated as security guarantees.
 
 ## Reporting a vulnerability
 

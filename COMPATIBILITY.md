@@ -53,9 +53,12 @@ layer for SQLite, PostgreSQL, MySQL, or another database backend. Behavior that
 is not documented and tested by CoreDb must not be inferred from another SQL
 engine.
 
-Parameterized query binding is not implemented. SQL assembled from untrusted
-input is unsupported and unsafe. Supported identifiers, scalar types, `NULL`
-behavior, joins, ordering, and transactions may be narrower than standard SQL.
+Positional parameter binding is implemented only for INSERT values through
+`Database.execute(sql, params)`. Placeholders cannot replace identifiers, and
+parameters for SELECT, UPDATE, DELETE, or DDL are rejected. SQL for those
+statement types assembled from untrusted input remains unsupported and unsafe.
+Supported identifiers, scalar types, `NULL` behavior, joins, ordering, and
+transactions may be narrower than standard SQL.
 
 ## On-disk format compatibility
 
