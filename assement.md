@@ -58,15 +58,17 @@ and this status does not imply that the project is production-ready.
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ✅ Done | `7ef0b61`, `8e1866a` | Backup failure aborts autocommit and explicit commits before publication; disk/live state and revision remain unchanged, explicit commits stay retryable, and retention cleanup is separated |
 | Versioned application payload envelope | ✅ Done | `ca7221d`, `45b2571` | Current v1 writes, legacy v0 loading and next-write upgrade, future-version rejection without auto-recovery or overwrite, and recovery-candidate validation |
-| Ordered transactional payload migrations | ⏳ Open | — | Version dispatch exists, but ordered/idempotent migrations with disposable-copy validation and rollback metadata remain to be implemented |
+| Ordered disposable-copy payload migrations | ✅ Done | `3e0563e`, `d09e0b6` | Registry-driven exact version steps, v0 normalization, deep-copy isolation, idempotent current preparation, candidate-shape validation, and typed failure without source mutation |
+| Durable migration publication and full invariant validation | ⏳ Open | — | Pre-migration verified backup, durable migrated-generation publication, post-reopen checks, rollback metadata, and complete table/row/schema validation remain open |
 
-Latest post-remediation verification: **934 tests passed, 1 platform-specific
+Latest post-remediation verification: **944 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
-complete. The payload now has an explicit compatibility gate, but ordered
-transactional migrations and the other open findings in this assessment remain
-production blockers.
+complete. The payload has an explicit compatibility gate and ordered
+disposable-copy migrations, but durable migration publication/full invariant
+validation and the other open findings in this assessment remain production
+blockers.
 
 ## 2. Critical and high-priority issues
 

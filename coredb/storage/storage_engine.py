@@ -27,7 +27,7 @@ from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
 from .payload_format import (CURRENT_PAYLOAD_VERSION, PAYLOAD_VERSION_FIELD,
-                             validate_payload_version)
+                             prepare_payload, validate_payload_version)
 from ..exceptions import (
     ConcurrentWriteError,
     CorruptionError,
@@ -221,7 +221,7 @@ class StorageEngine:
                     "Database payload must be a mapping",
                     file_path=self.filename,
                 )
-            validate_payload_version(state, self.filename)
+            state = prepare_payload(state, self.filename)
             self.tables = state.get('tables', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})

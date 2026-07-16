@@ -2,7 +2,8 @@
 
 This policy describes what users can rely on while CoreDb remains pre-alpha.
 It is intentionally conservative because the database payload now has an
-application-level version gate but not yet an ordered migration framework.
+application-level version gate and ordered in-memory migration framework, but
+not yet durable automatic migration publication with full invariant checks.
 
 ## Release versioning
 
@@ -77,7 +78,11 @@ The checksum envelope identifies the MessagePack container. The application
 payload independently stores `payload_version`; current CoreDb writes version
 1, accepts legacy unversioned payloads as version 0, and rejects newer versions
 with `UnsupportedDatabaseVersionError` without automatic recovery or overwrite.
-There is not yet an ordered migration chain. Therefore:
+Legacy v0 payloads are migrated to a disposable v1 candidate before becoming
+visible; the original file is not rewritten merely by opening it, and the next
+successful database write publishes v1 through the normal commit protocol.
+Full pre-migration backup/post-reopen verification is not yet implemented.
+Therefore:
 
 - payload versions 0 and 1 are readable by the current development line;
 - forward and backward compatibility between releases is not guaranteed;
