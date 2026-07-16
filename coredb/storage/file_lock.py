@@ -15,7 +15,7 @@ import logging
 import os
 import sys
 import time
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from coredb.exceptions import DatabaseLockError, DatabaseLockTimeoutError
 
@@ -35,6 +35,16 @@ else:
 # imports immediately.
 FileLockError = DatabaseLockError
 FileLockTimeoutError = DatabaseLockTimeoutError
+
+PathInput = Union[str, os.PathLike[str]]
+
+
+def canonical_database_path(filename: PathInput) -> str:
+    """Return one absolute identity for relative, user, and symlink aliases."""
+    path = os.fspath(filename)
+    if not isinstance(path, str):
+        raise TypeError("database filename must be a string path")
+    return os.path.realpath(os.path.abspath(os.path.expanduser(path)))
 
 
 class FileLock:
@@ -63,7 +73,7 @@ class FileLock:
     
     def __init__(
         self,
-        filename: str,
+        filename: PathInput,
         mode: Literal['exclusive', 'shared'] = 'exclusive',
         timeout: Optional[float] = 30.0,
         retry_interval: float = 0.1
@@ -77,8 +87,8 @@ class FileLock:
             timeout: Maximum time to wait for lock (None for infinite, 0 for non-blocking)
             retry_interval: Time between retry attempts in seconds
         """
-        self.filename = filename
-        self.lock_filename = filename + self.LOCK_EXT
+        self.filename = canonical_database_path(filename)
+        self.lock_filename = self.filename + self.LOCK_EXT
         self.mode = mode
         self.timeout = timeout
         self.retry_interval = retry_interval

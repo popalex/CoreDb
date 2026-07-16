@@ -27,7 +27,8 @@ from ..config import (
     DEFAULT_MAX_TOTAL_ROWS,
     DEFAULT_USE_LOCKING,
 )
-from .file_lock import FileLock, FileLockError, FileLockTimeoutError
+from .file_lock import (FileLock, FileLockError, FileLockTimeoutError,
+                        PathInput, canonical_database_path)
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
@@ -58,7 +59,7 @@ class StorageEngine:
     
     def __init__(
         self, 
-        filename: str, 
+        filename: PathInput,
         lock_timeout: Optional[float] = DEFAULT_LOCK_TIMEOUT,
         use_locking: bool = DEFAULT_USE_LOCKING,
         enable_backups: bool = DEFAULT_ENABLE_BACKUPS,
@@ -82,8 +83,8 @@ class StorageEngine:
             max_database_size_bytes: Maximum persisted file size to read/write
             max_total_rows: Maximum persisted rows across all tables
         """
-        # All aliases of the same database must share one lock file.
-        self.filename = os.path.realpath(os.path.abspath(filename))
+        # All persistence and locking paths use the same canonical identity.
+        self.filename = canonical_database_path(filename)
         self.lock_timeout = lock_timeout
         self.use_locking = use_locking
         self.enable_backups = enable_backups

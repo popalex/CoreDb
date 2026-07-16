@@ -290,6 +290,18 @@ boundary. Cartesian products whose size is known up front are rejected before
 allocation. These query-local failures raise `QueryResourceLimitError`; a
 `LIMIT` clause does not bypass the intermediate-result ceiling.
 
+### File locking and path identity
+
+CoreDb resolves user-relative, process-relative, absolute, and symbolic-link
+database paths to one canonical path before persistence or locking. Opening the
+same database through those aliases therefore uses the same adjacent `.lock`
+file and preserves an existing database symlink when publishing writes.
+
+The lock remains an advisory operating-system file lock. Hard-link aliases and
+network filesystems with incomplete `flock`/locking semantics are not covered by
+the path canonicalization guarantee. Disable locking only when one controlled
+owner has exclusive access to the database and its recovery operations.
+
 ### SQL diagnostics
 
 CoreDb logs query operation, timing, status, and a stable opaque fingerprint at

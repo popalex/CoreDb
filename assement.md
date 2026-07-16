@@ -82,8 +82,9 @@ and this status does not imply that the project is production-ready.
 | Installed package artifact gate from section 16 | ✅ Done | `a3f0271`, `a7fd6d4` | CI builds exactly one wheel and sdist, installs the wheel into a clean environment, imports outside the checkout, verifies distribution/import versions and bundled configuration, and runs parameterized persistence/reopen smoke coverage |
 | Stale Docker automation from section 16 | ✅ Done | `f93b565` | Removed the always-green checkout-only Docker job and the Docker Dependabot ecosystem that had no Dockerfile or container manifest; remaining CI checks correspond to real source, package, and security gates |
 | Bounded join intermediates from section 10 | ✅ Done | `7c334fb`, `62a395c` | A configurable positive row ceiling rejects oversized Cartesian products before allocation and bounds every optimized join strategy through one typed public failure; exact-boundary, strategy, configuration-precedence, and read-only failure semantics are covered |
+| Canonical lock identities from section 9 | ✅ Done | `bf050e5`, `3d484e2` | Relative, user-expanded, absolute, and symlink database paths resolve to one storage and lock identity; alias contention, canonical diagnostics, symlink preservation, and reopen durability are covered |
 
-Latest post-remediation verification: **1121 tests passed, 1 platform-specific
+Latest post-remediation verification: **1125 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -111,7 +112,9 @@ Built distributions are now installed and exercised independently of the source
 checkout on every pull request and main-branch build. Join intermediate
 materialization now has a configurable row ceiling shared by nested-loop, hash,
 sort-merge, and indexed strategies; known oversized Cartesian products fail
-before allocation.
+before allocation. File locks now canonicalize paths at the locking boundary so
+relative and symlink aliases cannot create independent lock files for the same
+database.
 
 ## 2. Critical and high-priority issues
 
