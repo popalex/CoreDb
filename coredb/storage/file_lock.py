@@ -17,6 +17,8 @@ import sys
 import time
 from typing import Literal, Optional
 
+from coredb.exceptions import DatabaseLockError, DatabaseLockTimeoutError
+
 logger = logging.getLogger(__name__)
 
 # Platform detection
@@ -28,29 +30,11 @@ else:
     import fcntl
 
 
-class FileLockError(Exception):
-    """Exception raised when file locking fails."""
-    
-    def __init__(self, message: str, filename: str = None):
-        self.filename = filename
-        self.message = message
-        super().__init__(self._format_message())
-    
-    def _format_message(self) -> str:
-        if self.filename:
-            return f"{self.message} (file: {self.filename})"
-        return self.message
-
-
-class FileLockTimeoutError(FileLockError):
-    """Exception raised when lock acquisition times out."""
-    
-    def __init__(self, filename: str, timeout: float):
-        super().__init__(
-            f"Failed to acquire lock within {timeout} seconds",
-            filename=filename
-        )
-        self.timeout = timeout
+# Backward-compatible storage-layer names. Lock failures now use the central
+# public database exception hierarchy without requiring callers to change old
+# imports immediately.
+FileLockError = DatabaseLockError
+FileLockTimeoutError = DatabaseLockTimeoutError
 
 
 class FileLock:
@@ -137,17 +121,17 @@ class FileLock:
                     # Lock is held by another process, retry if timeout allows
                     pass
                 
-                # Check timeout
-                elapsed = time.monotonic() - start_time
-                if self.timeout is not None and elapsed >= self.timeout:
-                    raise FileLockTimeoutError(self.filename, self.timeout)
-                
                 if self.timeout == 0:
                     # Non-blocking mode, fail immediately
                     raise FileLockError(
                         f"Could not acquire {self.mode} lock (non-blocking)",
                         filename=self.filename
                     )
+
+                # Check timeout
+                elapsed = time.monotonic() - start_time
+                if self.timeout is not None and elapsed >= self.timeout:
+                    raise FileLockTimeoutError(self.filename, self.timeout)
                 
                 # Wait before retry
                 time.sleep(self.retry_interval)
