@@ -74,8 +74,9 @@ and this status does not imply that the project is production-ready.
 | Direct schema API cache invalidation from section 4 | ✅ Done | `09efd52`, `b7780dc` | Successful direct create/drop table, primary-key, and index mutations advance the cache generation exactly once; failures preserve populated caches, rollbacks remain safely empty, and drop/recreate cannot reuse an old-shape plan |
 | Predicate-free DELETE semantics from section 7 | ✅ Done | `a0deed6`, `07aa3fb` | SQL and direct API deletes without a filter remove every row; reopen durability, secondary-index reset/reuse, explicit commit/rollback, and empty-table result counts are covered |
 | SQL NULL predicate semantics from section 7 | ✅ Done | `cfe55bf`, `361bfac` | Tokenized `IS NULL`/`IS NOT NULL`, ordinary comparison and `IN` unknown propagation, three-valued `AND`/`OR`/`NOT`, bound NULL, quoted/qualified columns, DML filtering, malformed input, and plan rendering are covered |
+| Immutable CI action references from section 16 | ✅ Done | `574a519`, `3e05e6c` | Every external action in both workflows is pinned to a verified 40-character commit, including the released pytest-results-action v0.9.0; a repository guard rejects mutable action and container references |
 
-Latest post-remediation verification: **1079 tests passed, 1 platform-specific
+Latest post-remediation verification: **1080 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -92,7 +93,8 @@ and failure-atomic. Successful schema mutations made through the direct Python
 API now invalidate cached query plans just like SQL DDL mutations. Predicate-free
 DELETE now consistently removes all rows through SQL and the direct API. NULL
 predicates now use `IS NULL`/`IS NOT NULL`, and other comparisons preserve SQL's
-unknown truth value through compound filters.
+unknown truth value through compound filters. GitHub Actions dependencies are
+now pinned by immutable commit and protected by a repository-wide workflow guard.
 
 ## 2. Critical and high-priority issues
 
