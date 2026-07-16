@@ -51,6 +51,15 @@ later commit is insufficient because Git history preserves the value. After
 rotation, rewrite affected history if necessary and rerun the repository's
 full-history secret scan before making the repository public.
 
+## SQL diagnostic data
+
+Default query diagnostics contain operation, status, timing, and an opaque
+fingerprint, not SQL text or bound/rejected values. Execution errors retain
+structural details such as positions and column names without automatically
+attaching the submitted statement. The `log_values=True` constructor option is
+an explicit development-only escape hatch that can expose statement text and
+DML values; never enable it for sensitive workloads.
+
 ## Repository secret scanning
 
 The `Full-history secret scan` workflow fetches every branch and tag, verifies a

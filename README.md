@@ -256,6 +256,14 @@ db = Database(
 - `backup_retention` (int): Number of backup files to retain (older backups are auto-deleted)
 - `auto_recover` (bool): Automatically restore from latest valid backup when corruption is detected
 
+### SQL diagnostics
+
+CoreDb logs query operation, timing, status, and a stable opaque fingerprint at
+DEBUG level. SQL text, WHERE clauses, bound values, and rejected values are not
+included in default logs or execution errors. `Database(..., log_values=True)`
+adds statement previews and DML values for local development; do not enable it
+for workloads containing credentials, personal data, or other secrets.
+
 ### File Format
 
 When checksums are enabled, database files use this format:
