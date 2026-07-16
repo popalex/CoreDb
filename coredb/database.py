@@ -7,6 +7,7 @@ delegating to specialized managers and executors for different operations.
 
 import logging
 import time
+import weakref
 from collections.abc import Sequence
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
@@ -15,7 +16,7 @@ from coredb.config import (
     CoreDbConfig,
     DEFAULT_CONFIG,
 )
-from coredb.exceptions import InvalidSQLStatementError
+from coredb.exceptions import ActiveTransactionError, InvalidSQLStatementError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.query_cache import QueryPlanCache
@@ -208,6 +209,13 @@ class Database:
             self.storage, self.transactions, self.type_system,
             WhereClauseEvaluator,
             max_join_rows=effective_config.max_join_rows,
+        )
+
+        self._lifecycle_finalizer = weakref.finalize(
+            self,
+            self._warn_abandoned_transaction,
+            self.transactions,
+            self.storage.filename,
         )
     
     # Public API - Property accessors
@@ -431,6 +439,40 @@ class Database:
     def rollback_transaction(self) -> TransactionResult:
         """Rollback the current transaction."""
         return self.transactions.rollback_transaction()
+
+    def close(self) -> None:
+        """Verify that this handle has no transaction pending.
+
+        CoreDb does not keep a persistent connection or file handle open, so a
+        successfully closed handle remains reusable. This method is a
+        lifecycle safety check and never commits or rolls back implicitly.
+        """
+        self.transactions.assert_owner()
+        transaction_depth = self.transactions.transaction_depth()
+        if transaction_depth:
+            raise ActiveTransactionError(transaction_depth)
+
+    @staticmethod
+    def _warn_abandoned_transaction(transactions, filename: str) -> None:
+        """Warn when finalization would silently discard a transaction."""
+        try:
+            transaction_depth = len(
+                getattr(transactions, "transaction_stack", ())
+            )
+            if transaction_depth:
+                import warnings
+
+                warnings.warn(
+                    "Database handle for "
+                    f"{filename} was abandoned with {transaction_depth} active "
+                    "transaction layer(s); uncommitted changes were discarded.",
+                    ResourceWarning,
+                    stacklevel=2,
+                )
+        except Exception:
+            # Finalizers must remain safe during partial initialization and
+            # interpreter shutdown, including warning filters set to errors.
+            pass
 
     @contextmanager
     def transaction(self) -> Iterator["Database"]:
