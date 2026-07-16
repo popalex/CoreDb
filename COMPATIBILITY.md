@@ -2,10 +2,10 @@
 
 This policy describes what users can rely on while CoreDb remains pre-alpha.
 It is intentionally conservative because the database payload now has an
-application-level version gate and ordered in-memory migration framework, but
-does not yet retain a persistent migration audit/rollback manifest. Migrated and
-current candidates receive full persisted table/row/schema invariant checks
-before visibility and before save.
+application-level version gate, ordered migration framework, and persistent
+migration audit/rollback manifest. Migrated and current candidates receive full
+persisted table/row/schema and migration-manifest invariant checks before
+visibility and before save.
 
 ## Release versioning
 
@@ -78,21 +78,25 @@ restricted type and column-constraint grammar.
 
 The checksum envelope identifies the MessagePack container. The application
 payload independently stores `payload_version`; current CoreDb writes version
-1, accepts legacy unversioned payloads as version 0, and rejects newer versions
+2, accepts legacy unversioned payloads as version 0, and rejects newer versions
 with `UnsupportedDatabaseVersionError` without automatic recovery or overwrite.
-Legacy v0 payloads are migrated to a disposable v1 candidate. Under an
-exclusive lock, CoreDb creates and verifies an original-generation backup,
-publishes v1 through the normal fsync/replace protocol, and reopens/validates the
-exact expected state. Post-publication validation failure restores the verified
-original. Therefore:
+Legacy v0 and v1 payloads are migrated in order to a disposable v2 candidate.
+Under an exclusive lock, CoreDb creates and verifies an original-generation
+backup, publishes v2 through the normal fsync/replace protocol, and
+reopens/validates the exact expected state. Post-publication validation failure
+restores the verified original. Successful publication appends a validated
+manifest record containing a unique migration ID, source/target versions and
+revisions, UTC timestamp, rollback backup basename, and exact backup SHA-256.
+Backup retention remains separately configurable, so the audit record can
+outlive the physical rollback copy. Therefore:
 
-- payload versions 0 and 1 are readable by the current development line;
+- payload versions 0, 1, and 2 are readable by the current development line;
 - forward and backward compatibility between releases is not guaranteed;
 - backup restore validates both integrity and supported payload version;
 - opening the only copy of a database with a different CoreDb version is
   unsupported.
 
-Until versioned migrations exist, use this upgrade procedure:
+Use this upgrade procedure between CoreDb releases:
 
 1. Stop every process that can access the database.
 2. Record the currently installed CoreDb version.
