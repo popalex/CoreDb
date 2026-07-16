@@ -6,6 +6,8 @@ from coredb.config import (
     DEFAULT_BACKUP_RETENTION,
     DEFAULT_DML_MAX_BATCH_SIZE,
     DEFAULT_LOCK_TIMEOUT,
+    DEFAULT_MAX_DATABASE_SIZE_BYTES,
+    DEFAULT_MAX_TOTAL_ROWS,
     DEFAULT_QUERY_CACHE_SIZE,
 )
 from coredb.database import Database
@@ -20,6 +22,8 @@ def test_database_uses_default_configuration_values(tmp_path):
     assert db.storage.backup_retention == DEFAULT_BACKUP_RETENTION
     assert db.query_cache.stats()["max_size"] == DEFAULT_QUERY_CACHE_SIZE
     assert db.dml_executor.max_batch_size == DEFAULT_DML_MAX_BATCH_SIZE
+    assert db.storage.max_database_size_bytes == DEFAULT_MAX_DATABASE_SIZE_BYTES
+    assert db.storage.max_total_rows == DEFAULT_MAX_TOTAL_ROWS
 
 
 def test_database_loads_configuration_from_json_file(tmp_path):
@@ -70,6 +74,8 @@ def test_explicit_database_arguments_override_config_source(tmp_path):
         backup_retention=7,
         query_cache_size=123,
         dml_max_batch_size=321,
+        max_database_size_bytes=4096,
+        max_total_rows=17,
     )
 
     # From config source
@@ -80,3 +86,5 @@ def test_explicit_database_arguments_override_config_source(tmp_path):
     assert db.storage.backup_retention == 7
     assert db.query_cache.stats()["max_size"] == 123
     assert db.dml_executor.max_batch_size == 321
+    assert db.storage.max_database_size_bytes == 4096
+    assert db.storage.max_total_rows == 17

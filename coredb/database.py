@@ -69,6 +69,8 @@ class Database:
         auto_recover: Optional[bool] = None,
         query_cache_size: Optional[int] = None,
         dml_max_batch_size: Optional[int] = None,
+        max_database_size_bytes: Optional[int] = None,
+        max_total_rows: Optional[int] = None,
         config: Optional[Union[CoreDbConfig, Dict[str, Any], str]] = None,
     ):
         """
@@ -85,6 +87,8 @@ class Database:
             auto_recover: Attempt auto-recovery on corruption detection (default True)
             query_cache_size: Maximum number of query plans to cache (default 256)
             dml_max_batch_size: Maximum rows allowed for batch INSERT (default 4000)
+            max_database_size_bytes: Maximum persisted file size (default 256 MiB)
+            max_total_rows: Maximum rows across all persisted tables (default 1,000,000)
             config: Optional config source (CoreDbConfig, dict, or JSON file path)
         """
         logger.debug(f"Initializing database with file {filename}")
@@ -119,6 +123,16 @@ class Database:
             if dml_max_batch_size is not None
             else base_config.dml_max_batch_size
         )
+        resolved_max_database_size_bytes = (
+            max_database_size_bytes
+            if max_database_size_bytes is not None
+            else base_config.max_database_size_bytes
+        )
+        resolved_max_total_rows = (
+            max_total_rows
+            if max_total_rows is not None
+            else base_config.max_total_rows
+        )
         self.log_values = log_values
         
         # Core components
@@ -130,6 +144,8 @@ class Database:
             backup_retention=resolved_backup_retention,
             enable_checksums=resolved_enable_checksums,
             auto_recover=resolved_auto_recover,
+            max_database_size_bytes=resolved_max_database_size_bytes,
+            max_total_rows=resolved_max_total_rows,
         )
         self.storage.load()
         

@@ -55,6 +55,7 @@ and this status does not imply that the project is production-ready.
 | H4h — tokenized SELECT statement parser | ✅ Done | `ae75ac9`, `351c398` | Projections, joins, predicates, ordering, pagination, quoted identifiers, exact cache separation, strict boundaries, malformed-input rejection, and execution compatibility |
 | H4i — tokenized CREATE/DROP statement parser | ✅ Done | `a042ec1`, `9859652` | Table/index DDL, quoted identifiers, typed column constraints, strict boundaries, malformed-input rejection, full quoted-identifier lifecycle, and schema atomicity |
 | SQL diagnostic redaction from sections 7/12 | ✅ Done | `48e43f7`, `ac51a34` | Default operation/timing/fingerprint logs, explicit value-logging opt-in, value-free parser/schema/constraint/type errors, and cache/WHERE diagnostic redaction |
+| Bounded persisted input from sections 10/12 | ✅ Done | `1188126`, `7a52d64` | Configurable pre-read/pre-publish file-size and total-row ceilings, typed policy failures outside corruption recovery, identical recovery-candidate enforcement, boundary tests, and failure-atomic saves |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ✅ Done | `7ef0b61`, `8e1866a` | Backup failure aborts autocommit and explicit commits before publication; disk/live state and revision remain unchanged, explicit commits stay retryable, and retention cleanup is separated |
@@ -64,7 +65,7 @@ and this status does not imply that the project is production-ready.
 | Durable migration publication | ✅ Done | `0f1a787`, `1848d70` | Exclusive-lock publication, verified original-generation backup, revision guard/advance, fsync/replace commit path, exact post-reopen validation, rollback on validation failure, and concurrent-opener coalescing |
 | Persistent migration audit/rollback metadata | ✅ Done | `6b8058d`, `549e66b` | Payload v2 migration history with unique IDs, source/target versions and revisions, UTC timestamps, rollback backup basenames and SHA-256 links, strict manifest validation, v0/v1 fixtures, and reopen idempotency |
 
-Latest post-remediation verification: **981 tests passed, 1 platform-specific
+Latest post-remediation verification: **991 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -73,6 +74,8 @@ disposable-copy migrations, strict persisted-state validation, and durable
 migration publication with validated audit/rollback metadata, but the other
 open findings in this assessment remain production blockers. Default SQL
 diagnostics and execution errors no longer expose submitted literals.
+Persisted files and row collections now have configurable load/save/recovery
+boundaries.
 
 ## 2. Critical and high-priority issues
 

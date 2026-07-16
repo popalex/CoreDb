@@ -8,12 +8,15 @@ import os
 import logging
 import msgpack
 from typing import Optional, Dict, List
-from ..config import DEFAULT_LOCK_TIMEOUT
+from ..config import (DEFAULT_LOCK_TIMEOUT, DEFAULT_MAX_DATABASE_SIZE_BYTES,
+                      DEFAULT_MAX_TOTAL_ROWS)
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .file_lock import FileLock
 from .payload_format import prepare_payload
-from ..exceptions import RecoveryError, CorruptionError
+from .resource_limits import read_bounded_file, validate_positive_limit
+from ..exceptions import (CorruptionError, DatabaseResourceLimitError,
+                          RecoveryError)
 
 logger = logging.getLogger(__name__)
 
@@ -21,17 +24,30 @@ logger = logging.getLogger(__name__)
 class RecoveryManager:
     """Manages corruption detection and recovery operations."""
     
-    def __init__(self, checksum_manager: ChecksumManager = None, 
-                 backup_manager: BackupManager = None):
+    def __init__(
+        self,
+        checksum_manager: ChecksumManager = None,
+        backup_manager: BackupManager = None,
+        max_database_size_bytes: int = DEFAULT_MAX_DATABASE_SIZE_BYTES,
+        max_total_rows: int = DEFAULT_MAX_TOTAL_ROWS,
+    ):
         """
         Initialize RecoveryManager.
         
         Args:
             checksum_manager: ChecksumManager instance (creates new if None)
             backup_manager: BackupManager instance (creates new if None)
+            max_database_size_bytes: Maximum recovery-candidate size to read
+            max_total_rows: Maximum rows allowed in a recovery candidate
         """
         self.checksum_manager = checksum_manager or ChecksumManager()
         self.backup_manager = backup_manager or BackupManager()
+        self.max_database_size_bytes = validate_positive_limit(
+            max_database_size_bytes, "max_database_size_bytes"
+        )
+        self.max_total_rows = validate_positive_limit(
+            max_total_rows, "max_total_rows"
+        )
     
     def detect_corruption(self, file_path: str) -> bool:
         """
@@ -50,6 +66,8 @@ class RecoveryManager:
             self.validate_database_file(file_path)
             return False
             
+        except DatabaseResourceLimitError:
+            raise
         except Exception as e:
             logger.error(f"Error detecting corruption: {e}")
             return True  # Treat read errors as corruption
@@ -81,8 +99,10 @@ class RecoveryManager:
 
     def validate_database_file(self, file_path: str) -> dict:
         """Read and fully validate one database or recovery candidate."""
-        with open(file_path, 'rb') as file:
-            return self._validate_file_content(file.read(), file_path)
+        file_content = read_bounded_file(
+            file_path, self.max_database_size_bytes
+        )
+        return self._validate_file_content(file_content, file_path)
 
     def _validate_file_content(self, file_content: bytes, file_path: str) -> dict:
         """Validate the checksum envelope and deserialize database state."""
@@ -95,7 +115,11 @@ class RecoveryManager:
         state = msgpack.unpackb(data, raw=False, strict_map_key=False)
         if not isinstance(state, dict):
             raise ValueError("database payload must be a mapping")
-        return prepare_payload(state, file_path)
+        return prepare_payload(
+            state,
+            file_path,
+            max_total_rows=self.max_total_rows,
+        )
     
     def auto_recover(
         self,
@@ -199,8 +223,9 @@ class RecoveryManager:
         
         # Check if file has checksum
         try:
-            with open(db_file, 'rb') as f:
-                file_content = f.read()
+            file_content = read_bounded_file(
+                db_file, self.max_database_size_bytes
+            )
             report['has_checksum'] = self.checksum_manager.has_checksum_header(file_content)
         except Exception as e:
             logger.error(f"Error reading file for report: {e}")

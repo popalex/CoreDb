@@ -153,6 +153,26 @@ class DatabaseOwnershipError(RuntimeError):
         )
 
 
+class DatabaseResourceLimitError(RuntimeError):
+    """Raised when persisted input exceeds a configured resource boundary."""
+
+    def __init__(
+        self,
+        resource: str,
+        limit: int,
+        actual: int,
+        file_path: str,
+    ):
+        self.resource = resource
+        self.limit = limit
+        self.actual = actual
+        self.file_path = file_path
+        super().__init__(
+            f"Database {resource} limit exceeded: configured maximum {limit}, "
+            f"found {actual} (file: {file_path})"
+        )
+
+
 class UnsupportedDatabaseVersionError(Exception):
     """Raised when a database uses a newer payload format than CoreDb."""
 
