@@ -10,6 +10,7 @@ import re
 from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from ..exceptions import InvalidSQLStatementError
+from ..sql_diagnostics import sql_fingerprint
 from ..result import QueryResult
 from .base_executor import BaseExecutor
 
@@ -148,7 +149,10 @@ class QueryExecutor(BaseExecutor):
                 if indexed_rows is not None:
                     # Index was used successfully
                     filtered_rows = indexed_rows
-                    logger.debug(f"Used index for WHERE clause: {where}")
+                    logger.debug(
+                        "Used index for WHERE clause [fingerprint=%s]",
+                        sql_fingerprint(where),
+                    )
                 else:
                     # Fall back to full scan
                     filtered_rows = self._apply_where_filter(

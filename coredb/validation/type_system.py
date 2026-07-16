@@ -116,7 +116,7 @@ class TypeSystem:
                     elif value_lower in ('false', '0', 'f', 'no', 'n', ''):
                         return False
                     else:
-                        raise ValueError(f"Cannot convert '{value}' to boolean")
+                        raise ValueError("invalid boolean representation")
                         
             elif target_type == 'str':
                 # Everything can be converted to string
@@ -128,6 +128,10 @@ class TypeSystem:
                 raise InvalidSQLStatementError(f"Unsupported type: {target_type}")
                 
         except (ValueError, TypeError) as e:
-            raise InvalidSQLStatementError(
-                f"Cannot convert {col_desc} value '{value}' to type {target_type}: {str(e)}"
+            conversion_detail = (
+                "Empty string; cannot" if value == "" else "Cannot"
             )
+            raise InvalidSQLStatementError(
+                f"{conversion_detail} convert {col_desc} value "
+                f"to type {target_type}"
+            ) from e

@@ -12,6 +12,7 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   Query, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
 from coredb.sql_ast import LiteralExpression, PlaceholderExpression
+from coredb.sql_diagnostics import sql_fingerprint
 from coredb.sql_predicate_parser import SQLPredicateParser
 from coredb.sql_token_parser import SQLTokenCursor
 from coredb.sql_tokenizer import SQLTokenKind, SQLTokenizer
@@ -64,12 +65,18 @@ class SQLParser:
         if normalized in self._parse_cache:
             self._cache_hits += 1
             self._parse_cache.move_to_end(normalized)
-            logger.debug(f"Parse cache HIT for: {normalized[:50]}...")
+            logger.debug(
+                "Parse cache HIT [fingerprint=%s]",
+                sql_fingerprint(normalized),
+            )
             return self._parse_cache[normalized]
         
         # Cache miss - parse and cache
         self._cache_misses += 1
-        logger.debug(f"Parse cache MISS for: {normalized[:50]}...")
+        logger.debug(
+            "Parse cache MISS [fingerprint=%s]",
+            sql_fingerprint(normalized),
+        )
         result = self._parse_uncached(normalized)
         self._put_cache(normalized, result)
         return result

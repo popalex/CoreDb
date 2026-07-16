@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Callable, ClassVar
 import logging
 
 from coredb.exceptions import WhereClauseError
+from coredb.sql_diagnostics import sql_fingerprint
 from coredb.sql_ast import BoundParameterExpression
 from coredb.sql_predicate_parser import SQLPredicateParser
 
@@ -105,21 +106,31 @@ class WhereClauseEvaluator:
         # Evaluate the expression tree against each row
         try:
             return [row for row in rows if self._eval_expression(expr_tree, row, compiled_patterns)]
-        except Exception as e:
-            logger.error(f"Error evaluating WHERE clause '{where_clause}': {e}")
-            raise WhereClauseError(f"Invalid WHERE clause: {e}")
+        except Exception as exc:
+            logger.error(
+                "Error evaluating WHERE clause [fingerprint=%s error_type=%s]",
+                sql_fingerprint(where_clause),
+                type(exc).__name__,
+            )
+            raise WhereClauseError("Invalid WHERE clause") from exc
     
     def _get_or_parse_ast(self, where_clause: str) -> Dict:
         """Get cached AST or parse and cache it."""
         if where_clause in self._ast_cache:
             self.__class__._ast_cache_hits += 1
             self._ast_cache.move_to_end(where_clause)
-            logger.debug(f"WHERE AST cache HIT for: {where_clause[:50]}...")
+            logger.debug(
+                "WHERE AST cache HIT [fingerprint=%s]",
+                sql_fingerprint(where_clause),
+            )
             return self._ast_cache[where_clause]
         
         # Cache miss - parse and cache
         self.__class__._ast_cache_misses += 1
-        logger.debug(f"WHERE AST cache MISS for: {where_clause[:50]}...")
+        logger.debug(
+            "WHERE AST cache MISS [fingerprint=%s]",
+            sql_fingerprint(where_clause),
+        )
         ast = self._parse_expression(where_clause)
         
         # Add to cache with LRU eviction
