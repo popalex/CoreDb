@@ -278,11 +278,17 @@ class StorageEngine:
 
         # Create backup before save if enabled
         if self.enable_backups and os.path.exists(self.filename):
+            # Enabling backups is a durability policy, not a best-effort hint.
+            # A failed pre-write copy must abort before serialization or
+            # publication so callers never receive a successful write without
+            # the recovery point they configured.
+            self.backup_manager.create_backup(self.filename)
             try:
-                self.backup_manager.create_backup(self.filename)
                 self.backup_manager.cleanup_old_backups(self.filename, self.backup_retention)
             except Exception as e:
-                logger.warning(f"Backup creation failed (continuing with save): {e}")
+                # Retention cleanup does not invalidate the backup that was
+                # just created, so it remains safe to continue the save.
+                logger.warning("Backup retention cleanup failed: %s", e)
         
         # Serialize to MessagePack
         source = state if state is not None else self.get_state()
