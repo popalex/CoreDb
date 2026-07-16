@@ -239,6 +239,13 @@ advance its revision, add a transaction layer, or invalidate cached plans. The
 direct `create_table(..., if_not_exists=True)` and
 `drop_table(..., if_exists=True)` APIs have matching semantics.
 
+Secondary-index DDL likewise supports `CREATE INDEX IF NOT EXISTS` and
+`DROP INDEX IF EXISTS`, with `CreateIndexResult.created` and
+`DropIndexResult.dropped`. A create guard applies only to an exact
+name/table/column identity; it does not hide conflicting names, conflicting
+targets, or a wrong table qualifier. Direct index APIs expose the matching
+keyword flags, and guarded no-ops have the same zero-side-effect contract.
+
 ### SELECT index access
 
 `CREATE INDEX` indexes are used by ordinary `SELECT` equality predicates and by
