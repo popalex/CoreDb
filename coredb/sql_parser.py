@@ -3,6 +3,7 @@ import re
 from collections import OrderedDict
 from typing import List, Optional, Tuple, Union
 
+from coredb.cache_policy import query_contains_values
 from coredb.exceptions import (InvalidSQLStatementError, UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnSchema,
                                   CommitTransactionQuery, CreateIndexQuery,
@@ -78,7 +79,8 @@ class SQLParser:
             sql_fingerprint(normalized),
         )
         result = self._parse_uncached(normalized)
-        self._put_cache(normalized, result)
+        if not query_contains_values(result):
+            self._put_cache(normalized, result)
         return result
     
     def _put_cache(self, sql: str, query: Query) -> None:
