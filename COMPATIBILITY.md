@@ -38,6 +38,9 @@ suitable for production or critical data.
 
 The names exported by `coredb.__all__` are the intended public Python API.
 Documented result objects and exception classes are part of that API.
+`QueryResult` tuple views preserve projection order and duplicate labels.
+Dictionary-style views require unique labels, return fresh dictionaries, and
+raise `DuplicateResultColumnError` rather than silently dropping a duplicate.
 
 Attributes exposing internal components, including `Database.storage`,
 `Database.transactions`, executors, parser objects, and their mutable state,

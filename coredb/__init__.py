@@ -6,6 +6,7 @@ from coredb.config import CoreDbConfig
 from coredb.database import Database
 from coredb.exceptions import (ConcurrentWriteError, DatabaseOwnershipError,
                                DatabaseResourceLimitError,
+                               DuplicateResultColumnError,
                                ParameterBindingError,
                                UnsupportedDatabaseSchemaVersionError,
                                UnsupportedDatabaseVersionError)
@@ -24,6 +25,7 @@ __all__ = [
 	'ConcurrentWriteError',
 	'DatabaseOwnershipError',
 	'DatabaseResourceLimitError',
+	'DuplicateResultColumnError',
 	'ParameterBindingError',
 	'UnsupportedDatabaseSchemaVersionError',
 	'UnsupportedDatabaseVersionError',

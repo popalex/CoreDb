@@ -173,6 +173,18 @@ class DatabaseResourceLimitError(RuntimeError):
         )
 
 
+class DuplicateResultColumnError(ValueError):
+    """Raised when a dictionary result view would lose duplicate columns."""
+
+    def __init__(self, columns):
+        self.columns = tuple(columns)
+        super().__init__(
+            "Dictionary row views require unique column labels; duplicate "
+            f"columns: {', '.join(self.columns)}. Use fetchall() or to_list() "
+            "to preserve positional values."
+        )
+
+
 class UnsupportedDatabaseVersionError(Exception):
     """Raised when a database uses a newer payload format than CoreDb."""
 

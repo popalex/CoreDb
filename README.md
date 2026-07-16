@@ -37,6 +37,9 @@ The database is backed by MessagePack.
   - Properties: `columns`, `rows` (as dicts), `row_count`
   - Iterator support: `for row in result`
   - Methods: `fetchone()`, `fetchall()`, `fetchmany(n)`
+  - Mapping views return fresh dictionaries. Duplicate projection labels remain
+    available through `fetchall()`/`to_list()` tuples; lossy dictionary access
+    raises `DuplicateResultColumnError`.
 - [X] **Phase 2 - DML Result Objects**: Replace `None` returns with result objects
   - `InsertResult`: rows_affected
   - `UpdateResult`: rows_affected, rows_matched  
