@@ -67,22 +67,6 @@ class TypeSystem:
         if value is None:
             return None
         
-        # Preserve bound strings exactly. Legacy direct values retain their
-        # historical SQL-like NULL and quote normalization behavior.
-        if (
-            not is_bound_parameter
-            and isinstance(value, str)
-            and value.upper() == 'NULL'
-        ):
-            return None
-        
-        # Strip quotes from string values if present
-        if isinstance(value, str) and not is_bound_parameter:
-            value = value.strip().strip("'\"")
-            # Re-check for NULL after stripping
-            if value.upper() == 'NULL':
-                return None
-        
         # Perform type casting with validation
         try:
             if target_type == 'int':
