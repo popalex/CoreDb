@@ -9,7 +9,7 @@ import logging
 from collections import defaultdict
 from typing import Optional
 
-from ..exceptions import InvalidSQLStatementError
+from ..exceptions import IntegrityError, InvalidSQLStatementError
 from ..result import CreateIndexResult, DropIndexResult
 
 logger = logging.getLogger(__name__)
@@ -49,14 +49,68 @@ class IndexManager:
         if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
-        if column_name not in [col['name'] for col in current_state['tables'][table_name]['columns']]:
+        table = current_state['tables'][table_name]
+        column_definition = next(
+            (column for column in table['columns']
+             if column['name'] == column_name),
+            None,
+        )
+        if column_definition is None:
             raise InvalidSQLStatementError(f"Column {column_name} does not exist in table {table_name}")
 
-        # Sort the table by the primary key — requires a writable copy
+        existing_primary_key = current_state.get('primary_keys', {}).get(table_name)
+        metadata_primary_key = next(
+            (column['name'] for column in table['columns']
+             if column['primary_key']),
+            None,
+        )
+        if existing_primary_key is not None:
+            raise InvalidSQLStatementError(
+                f"Table {table_name} already has primary key {existing_primary_key}"
+            )
+        if (metadata_primary_key is not None
+                and metadata_primary_key != column_name):
+            raise InvalidSQLStatementError(
+                f"Table {table_name} already defines primary key "
+                f"{metadata_primary_key}"
+            )
+
+        expected_types = {
+            'int': int,
+            'float': float,
+            'str': str,
+            'bool': bool,
+        }
+        expected_type = expected_types[column_definition['type']]
+        seen = set()
+        for row in table['rows']:
+            value = row.get(column_name)
+            if value is None:
+                raise IntegrityError(
+                    f"Primary key column {column_name} cannot contain NULL"
+                )
+            if type(value) is not expected_type:
+                raise IntegrityError(
+                    f"Primary key column {column_name} contains an invalid value type"
+                )
+            if value in seen:
+                raise IntegrityError(
+                    f"Primary key column {column_name} contains duplicate values"
+                )
+            seen.add(value)
+
+        # Validation is complete; only now acquire and mutate transaction-owned
+        # candidates so every failure above leaves schema, rows, and indexes
+        # untouched.
         if self.transactions and self.transactions.is_in_transaction():
             writable_table = self.transactions.get_table_for_write(table_name)
         else:
             writable_table = current_state['tables'][table_name]
+        writable_column = next(
+            column for column in writable_table['columns']
+            if column['name'] == column_name
+        )
+        writable_column['primary_key'] = True
         writable_table['rows'].sort(key=lambda x: x[column_name])
 
         # Add the primary key using transaction-aware method
@@ -64,6 +118,18 @@ class IndexManager:
             self.transactions.add_primary_key(table_name, column_name)
         else:
             current_state['primary_keys'][table_name] = column_name
+
+        # Sorting changes every positional index. Rebuild each existing index
+        # against the reordered candidate rows before it can be queried.
+        if self.transactions and self.transactions.is_in_transaction():
+            writable_indexes = self.transactions.get_indexes_for_write(table_name)
+        else:
+            writable_indexes = current_state.get('indexes', {}).get(table_name, {})
+        for indexed_column in list(writable_indexes):
+            rebuilt = defaultdict(list)
+            for position, row in enumerate(writable_table['rows']):
+                rebuilt[row.get(indexed_column)].append(position)
+            writable_indexes[indexed_column] = dict(rebuilt)
 
     def create_index(self, table_name: str, column_name: str, current_state: dict, 
                     index_name: Optional[str] = None) -> CreateIndexResult:
