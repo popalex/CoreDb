@@ -92,11 +92,11 @@ class TestNullHandling:
         assert result == [(1, None)]
     
     def test_null_with_quotes(self, db):
-        """Test 'NULL' string is treated as NULL."""
+        """Test quoted 'NULL' remains a string value."""
         db.execute("CREATE TABLE test (id int, value str)")
         db.execute("INSERT INTO test VALUES (1, 'NULL')")
         result = db.execute("SELECT * FROM test")
-        assert result == [(1, None)]
+        assert result == [(1, 'NULL')]
     
     def test_null_in_update(self, db):
         """Test updating a value to NULL."""
