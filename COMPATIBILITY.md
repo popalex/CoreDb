@@ -61,6 +61,10 @@ structure assembled from untrusted input remains unsafe. Supported identifiers,
 scalar types, `NULL` behavior, joins, ordering, and transactions may be narrower
 than standard SQL.
 
+DELETE statements use the token parser, including quoted table identifiers,
+strict statement boundaries, and tokenized predicates. SELECT and DDL statement
+structure still use the legacy restricted grammar.
+
 ## On-disk format compatibility
 
 The checksum envelope identifies the current MessagePack container, but the
