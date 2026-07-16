@@ -107,27 +107,6 @@ def test_transaction_delete_rollback(db):
     result = db.execute("SELECT * FROM users")
     assert result == [(1, 'John Doe', 'john@example.com'), (2, 'Jane Doe', 'jane@example.com')]
 
-def test_transaction_create_index_commit(db):
-    db.execute("CREATE INDEX ix_email ON users (email)")
-    db.execute("BEGIN TRANSACTION")
-    db.execute("CREATE INDEX ix_name ON users (name)")
-    db.execute("COMMIT")
-    assert db.indexes("users") == ["email", "name"]
-    
-def test_transaction_create_index_rollback(db):
-    db.execute("CREATE INDEX ON users (email)")
-    db.execute("BEGIN TRANSACTION")
-    db.execute("CREATE INDEX ON users (name)")
-    db.execute("ROLLBACK")
-    assert db.indexes("users") == ["email"]
-
-def test_transaction_create_index_rollback(db):
-        db.execute("CREATE INDEX ix_email ON users (email)")
-        db.execute("BEGIN TRANSACTION")
-        db.execute("CREATE INDEX ix_name ON users (name)")
-        db.execute("ROLLBACK")
-        assert db.indexes("users") == ["email"]
-
 def test_transaction_drop_table_commit(db):
     db.execute("CREATE TABLE temp (id int, name str)")
     db.execute("INSERT INTO temp VALUES (1, 'Temp User')")

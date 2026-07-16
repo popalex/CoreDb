@@ -107,14 +107,14 @@ def test_insert_with_primary_key(db):
                       (2, 'Jane Doe', 'jane@example.com'), 
                       (3, 'Other Doe', 'other@example.com')]
 
-def test_insert_with_unique_constraint(db):
+def test_insert_with_distinct_unique_values(db):
     db.execute("CREATE TABLE users_with_uq (id int, name str, email str unique)")
     db.execute("INSERT INTO users_with_uq VALUES (1, 'John Doe', 'john@example.com')")
     db.execute("INSERT INTO users_with_uq VALUES (3, 'Other Doe', 'other@example.com')")
     db.execute("INSERT INTO users_with_uq VALUES (2, 'Jane Doe', 'jane@example.com')")
     result = db.execute("SELECT * FROM users_with_uq")
     assert result == [(1, 'John Doe', 'john@example.com'),
-                      (3, 'Other Doe', 'other@example.com')
+                      (3, 'Other Doe', 'other@example.com'),
                       (2, 'Jane Doe', 'jane@example.com')]
 
 def test_insert_with_unique_constraint(db):
