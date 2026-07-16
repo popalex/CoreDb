@@ -244,7 +244,7 @@ from coredb.database import Database
 db = Database(
     'mydata.db',
     enable_checksums=True,    # Enable SHA-256 checksums (default: False)
-    enable_backups=True,      # Enable automatic backups (default: False)
+    enable_backups=True,      # Require automatic pre-write backups (default: True)
     backup_retention=5,       # Keep last 5 backups (default: 5)
     auto_recover=True         # Auto-recover on corruption (default: True)
 )
@@ -252,7 +252,7 @@ db = Database(
 
 **Configuration Parameters:**
 - `enable_checksums` (bool): Add SHA-256 checksums to database files for integrity verification
-- `enable_backups` (bool): Create timestamped backups before write operations
+- `enable_backups` (bool): Require timestamped backups before replacing an existing database file; backup failure aborts the write
 - `backup_retention` (int): Number of backup files to retain (older backups are auto-deleted)
 - `auto_recover` (bool): Automatically restore from latest valid backup when corruption is detected
 
@@ -295,7 +295,10 @@ raises `DatabaseOwnershipError`; create a separate instance in each owner.
 
 ### Backup Management
 
-When `enable_backups=True`, CoreDb creates timestamped backups before every write:
+When `enable_backups=True`, CoreDb creates a timestamped backup before replacing
+an existing database file. If backup creation fails, the write is aborted before
+disk or in-memory publication. Set `enable_backups=False` only when that recovery
+point is intentionally not required.
 
 ```python
 # Backups are created automatically before saves

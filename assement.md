@@ -56,14 +56,14 @@ and this status does not imply that the project is production-ready.
 | H4i — tokenized CREATE/DROP statement parser | ✅ Done | `a042ec1`, `9859652` | Table/index DDL, quoted identifiers, typed column constraints, strict boundaries, malformed-input rejection, full quoted-identifier lifecycle, and schema atomicity |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
-| Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
+| Mandatory pre-write backup policy from H6 | ✅ Done | `7ef0b61`, `8e1866a` | Backup failure aborts autocommit and explicit commits before publication; disk/live state and revision remain unchanged, explicit commits stay retryable, and retention cleanup is separated |
 
-Latest post-remediation verification: **925 tests passed, 1 platform-specific
+Latest post-remediation verification: **928 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
-complete, but mandatory-backup policy, format migrations, and the other open
-findings in this assessment remain production blockers.
+complete, but format migrations and the other open findings in this assessment
+remain production blockers.
 
 ## 2. Critical and high-priority issues
 

@@ -46,6 +46,10 @@ Before `1.0`, callers should pin an exact CoreDb version and avoid depending on
 undocumented modules, mutable state layout, exception messages, or parser
 implementation details.
 
+When backups are enabled, successful pre-write backup creation is mandatory.
+A backup failure aborts the candidate write; retention cleanup failure may be
+logged after a valid new backup exists.
+
 ## SQL compatibility
 
 CoreDb implements its own documented SQL subset. It is not a compatibility
