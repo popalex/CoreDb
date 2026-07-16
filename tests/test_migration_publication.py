@@ -1,0 +1,189 @@
+from pathlib import Path
+import threading
+
+import msgpack
+import pytest
+
+from coredb import Database
+from coredb.exceptions import BackupError, CorruptionError
+from coredb.storage.backup_manager import BackupManager
+from coredb.storage.checksum_manager import ChecksumManager
+from coredb.storage.payload_format import CURRENT_PAYLOAD_VERSION
+from coredb.storage.recovery_manager import RecoveryManager
+from coredb.storage.storage_engine import StorageEngine
+
+
+def _legacy_state(revision: int = 5) -> dict:
+    return {
+        "tables": {
+            "records": {
+                "columns": [
+                    {"name": "id", "type": "int", "primary_key": True,
+                     "not_null": False, "unique": False},
+                ],
+                "rows": [{"id": 1}],
+            }
+        },
+        "indexes": {},
+        "index_names": {},
+        "primary_keys": {"records": "id"},
+        "revision": revision,
+    }
+
+
+def _write_legacy(path: Path, *, checksummed: bool = False) -> bytes:
+    payload = msgpack.packb(_legacy_state(), use_bin_type=True)
+    content = (
+        ChecksumManager().add_checksum_header(payload)
+        if checksummed
+        else payload
+    )
+    path.write_bytes(content)
+    return content
+
+
+def _decode(path: Path) -> dict:
+    content = path.read_bytes()
+    checksum = ChecksumManager()
+    if checksum.has_checksum_header(content):
+        content, valid = checksum.extract_and_verify(content)
+        assert valid
+    return msgpack.unpackb(content, raw=False, strict_map_key=False)
+
+
+@pytest.mark.parametrize("checksummed", [False, True])
+def test_open_durably_publishes_legacy_migration_with_verified_backup(
+    tmp_path,
+    checksummed: bool,
+) -> None:
+    path = tmp_path / "legacy.db"
+    original = _write_legacy(path, checksummed=checksummed)
+
+    db = Database(str(path), enable_backups=False)
+
+    assert db.execute("SELECT * FROM records") == [(1,)]
+    migrated = _decode(path)
+    assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert migrated["revision"] == 6
+    backups = db.storage.backup_manager.list_backups(str(path))
+    assert len(backups) == 1
+    assert Path(backups[0]).read_bytes() == original
+    assert RecoveryManager().validate_database_file(backups[0])["revision"] == 5
+
+
+def test_opening_current_payload_is_idempotent_and_creates_no_backup(tmp_path) -> None:
+    path = tmp_path / "current.db"
+    db = Database(str(path), enable_backups=False)
+    db.execute("CREATE TABLE records (id int)")
+    original = path.read_bytes()
+    revision = db.storage.revision
+
+    reopened = Database(str(path), enable_backups=False)
+
+    assert path.read_bytes() == original
+    assert reopened.storage.revision == revision
+    assert reopened.storage.backup_manager.list_backups(str(path)) == []
+
+
+def test_migration_backup_failure_leaves_original_generation(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "backup_failure.db"
+    original = _write_legacy(path)
+
+    def fail_backup(_self, _filename):
+        raise BackupError("migration backup unavailable")
+
+    monkeypatch.setattr(BackupManager, "create_backup", fail_backup)
+
+    with pytest.raises(BackupError, match="migration backup unavailable"):
+        Database(str(path), enable_backups=False)
+
+    assert path.read_bytes() == original
+
+
+def test_prepublication_failure_leaves_original_generation(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "write_failure.db"
+    original = _write_legacy(path)
+
+    def fail_save(_self, _state=None, **_kwargs):
+        raise OSError("synthetic migration write failure")
+
+    monkeypatch.setattr(StorageEngine, "_save_to_file", fail_save)
+
+    with pytest.raises(OSError, match="synthetic migration write failure"):
+        Database(str(path), enable_backups=False)
+
+    assert path.read_bytes() == original
+
+
+def test_post_reopen_failure_restores_verified_original_generation(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "reopen_failure.db"
+    original = _write_legacy(path)
+    validate = RecoveryManager.validate_database_file
+
+    def fail_migrated_reopen(self, file_path):
+        if Path(file_path) == path:
+            raise CorruptionError("synthetic post-migration validation failure")
+        return validate(self, file_path)
+
+    monkeypatch.setattr(
+        RecoveryManager,
+        "validate_database_file",
+        fail_migrated_reopen,
+    )
+
+    with pytest.raises(
+        CorruptionError,
+        match="synthetic post-migration validation failure",
+    ):
+        Database(str(path), enable_backups=False)
+
+    assert path.read_bytes() == original
+
+
+def test_concurrent_openers_coalesce_one_legacy_migration(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "concurrent_legacy.db"
+    _write_legacy(path)
+    barrier = threading.Barrier(2)
+    publish = StorageEngine._publish_pending_migration
+    results = []
+    errors = []
+
+    def synchronized_publish(self):
+        if self._loaded_payload_version < CURRENT_PAYLOAD_VERSION:
+            barrier.wait(timeout=10)
+        return publish(self)
+
+    def open_database():
+        try:
+            database = Database(str(path), enable_backups=False)
+            results.append((database.storage.revision, database.tables()))
+        except Exception as exc:
+            errors.append(exc)
+
+    monkeypatch.setattr(
+        StorageEngine,
+        "_publish_pending_migration",
+        synchronized_publish,
+    )
+    threads = [threading.Thread(target=open_database) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+
+    assert errors == []
+    assert results == [(6, ["records"]), (6, ["records"])]
+    assert _decode(path)["revision"] == 6
+    assert len(BackupManager().list_backups(str(path))) == 1

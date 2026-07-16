@@ -60,16 +60,17 @@ and this status does not imply that the project is production-ready.
 | Versioned application payload envelope | ✅ Done | `ca7221d`, `45b2571` | Current v1 writes, legacy v0 loading and next-write upgrade, future-version rejection without auto-recovery or overwrite, and recovery-candidate validation |
 | Ordered disposable-copy payload migrations | ✅ Done | `3e0563e`, `d09e0b6` | Registry-driven exact version steps, v0 normalization, deep-copy isolation, idempotent current preparation, candidate-shape validation, and typed failure without source mutation |
 | Strict persisted-state invariant validation | ✅ Done | `bc42b55`, `3a7e6ac` | Table/column metadata, scalar row shapes/types, NULL/UNIQUE/primary-key constraints, global key mapping, index references, pre-save validation, and no partial publication on failed load/save |
-| Durable migration publication | ⏳ Open | — | Pre-migration verified backup, durable migrated-generation publication, post-reopen checks, and rollback metadata remain open |
+| Durable migration publication | ✅ Done | `0f1a787`, `1848d70` | Exclusive-lock publication, verified original-generation backup, revision guard/advance, fsync/replace commit path, exact post-reopen validation, rollback on validation failure, and concurrent-opener coalescing |
+| Persistent migration audit/rollback metadata | ⏳ Open | — | Verified rollback backups exist, but the database does not retain an explicit migration history/manifest linking source version, target version, revisions, and rollback generation |
 
-Latest post-remediation verification: **960 tests passed, 1 platform-specific
+Latest post-remediation verification: **967 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
 complete. The payload has an explicit compatibility gate, ordered
-disposable-copy migrations, and strict persisted-state validation, but durable
-migration publication and the other open findings in this assessment remain
-production blockers.
+disposable-copy migrations, strict persisted-state validation, and durable
+migration publication, but persistent migration audit/rollback metadata and the
+other open findings in this assessment remain production blockers.
 
 ## 2. Critical and high-priority issues
 

@@ -32,6 +32,7 @@ from ..exceptions import (
     ConcurrentWriteError,
     CorruptionError,
     DatabaseOwnershipError,
+    RecoveryError,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,7 @@ class StorageEngine:
         self.index_names = {}
         self.primary_keys = {}
         self.revision = 0
+        self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
         
         # Initialize corruption detection managers
         self.checksum_manager = ChecksumManager()
@@ -149,6 +151,8 @@ class StorageEngine:
             logger.info("Recovery successful, retrying load")
             self._load_once()
 
+        self._publish_pending_migration()
+
     def _load_once(self) -> None:
         """Load once while holding the configured shared lock."""
         if self.use_locking:
@@ -164,6 +168,7 @@ class StorageEngine:
         self.index_names = {}
         self.primary_keys = {}
         self.revision = 0
+        self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
     
     def _load_from_file(self):
         """
@@ -221,12 +226,14 @@ class StorageEngine:
                     "Database payload must be a mapping",
                     file_path=self.filename,
                 )
+            loaded_version = validate_payload_version(state, self.filename)
             state = prepare_payload(state, self.filename)
             self.tables = state.get('tables', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
             self.revision = self._validate_revision(state.get('revision', 0))
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
+            self._loaded_payload_version = loaded_version
             logger.debug(f"Database loaded from {self.filename}")
             
         except (ValueError, TypeError, msgpack.exceptions.ExtraData) as e:
@@ -268,7 +275,12 @@ class StorageEngine:
         else:
             self._save_to_file(state)
 
-    def _save_to_file(self, state: Optional[dict] = None):
+    def _save_to_file(
+        self,
+        state: Optional[dict] = None,
+        *,
+        create_backup: bool = True,
+    ):
         """
         Internal method to save data to file with backup and checksum.
         
@@ -285,7 +297,7 @@ class StorageEngine:
         next_revision = self.revision + 1
 
         # Create backup before save if enabled
-        if self.enable_backups and os.path.exists(self.filename):
+        if create_backup and self.enable_backups and os.path.exists(self.filename):
             # Enabling backups is a durability policy, not a best-effort hint.
             # A failed pre-write copy must abort before serialization or
             # publication so callers never receive a successful write without
@@ -341,6 +353,7 @@ class StorageEngine:
             # leave the caller with an ambiguous outcome.
             self._fsync_directory(dir_path)
             self.revision = next_revision
+            self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
 
             logger.debug(f"Database saved to {self.filename}")
         except Exception:
@@ -348,6 +361,78 @@ class StorageEngine:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
             raise
+
+    def _publish_pending_migration(self) -> None:
+        """Durably publish a validated legacy candidate under exclusive lock."""
+        if self._loaded_payload_version >= CURRENT_PAYLOAD_VERSION:
+            return
+
+        def publish() -> None:
+            persisted_version = self._read_persisted_payload_version()
+            if persisted_version == CURRENT_PAYLOAD_VERSION:
+                self._load_from_file()
+                return
+            persisted_revision = self._read_persisted_revision()
+            if persisted_revision != self.revision:
+                raise ConcurrentWriteError(
+                    self.filename,
+                    expected_revision=self.revision,
+                    actual_revision=persisted_revision,
+                )
+            backup = self.backup_manager.create_backup(self.filename)
+            self.recovery_manager.validate_database_file(backup)
+            original_revision = self.revision
+            expected = {
+                PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
+                "tables": self.tables,
+                "indexes": {},
+                "index_names": self.index_names,
+                "primary_keys": self.primary_keys,
+                "revision": original_revision + 1,
+            }
+            expected = msgpack.unpackb(
+                msgpack.packb(expected, use_bin_type=True),
+                raw=False,
+                strict_map_key=False,
+            )
+            try:
+                self._save_to_file(self.get_state(), create_backup=False)
+                reopened = self.recovery_manager.validate_database_file(self.filename)
+                if reopened != expected:
+                    raise CorruptionError(
+                        "Migrated database did not reopen with the expected state",
+                        file_path=self.filename,
+                    )
+            except Exception as migration_error:
+                try:
+                    self.recovery_manager.restore_from_backup(
+                        backup,
+                        self.filename,
+                        use_locking=False,
+                    )
+                    self.revision = original_revision
+                    self._loaded_payload_version = persisted_version
+                except Exception as restore_error:
+                    raise RecoveryError(
+                        "Payload migration failed and the verified original "
+                        f"generation could not be restored: {restore_error}",
+                        file_path=self.filename,
+                        attempted_backups=1,
+                    ) from migration_error
+                raise
+
+        if self.use_locking:
+            with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
+                publish()
+        else:
+            publish()
+
+    def _read_persisted_payload_version(self) -> int:
+        """Read the on-disk payload version while holding the write lock."""
+        state = self._read_persisted_state_metadata()
+        if state is None:
+            return CURRENT_PAYLOAD_VERSION
+        return validate_payload_version(state, self.filename)
 
     @staticmethod
     def _fsync_directory(dir_path: str) -> None:
@@ -401,8 +486,16 @@ class StorageEngine:
 
     def _read_persisted_revision(self) -> int:
         """Read the current on-disk revision while the caller owns the write lock."""
-        if not os.path.exists(self.filename):
+        state = self._read_persisted_state_metadata()
+        if state is None:
             return 0
+        validate_payload_version(state, self.filename)
+        return self._validate_revision(state.get('revision', 0))
+
+    def _read_persisted_state_metadata(self) -> Optional[dict]:
+        """Decode persisted metadata while the caller owns the write lock."""
+        if not os.path.exists(self.filename):
+            return None
 
         with open(self.filename, 'rb') as file:
             file_content = file.read()
@@ -411,7 +504,7 @@ class StorageEngine:
         # database for a fresh StorageEngine. A previously loaded engine has a
         # non-zero revision and will still detect truncation as a conflict.
         if not file_content:
-            return 0
+            return None
 
         data = file_content
         if self.checksum_manager.has_checksum_header(file_content):
@@ -434,8 +527,7 @@ class StorageEngine:
                 "Database payload must be a mapping",
                 file_path=self.filename,
             )
-        validate_payload_version(state, self.filename)
-        return self._validate_revision(state.get('revision', 0))
+        return state
 
     def _validate_revision(self, revision: object) -> int:
         """Validate persisted optimistic-concurrency metadata."""
