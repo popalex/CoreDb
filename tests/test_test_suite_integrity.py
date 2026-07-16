@@ -93,6 +93,7 @@ def test_supported_windows_runtime_runs_the_complete_suite() -> None:
     assert "windows" in jobs
     windows_job = jobs["windows"]
     assert "runs-on: windows-latest" in windows_job
+    assert "timeout-minutes: 20" in windows_job
     assert 'python-version: "3.12"' in windows_job
     assert "python -W error::SyntaxWarning -m pytest" in windows_job
     assert "--junit-xml=test-results.xml" in windows_job
