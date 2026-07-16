@@ -211,6 +211,19 @@ existing table. It validates every existing value for non-NULL uniqueness
 before mutation, updates column and global schema metadata together, and
 rebuilds positional indexes after ordering rows by the new key.
 
+### SELECT index access
+
+`CREATE INDEX` indexes are used by ordinary `SELECT` equality predicates and by
+an indexed equality term within an `AND` predicate. The executor obtains the
+candidate positions from the current committed or transactional index, then
+evaluates the complete `WHERE` expression over those candidates so residual
+conditions preserve the same result semantics as a full scan. Bound parameter
+values are looked up per execution and are not retained in cached plans.
+
+Predicates without a supported equality access path, including ranges and `OR`,
+continue to use a full scan. `EXPLAIN` reports `index_lookup` only for the
+supported shapes.
+
 ## Configuration Management
 
 CoreDb now centralizes operational defaults in [coredb/default_config.json](coredb/default_config.json).
