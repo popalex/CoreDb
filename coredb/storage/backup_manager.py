@@ -8,7 +8,7 @@ import os
 import shutil
 import logging
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -51,18 +51,44 @@ class BackupManager:
                 file_path=str(source_path)
             )
         
-        # Generate timestamped backup filename (microseconds for uniqueness)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_path = source_path.with_name(
-            f"{source_path.name}.backup.{timestamp}"
-        )
-        
+        # Windows clocks can repeat microsecond-formatted timestamps across
+        # rapid calls. Reserve a unique name atomically while preserving the
+        # sortable timestamp-only backup format.
+        base_timestamp = datetime.now()
+        backup_path = None
         try:
+            for offset in range(1_000_000):
+                timestamp = (base_timestamp + timedelta(microseconds=offset)).strftime(
+                    "%Y%m%d_%H%M%S_%f"
+                )
+                candidate = source_path.with_name(
+                    f"{source_path.name}.backup.{timestamp}"
+                )
+                try:
+                    descriptor = os.open(
+                        candidate,
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o600,
+                    )
+                except FileExistsError:
+                    continue
+                else:
+                    os.close(descriptor)
+                    backup_path = candidate
+                    break
+            if backup_path is None:
+                raise OSError("could not allocate a unique timestamped backup name")
+
             shutil.copy2(source_path, backup_path)
             logger.info(f"Created backup: {backup_path}")
             return str(backup_path)
             
         except Exception as e:
+            if backup_path is not None:
+                try:
+                    backup_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             raise BackupError(
                 f"Failed to create backup: {e}",
                 file_path=str(source_path)

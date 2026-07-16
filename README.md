@@ -161,6 +161,14 @@ python -m pip install -e ".[test]"
 python -m pytest
 ```
 
+### Supported runtimes
+
+CoreDb requires Python 3.11–3.13. CI runs the complete suite on Linux with all
+three Python versions and on Windows with Python 3.12, including each operating
+system's native file-lock implementation. The persistence and locking support
+scope is local filesystems; network filesystems are outside the durability
+guarantee. macOS is not currently advertised as a tested operating system.
+
 ## Usage
 
 Here's an example of how to use CoreDb:
@@ -276,7 +284,7 @@ CoreDb includes a comprehensive corruption detection and recovery system to ensu
 
 The corruption detection system provides:
 - **SHA-256 Checksums**: Cryptographic verification of data integrity
-- **Automatic Backups**: Timestamped backups before every write operation
+- **Automatic Backups**: Collision-safe timestamped backups before every write operation
 - **Auto-Recovery**: Automatic restoration from valid backups when corruption is detected
 - **Manual Recovery**: APIs for investigating and manually recovering from corruption
 
