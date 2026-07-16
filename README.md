@@ -56,6 +56,11 @@ The database is backed by MessagePack.
   - `TransactionResult`: action (begin/commit/rollback), success, transaction_depth
   - **Impact**: TransactionManager, 33 new tests
 
+`Database.execute()` is annotated with the exported `ExecutionResult` union,
+covering every SELECT, DML, DDL, transaction, and EXPLAIN return shape. The
+EXPLAIN dictionary shape is also exported as `ExplainResult`; all constituent
+result classes can be imported directly from `coredb` for type narrowing.
+
 ### High Priority - Quick Wins
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
 

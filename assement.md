@@ -89,8 +89,9 @@ and this status does not imply that the project is production-ready.
 | Coarse-clock backup uniqueness exposed by Windows CI | ✅ Done | `a953be5`, `c285d0e` | Backup names retain sortable microsecond timestamps but are atomically reserved and advanced on collision, preventing rapid or concurrent backup overwrite; frozen-clock, retention, recovery, and canonical-path behavior are covered |
 | Explicit nullable row shapes from section 14 | ✅ Done | `6a1cb07`, `e5d492b` | New SQL/direct rows initialize every schema column and legacy payloads normalize on disposable load/save copies; nullable indexes, transactions, reopen persistence, current-version compatibility, and missing NOT NULL rejection are covered |
 | Active transaction lifecycle reporting from section 5 | ✅ Done | `1404756`, `9f6a2a6`, `621e8db`, `31879ef` | `close()` rejects active nested transaction layers without mutation through a public typed error, while abandoned handles warn and discard only unpublished state; reuse, context completion, subprocess-shutdown durability, idle finalization, and owner enforcement are covered |
+| Public `Database.execute()` result union from section 4 | ✅ Done | `c700ba6`, `02ed11a` | Exported `ExecutionResult` and `ExplainResult` replace the `Any` return annotation and expose every SELECT, DML, DDL, transaction, and EXPLAIN variant; type introspection and representative runtime operations are covered |
 
-Latest post-remediation verification: **1196 tests passed, 1 platform-specific
+Latest post-remediation verification: **1198 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -130,7 +131,9 @@ creation now remains unique on platforms whose wall clock repeats across rapid
 calls. Stored rows now represent omitted nullable columns as explicit `None`
 values rather than missing dictionary keys. Database lifecycle checks now
 reject pending explicit transactions deterministically, and abandoned active
-transactions emit a resource warning instead of disappearing silently.
+transactions emit a resource warning instead of disappearing silently. The
+main SQL execution API now publishes a complete result union instead of an
+unconstrained `Any` return.
 
 ## 2. Critical and high-priority issues
 
