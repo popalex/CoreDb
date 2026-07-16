@@ -235,32 +235,42 @@ class IndexManager:
         if table_name not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table_name} does not exist")
 
-        if table_name not in current_state['indexes'] or column_name not in current_state['indexes'][table_name]:
-            raise InvalidSQLStatementError(f"Index on column {column_name} in table {table_name} does not exist")
+        remaining_aliases = any(
+            other_name != index_name
+            and isinstance(definition, (list, tuple))
+            and tuple(definition) == (table_name, column_name)
+            for other_name, definition in current_state.get(
+                'index_names', {}
+            ).items()
+        )
+        physical_index_exists = column_name in current_state.get(
+            'indexes', {}
+        ).get(table_name, {})
 
         # Remove the index using transaction-aware operations
         if self.transactions and self.transactions.is_in_transaction():
-            # Get a writable copy of the indexes for this table
-            writable_indexes = self.transactions.get_indexes_for_write(table_name)
-            if column_name in writable_indexes:
-                del writable_indexes[column_name]
-            
             # Mark the index name as deleted in the transaction
             current_txn = self.transactions.transaction_stack[-1]
             current_txn['modified_index_names'][index_name] = None
-            
-            # If no more indexes, mark table indexes as empty (signals deletion)
-            if not writable_indexes:
-                current_txn['modified_indexes'][table_name] = {}
+
+            if physical_index_exists and not remaining_aliases:
+                # Get a writable copy only when the last alias owns removal of
+                # the shared physical index.
+                writable_indexes = self.transactions.get_indexes_for_write(
+                    table_name
+                )
+                del writable_indexes[column_name]
+
+                # An empty mapping explicitly replaces inherited indexes.
+                if not writable_indexes:
+                    current_txn['modified_indexes'][table_name] = {}
         else:
             # Not in transaction — modify storage directly
-            if table_name in self.storage.indexes:
-                if column_name in self.storage.indexes[table_name]:
-                    del self.storage.indexes[table_name][column_name]
+            if physical_index_exists and not remaining_aliases:
+                del self.storage.indexes[table_name][column_name]
                 if not self.storage.indexes[table_name]:
                     del self.storage.indexes[table_name]
-            if index_name in self.storage.index_names:
-                del self.storage.index_names[index_name]
+            del self.storage.index_names[index_name]
         
         return DropIndexResult(index_name=index_name)
 
