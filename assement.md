@@ -71,8 +71,9 @@ and this status does not imply that the project is production-ready.
 | Duplicate CREATE TABLE models from section 4 | ✅ Done | `9d69c68`, `2d21528` | One `CreateTableQuery` definition, explicit five-field `ColumnSchema` tuple contract, matching parser annotation, removal of dead `ColumnDefinition`, and parser/import/representation identity tests |
 | Test collection integrity from section 15 | ✅ Done | `6190037` | Restored the shadowed UNIQUE-success test, removed weaker duplicate index tests, repaired the malformed tuple assertion, and added repository-wide duplicate-name and SyntaxWarning compile guards |
 | QueryResult duplicate/mutation semantics from section 4 | ✅ Done | `216692e`, `63b0ac0` | Immutable internal tuple snapshots, fresh dictionary views, lossless duplicate-label tuple access, typed rejection of every lossy mapping path, SQL duplicate-projection coverage, and preserved list/tuple compatibility |
+| Direct schema API cache invalidation from section 4 | ✅ Done | `09efd52`, `b7780dc` | Successful direct create/drop table, primary-key, and index mutations advance the cache generation exactly once; failures preserve populated caches, rollbacks remain safely empty, and drop/recreate cannot reuse an old-shape plan |
 
-Latest post-remediation verification: **1035 tests passed, 1 platform-specific
+Latest post-remediation verification: **1047 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -85,7 +86,8 @@ Persisted files and row collections now have configurable load/save/recovery
 boundaries. Payload-layout and logical-schema compatibility now have independent
 version gates. Explicit transactions now have an exception-safe lifecycle
 context manager. Promoting an existing column to primary key is now validated
-and failure-atomic.
+and failure-atomic. Successful schema mutations made through the direct Python
+API now invalidate cached query plans just like SQL DDL mutations.
 
 ## 2. Critical and high-priority issues
 
