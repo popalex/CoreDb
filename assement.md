@@ -88,8 +88,9 @@ and this status does not imply that the project is production-ready.
 | Windows CI and supported-OS metadata from sections 15/16 | ✅ Done | `85b9ba0`, `a23ce54`, `03556ed` | A pinned Windows/Python 3.12 job runs the complete suite including the native lock path with JUnit reporting; a repository contract protects the gate and package metadata advertises only gated Linux/Windows systems |
 | Coarse-clock backup uniqueness exposed by Windows CI | ✅ Done | `a953be5`, `c285d0e` | Backup names retain sortable microsecond timestamps but are atomically reserved and advanced on collision, preventing rapid or concurrent backup overwrite; frozen-clock, retention, recovery, and canonical-path behavior are covered |
 | Explicit nullable row shapes from section 14 | ✅ Done | `6a1cb07`, `e5d492b` | New SQL/direct rows initialize every schema column and legacy payloads normalize on disposable load/save copies; nullable indexes, transactions, reopen persistence, current-version compatibility, and missing NOT NULL rejection are covered |
+| Active transaction lifecycle reporting from section 5 | ✅ Done | `1404756`, `621e8db` | `close()` rejects active nested transaction layers without mutation through a public typed error, while abandoned handles warn and discard only unpublished state; reuse, context completion, reopen durability, idle finalization, and owner enforcement are covered |
 
-Latest post-remediation verification: **1190 tests passed, 1 platform-specific
+Latest post-remediation verification: **1196 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -127,7 +128,9 @@ Windows now has a dedicated complete-suite CI gate instead of leaving its
 locking implementation permanently skipped by Linux-only automation. Backup
 creation now remains unique on platforms whose wall clock repeats across rapid
 calls. Stored rows now represent omitted nullable columns as explicit `None`
-values rather than missing dictionary keys.
+values rather than missing dictionary keys. Database lifecycle checks now
+reject pending explicit transactions deterministically, and abandoned active
+transactions emit a resource warning instead of disappearing silently.
 
 ## 2. Critical and high-priority issues
 

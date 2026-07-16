@@ -214,6 +214,14 @@ exception, including `BaseException` subclasses. If the final outer commit
 itself fails, the unpublished transaction stays active so the caller can retry
 `commit_transaction()` or explicitly call `rollback_transaction()`.
 
+Call `Database.close()` at a handle lifecycle boundary to verify that no
+explicit transaction was left pending. It raises `ActiveTransactionError` with
+the active nesting depth instead of committing or rolling back implicitly. A
+handle garbage-collected with an active transaction also emits a
+`ResourceWarning`; its uncommitted state is discarded. Because CoreDb keeps no
+persistent connection or file handle open, a successfully checked handle
+remains reusable.
+
 `Database.create_primary_key(table, column)` can promote a column on an
 existing table. It validates every existing value for non-NULL uniqueness
 before mutation, updates column and global schema metadata together, and
