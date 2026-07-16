@@ -97,3 +97,110 @@ def _validate_candidate_shape(state: dict, file_path: str) -> None:
             f"Invalid database revision: {revision!r}",
             file_path=file_path,
         )
+    _validate_tables(state, file_path)
+    _validate_primary_keys(state, file_path)
+    _validate_index_definitions(state, file_path)
+
+
+def _invalid(message: str, file_path: str) -> None:
+    raise CorruptionError(message, file_path=file_path)
+
+
+def _validate_tables(state: dict, file_path: str) -> None:
+    scalar_types = {
+        "int": int,
+        "float": float,
+        "str": str,
+        "bool": bool,
+    }
+    for table_name, table in state["tables"].items():
+        if not isinstance(table_name, str) or not table_name:
+            _invalid(f"Invalid table name: {table_name!r}", file_path)
+        if not isinstance(table, dict):
+            _invalid(f"Table {table_name!r} must be a mapping", file_path)
+        columns = table.get("columns")
+        rows = table.get("rows")
+        if not isinstance(columns, list) or not columns:
+            _invalid(f"Table {table_name!r} must have a non-empty column list", file_path)
+        if not isinstance(rows, list):
+            _invalid(f"Table {table_name!r} rows must be a list", file_path)
+
+        metadata = {}
+        for column in columns:
+            if not isinstance(column, dict):
+                _invalid(f"Table {table_name!r} has invalid column metadata", file_path)
+            name = column.get("name")
+            type_name = column.get("type")
+            if not isinstance(name, str) or not name or name in metadata:
+                _invalid(f"Table {table_name!r} has invalid or duplicate column {name!r}", file_path)
+            if type_name not in scalar_types:
+                _invalid(f"Column {table_name}.{name} has unsupported type {type_name!r}", file_path)
+            for flag in ("primary_key", "not_null", "unique"):
+                if type(column.get(flag)) is not bool:
+                    _invalid(f"Column {table_name}.{name} has invalid {flag} flag", file_path)
+            metadata[name] = column
+
+        known_columns = set(metadata)
+        unique_values = {name: set() for name, column in metadata.items() if column["unique"]}
+        primary_values = {name: set() for name, column in metadata.items() if column["primary_key"]}
+        if len(primary_values) > 1:
+            _invalid(f"Table {table_name!r} defines multiple primary keys", file_path)
+
+        for row_number, row in enumerate(rows):
+            if not isinstance(row, dict):
+                _invalid(f"Table {table_name!r} row {row_number} must be a mapping", file_path)
+            unknown = set(row) - known_columns
+            if unknown:
+                _invalid(f"Table {table_name!r} row {row_number} has unknown columns {sorted(unknown)!r}", file_path)
+            for name, column in metadata.items():
+                value = row.get(name)
+                if value is None:
+                    if column["not_null"] or column["primary_key"]:
+                        _invalid(f"Column {table_name}.{name} cannot be NULL", file_path)
+                    continue
+                expected_type = scalar_types[column["type"]]
+                if type(value) is not expected_type:
+                    _invalid(
+                        f"Column {table_name}.{name} row {row_number} has value type "
+                        f"{type(value).__name__!r}, expected {column['type']!r}",
+                        file_path,
+                    )
+                if name in unique_values:
+                    if value in unique_values[name]:
+                        _invalid(f"Column {table_name}.{name} violates UNIQUE", file_path)
+                    unique_values[name].add(value)
+                if name in primary_values:
+                    if value in primary_values[name]:
+                        _invalid(f"Column {table_name}.{name} has duplicate primary key", file_path)
+                    primary_values[name].add(value)
+
+
+def _validate_primary_keys(state: dict, file_path: str) -> None:
+    metadata_keys = {}
+    for table_name, table in state["tables"].items():
+        keys = [column["name"] for column in table["columns"] if column["primary_key"]]
+        if keys:
+            metadata_keys[table_name] = keys[0]
+    if state["primary_keys"] != metadata_keys:
+        _invalid(
+            "Database primary-key mapping does not match table metadata",
+            file_path,
+        )
+
+
+def _validate_index_definitions(state: dict, file_path: str) -> None:
+    for index_name, definition in state["index_names"].items():
+        if not isinstance(index_name, str) or not index_name:
+            _invalid(f"Invalid index name: {index_name!r}", file_path)
+        if not isinstance(definition, (list, tuple)) or len(definition) != 2:
+            _invalid(f"Invalid index definition for {index_name!r}", file_path)
+        table_name, column_name = definition
+        table = state["tables"].get(table_name)
+        if table is None:
+            _invalid(f"Index {index_name!r} references missing table {table_name!r}", file_path)
+        columns = {column["name"] for column in table["columns"]}
+        if column_name not in columns:
+            _invalid(
+                f"Index {index_name!r} references missing column {table_name}.{column_name}",
+                file_path,
+            )
