@@ -8,5 +8,6 @@
   "query_cache_size": 256,
   "dml_max_batch_size": 4000,
   "max_database_size_bytes": 268435456,
-  "max_total_rows": 1000000
+  "max_total_rows": 1000000,
+  "max_join_rows": 100000
 }

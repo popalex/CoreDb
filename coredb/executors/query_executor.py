@@ -9,7 +9,7 @@ import logging
 import re
 from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
-from ..exceptions import InvalidSQLStatementError
+from ..exceptions import InvalidSQLStatementError, QueryResourceLimitError
 from ..sql_diagnostics import sql_fingerprint
 from ..result import QueryResult
 from .base_executor import BaseExecutor
@@ -25,7 +25,14 @@ class QueryExecutor(BaseExecutor):
     Executes SELECT queries with advanced features.
     """
     
-    def __init__(self, storage_engine, transaction_manager, type_system, where_evaluator_class):
+    def __init__(
+        self,
+        storage_engine,
+        transaction_manager,
+        type_system,
+        where_evaluator_class,
+        max_join_rows: int = 100000,
+    ):
         """
         Initialize query executor.
         
@@ -38,6 +45,25 @@ class QueryExecutor(BaseExecutor):
         super().__init__(storage_engine, transaction_manager)
         self.type_system = type_system
         self.where_evaluator_class = where_evaluator_class
+        if type(max_join_rows) is not int or max_join_rows <= 0:
+            raise ValueError("max_join_rows must be a positive integer")
+        self.max_join_rows = max_join_rows
+
+    def _ensure_join_capacity(self, actual: int) -> None:
+        if actual > self.max_join_rows:
+            raise QueryResourceLimitError(
+                "intermediate row count",
+                self.max_join_rows,
+                actual,
+            )
+
+    def _append_join_row(
+        self,
+        joined_rows: List[dict],
+        joined_row: dict,
+    ) -> None:
+        self._ensure_join_capacity(len(joined_rows) + 1)
+        joined_rows.append(joined_row)
     
     def select(self, table: str, columns: List, join_type: Optional[str] = None, 
               join_table: Optional[str] = None, join_condition: Optional[str] = None, 
@@ -238,6 +264,7 @@ class QueryExecutor(BaseExecutor):
 
         # Special case for cross joins which don't have a join condition
         if join_type == 'cross':
+            self._ensure_join_capacity(len(main_rows) * len(join_rows))
             main_table_name = main_table
             join_table_name = join_table
         else:
@@ -259,7 +286,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table_name}.{k}": v for k, v in row.items()},
                         **{f"{join_table_name}.{k}": v for k, v in join_row.items()}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
                     match_found = True
             
             if join_type == 'left' and not match_found:
@@ -267,7 +294,7 @@ class QueryExecutor(BaseExecutor):
                     **{f"{main_table_name}.{k}": v for k, v in row.items()},
                     **{f"{join_table_name}.{k}": None for k in join_columns}
                 }
-                joined_rows.append(joined_row)
+                self._append_join_row(joined_rows, joined_row)
 
         # Handle right joins
         if join_type == 'right':
@@ -285,7 +312,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table_name}.{k}": None for k in main_columns},
                         **{f"{join_table_name}.{k}": v for k, v in join_row.items()}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
         
         # Handle cross joins
         if join_type == 'cross':
@@ -295,7 +322,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table_name}.{k}": v for k, v in row.items()},
                         **{f"{join_table_name}.{k}": v for k, v in join_row.items()}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
 
         return joined_rows
     
@@ -564,7 +591,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": v for k, v in probe_row.items()},
                             **{f"{join_table}.{k}": v for k, v in build_row.items()}
                         }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
             else:
                 unmatched_probe_rows.append(probe_row)
         
@@ -578,7 +605,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table}.{k}": v for k, v in probe_row.items()},
                         **{f"{join_table}.{k}": None for k in right_cols}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
             else:
                 # Main table is build side — unmatched builds are unmatched main rows
                 right_cols = self._schema_columns(current_state, join_table)
@@ -589,7 +616,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": v for k, v in build_row.items()},
                             **{f"{join_table}.{k}": None for k in right_cols}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
         
         # Handle RIGHT JOIN unmatched rows
         if join_type == 'right':
@@ -603,7 +630,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": None for k in left_cols},
                             **{f"{join_table}.{k}": v for k, v in build_row.items()}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
             else:
                 # Join table is probe side — unmatched probes are unmatched join rows
                 for probe_row in unmatched_probe_rows:
@@ -611,7 +638,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table}.{k}": None for k in left_cols},
                         **{f"{join_table}.{k}": v for k, v in probe_row.items()}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
         
         logger.debug(f"Hash join completed: {len(joined_rows)} result rows")
         return joined_rows
@@ -695,7 +722,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": v for k, v in left_row.items()},
                             **{f"{join_table}.{k}": v for k, v in right_row.items()}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
             elif left_val < right_val:
                 i += 1
             else:
@@ -710,7 +737,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table}.{k}": v for k, v in left_row.items()},
                         **{f"{join_table}.{k}": None for k in right_cols}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
         
         # Handle RIGHT JOIN: add unmatched right rows with NULL left columns
         if join_type == 'right':
@@ -721,7 +748,7 @@ class QueryExecutor(BaseExecutor):
                         **{f"{main_table}.{k}": None for k in left_cols},
                         **{f"{join_table}.{k}": v for k, v in right_row.items()}
                     }
-                    joined_rows.append(joined_row)
+                    self._append_join_row(joined_rows, joined_row)
         
         logger.debug(f"Sort-merge join completed: {len(joined_rows)} result rows")
         return joined_rows
@@ -786,7 +813,7 @@ class QueryExecutor(BaseExecutor):
                                 **{f"{main_table}.{k}": v for k, v in outer_row.items()},
                                 **{f"{join_table}.{k}": v for k, v in inner_row.items()}
                             }
-                            joined_rows.append(joined_row)
+                            self._append_join_row(joined_rows, joined_row)
             
             # Handle LEFT JOIN: unmatched outer (left) rows
             if join_type == 'left':
@@ -797,7 +824,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": v for k, v in outer_row.items()},
                             **{f"{join_table}.{k}": None for k in inner_cols}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
             
             # Handle RIGHT JOIN: unmatched inner (right) rows
             if join_type == 'right':
@@ -808,7 +835,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": None for k in outer_cols},
                             **{f"{join_table}.{k}": v for k, v in inner_row.items()}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
         
         else:
             # Index on left (main) table — scan right, probe index on left
@@ -836,7 +863,7 @@ class QueryExecutor(BaseExecutor):
                                 **{f"{main_table}.{k}": v for k, v in inner_row.items()},
                                 **{f"{join_table}.{k}": v for k, v in outer_row.items()}
                             }
-                            joined_rows.append(joined_row)
+                            self._append_join_row(joined_rows, joined_row)
             
             # Handle LEFT JOIN: unmatched left (main/inner) rows
             if join_type == 'left':
@@ -847,7 +874,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": v for k, v in inner_row.items()},
                             **{f"{join_table}.{k}": None for k in right_cols}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
             
             # Handle RIGHT JOIN: unmatched right (join/outer) rows
             if join_type == 'right':
@@ -858,7 +885,7 @@ class QueryExecutor(BaseExecutor):
                             **{f"{main_table}.{k}": None for k in left_cols},
                             **{f"{join_table}.{k}": v for k, v in outer_row.items()}
                         }
-                        joined_rows.append(joined_row)
+                        self._append_join_row(joined_rows, joined_row)
         
         logger.debug(f"Index nested loop join completed: {len(joined_rows)} result rows "
                     f"(index on {index_side}: {join_plan.index_name})")
