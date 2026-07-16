@@ -203,6 +203,11 @@ exception, including `BaseException` subclasses. If the final outer commit
 itself fails, the unpublished transaction stays active so the caller can retry
 `commit_transaction()` or explicitly call `rollback_transaction()`.
 
+`Database.create_primary_key(table, column)` can promote a column on an
+existing table. It validates every existing value for non-NULL uniqueness
+before mutation, updates column and global schema metadata together, and
+rebuilds positional indexes after ordering rows by the new key.
+
 ## Configuration Management
 
 CoreDb now centralizes operational defaults in [coredb/default_config.json](coredb/default_config.json).
