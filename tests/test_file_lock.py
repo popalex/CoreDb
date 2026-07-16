@@ -19,6 +19,23 @@ from coredb.storage.file_lock import (
 from coredb.storage import StorageEngine
 
 
+def _column(name, type_name="int"):
+    return {
+        "name": name,
+        "type": type_name,
+        "primary_key": False,
+        "not_null": False,
+        "unique": False,
+    }
+
+
+def _table(columns, rows=None):
+    return {
+        "columns": [_column(name, type_name) for name, type_name in columns],
+        "rows": [] if rows is None else rows,
+    }
+
+
 class TestFileLock:
     """Tests for FileLock class."""
     
@@ -266,7 +283,7 @@ class TestStorageEngineLocking:
         """Test StorageEngine with locking enabled."""
         engine = StorageEngine(temp_db_file, use_locking=True)
         
-        engine.tables = {'users': {'columns': ['id', 'name'], 'rows': []}}
+        engine.tables = {'users': _table([('id', 'int'), ('name', 'str')])}
         engine.save()
         
         # Create a new engine and load
@@ -279,7 +296,7 @@ class TestStorageEngineLocking:
         """Test StorageEngine with locking disabled."""
         engine = StorageEngine(temp_db_file, use_locking=False)
         
-        engine.tables = {'products': {'columns': ['id'], 'rows': []}}
+        engine.tables = {'products': _table([('id', 'int')])}
         engine.save()
         
         # Verify file was saved
@@ -309,7 +326,7 @@ class TestStorageEngineLocking:
         """Only one writer may commit a shared snapshot revision."""
         # First, initialize the database file with valid data
         initial_engine = StorageEngine(temp_db_file, use_locking=True)
-        initial_engine.tables = {'data': {'value': -1, 'rows': []}}
+        initial_engine.tables = {'data': _table([('value', 'int')], [{'value': -1}])}
         initial_engine.save()
         
         results = []
@@ -321,7 +338,7 @@ class TestStorageEngineLocking:
             try:
                 engine = StorageEngine(temp_db_file, use_locking=True, lock_timeout=30)
                 engine.load()
-                engine.tables = {'data': {'value': value, 'rows': []}}
+                engine.tables = {'data': _table([('value', 'int')], [{'value': value}])}
                 writers_ready.wait(timeout=10)
                 engine.save()
                 with lock:
@@ -459,7 +476,7 @@ class TestAtomicWrite:
         import glob
         
         engine = StorageEngine(temp_db_file, use_locking=True)
-        engine.tables = {'test': {'columns': ['id'], 'rows': []}}
+        engine.tables = {'test': _table([('id', 'int')])}
         engine.save()
         
         # Check no .tmp files exist in our specific temp directory
@@ -469,7 +486,12 @@ class TestAtomicWrite:
     def test_atomic_write_data_integrity(self, temp_db_file):
         """Test that data is written correctly with atomic write."""
         engine = StorageEngine(temp_db_file, use_locking=True)
-        engine.tables = {'users': {'columns': ['id', 'name'], 'rows': [{'id': 1, 'name': 'Test'}]}}
+        engine.tables = {
+            'users': _table(
+                [('id', 'int'), ('name', 'str')],
+                [{'id': 1, 'name': 'Test'}],
+            )
+        }
         engine.save()
         
         # Reload and verify
@@ -484,10 +506,10 @@ class TestAtomicWrite:
         engine = StorageEngine(temp_db_file, use_locking=True)
         
         for i in range(10):
-            engine.tables = {'data': {'value': i}}
+            engine.tables = {'data': _table([('value', 'int')], [{'value': i}])}
             engine.save()
         
         # Final load should get last value
         engine2 = StorageEngine(temp_db_file, use_locking=True)
         engine2.load()
-        assert engine2.tables['data']['value'] == 9
+        assert engine2.tables['data']['rows'][0]['value'] == 9

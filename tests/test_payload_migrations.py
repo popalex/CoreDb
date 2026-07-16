@@ -10,7 +10,20 @@ from coredb.storage.payload_format import (CURRENT_PAYLOAD_VERSION,
 
 def _legacy_state() -> dict:
     return {
-        "tables": {"records": {"columns": [], "rows": []}},
+        "tables": {
+            "records": {
+                "columns": [
+                    {
+                        "name": "id",
+                        "type": "int",
+                        "primary_key": False,
+                        "not_null": False,
+                        "unique": False,
+                    }
+                ],
+                "rows": [],
+            }
+        },
         "revision": 3,
     }
 
