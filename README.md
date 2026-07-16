@@ -190,7 +190,18 @@ db.execute(
 )
 
 db.execute("DELETE FROM users WHERE name=?", ("John Doe",))
+
+# Group statements into one exception-safe explicit transaction. Nested
+# contexts act as unnamed savepoints.
+with db.transaction():
+    db.execute("INSERT INTO users VALUES (?, ?, ?)", (3, "A", "a@example.com"))
+    db.execute("INSERT INTO users VALUES (?, ?, ?)", (4, "B", "b@example.com"))
 ```
+
+`Database.transaction()` commits on normal exit and rolls back its scope on any
+exception, including `BaseException` subclasses. If the final outer commit
+itself fails, the unpublished transaction stays active so the caller can retry
+`commit_transaction()` or explicitly call `rollback_transaction()`.
 
 ## Configuration Management
 

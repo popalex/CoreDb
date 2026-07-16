@@ -8,7 +8,8 @@ delegating to specialized managers and executors for different operations.
 import logging
 import time
 from collections.abc import Sequence
-from typing import Any, Dict, List, Optional, Tuple, Union
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 from coredb.config import (
     CoreDbConfig,
@@ -402,6 +403,26 @@ class Database:
     def rollback_transaction(self) -> TransactionResult:
         """Rollback the current transaction."""
         return self.transactions.rollback_transaction()
+
+    @contextmanager
+    def transaction(self) -> Iterator["Database"]:
+        """Commit on normal exit and roll back this scope on body failure.
+
+        A failed outer commit deliberately leaves the transaction active so
+        callers can correct the persistence problem and retry or explicitly
+        roll back. Nested scopes use the existing unnamed-savepoint semantics.
+        """
+        self.transactions.assert_owner()
+        starting_depth = self.transactions.transaction_depth()
+        self.begin_transaction()
+        try:
+            yield self
+        except BaseException:
+            while self.transactions.transaction_depth() > starting_depth:
+                self.rollback_transaction()
+            raise
+        else:
+            self.commit_transaction()
     
     def create_table(self, table: str, columns: List) -> CreateTableResult:
         """Create a new table."""
