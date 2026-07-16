@@ -328,9 +328,13 @@ class Database:
                 )
             
             elif isinstance(parsed, CreateTableQuery):
-                result = self.ddl_executor.create_table(parsed.table, parsed.columns)
-                # Invalidate query cache on schema change
-                self.query_cache.invalidate_all()
+                result = self.ddl_executor.create_table(
+                    parsed.table,
+                    parsed.columns,
+                    if_not_exists=parsed.if_not_exists,
+                )
+                if result.created:
+                    self.query_cache.invalidate_all()
             
             elif isinstance(parsed, CreateIndexQuery):
                 with self.transactions.statement_transaction():
@@ -342,9 +346,12 @@ class Database:
                 self.query_cache.invalidate_all()
             
             elif isinstance(parsed, DropTableQuery):
-                result = self.ddl_executor.drop_table(parsed.table)
-                # Invalidate query cache on schema change
-                self.query_cache.invalidate_all()
+                result = self.ddl_executor.drop_table(
+                    parsed.table,
+                    if_exists=parsed.if_exists,
+                )
+                if result.dropped:
+                    self.query_cache.invalidate_all()
             
             elif isinstance(parsed, DropIndexQuery):
                 with self.transactions.statement_transaction():
@@ -499,10 +506,20 @@ class Database:
         else:
             self.commit_transaction()
     
-    def create_table(self, table: str, columns: List) -> CreateTableResult:
+    def create_table(
+        self,
+        table: str,
+        columns: List,
+        if_not_exists: bool = False,
+    ) -> CreateTableResult:
         """Create a new table."""
-        result = self.ddl_executor.create_table(table, columns)
-        self.query_cache.invalidate_all()
+        result = self.ddl_executor.create_table(
+            table,
+            columns,
+            if_not_exists=if_not_exists,
+        )
+        if result.created:
+            self.query_cache.invalidate_all()
         return result
     
     def create_primary_key(self, table_name: str, column_name: str):
@@ -559,10 +576,19 @@ class Database:
         """Delete matching rows, or every row when no filter is provided."""
         return self.dml_executor.delete(table, where_clause)
     
-    def drop_table(self, table: str, _=None) -> DropTableResult:
+    def drop_table(
+        self,
+        table: str,
+        _=None,
+        if_exists: bool = False,
+    ) -> DropTableResult:
         """Drop a table."""
-        result = self.ddl_executor.drop_table(table)
-        self.query_cache.invalidate_all()
+        result = self.ddl_executor.drop_table(
+            table,
+            if_exists=if_exists,
+        )
+        if result.dropped:
+            self.query_cache.invalidate_all()
         return result
     
     def drop_index(self, index_name: str) -> DropIndexResult:

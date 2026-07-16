@@ -403,22 +403,30 @@ class CreateTableResult:
     Attributes:
         table_name: Name of the created table
         columns_created: Number of columns in the table
+        created: Whether the table was created instead of already existing
     
     Example:
         result = db.execute("CREATE TABLE users (id int, name str)")
         print(f"Created table '{result.table_name}' with {result.columns_created} columns")
     """
     
-    def __init__(self, table_name: str, columns_created: int):
+    def __init__(
+        self,
+        table_name: str,
+        columns_created: int,
+        created: bool = True,
+    ):
         """
         Initialize CreateTableResult.
         
         Args:
             table_name: Name of the created table
             columns_created: Number of columns in the table
+            created: Whether this operation created the table
         """
         self._table_name = table_name
         self._columns_created = columns_created
+        self._created = created
     
     @property
     def table_name(self) -> str:
@@ -429,16 +437,26 @@ class CreateTableResult:
     def columns_created(self) -> int:
         """Number of columns in the created table."""
         return self._columns_created
+
+    @property
+    def created(self) -> bool:
+        """Whether this operation created the table."""
+        return self._created
     
     def __repr__(self) -> str:
         """Return string representation."""
-        return f"CreateTableResult(table_name='{self._table_name}', columns_created={self._columns_created})"
+        guard = ", created=False" if not self._created else ""
+        return (
+            f"CreateTableResult(table_name='{self._table_name}', "
+            f"columns_created={self._columns_created}{guard})"
+        )
     
     def __eq__(self, other) -> bool:
         """Compare CreateTableResult with another CreateTableResult or None for backward compatibility."""
         if isinstance(other, CreateTableResult):
             return (self._table_name == other._table_name and 
-                    self._columns_created == other._columns_created)
+                    self._columns_created == other._columns_created and
+                    self._created == other._created)
         elif other is None:
             # Backward compatibility
             return False
@@ -457,34 +475,44 @@ class DropTableResult:
     
     Attributes:
         table_name: Name of the dropped table
+        dropped: Whether the table was dropped instead of already being absent
     
     Example:
         result = db.execute("DROP TABLE users")
         print(f"Dropped table '{result.table_name}'")
     """
     
-    def __init__(self, table_name: str):
+    def __init__(self, table_name: str, dropped: bool = True):
         """
         Initialize DropTableResult.
         
         Args:
             table_name: Name of the dropped table
+            dropped: Whether this operation dropped the table
         """
         self._table_name = table_name
+        self._dropped = dropped
     
     @property
     def table_name(self) -> str:
         """Name of the dropped table."""
         return self._table_name
+
+    @property
+    def dropped(self) -> bool:
+        """Whether this operation dropped the table."""
+        return self._dropped
     
     def __repr__(self) -> str:
         """Return string representation."""
-        return f"DropTableResult(table_name='{self._table_name}')"
+        guard = ", dropped=False" if not self._dropped else ""
+        return f"DropTableResult(table_name='{self._table_name}'{guard})"
     
     def __eq__(self, other) -> bool:
         """Compare DropTableResult with another DropTableResult or None for backward compatibility."""
         if isinstance(other, DropTableResult):
-            return self._table_name == other._table_name
+            return (self._table_name == other._table_name and
+                    self._dropped == other._dropped)
         elif other is None:
             # Backward compatibility
             return False

@@ -31,8 +31,21 @@ class DDLExecutor(BaseExecutor):
         super().__init__(storage_engine, transaction_manager)
         self.index_manager = index_manager
     
-    def create_table(self, table: str, columns: List) -> CreateTableResult:
+    def create_table(
+        self,
+        table: str,
+        columns: List,
+        if_not_exists: bool = False,
+    ) -> CreateTableResult:
         """Create a table atomically."""
+        if table in self.get_current_state()['tables']:
+            if if_not_exists:
+                return CreateTableResult(
+                    table_name=table,
+                    columns_created=0,
+                    created=False,
+                )
+            raise InvalidSQLStatementError(f"Table {table} already exists")
         with self.transactions.statement_transaction():
             return self._create_table(table, columns)
 
@@ -92,8 +105,17 @@ class DDLExecutor(BaseExecutor):
 
         return CreateTableResult(table_name=table, columns_created=len(columns))
     
-    def drop_table(self, table: str, _=None) -> DropTableResult:
+    def drop_table(
+        self,
+        table: str,
+        _=None,
+        if_exists: bool = False,
+    ) -> DropTableResult:
         """Drop a table atomically."""
+        if table not in self.get_current_state()['tables']:
+            if if_exists:
+                return DropTableResult(table_name=table, dropped=False)
+            raise InvalidSQLStatementError(f"Table {table} does not exist")
         with self.transactions.statement_transaction():
             return self._drop_table(table, _)
 

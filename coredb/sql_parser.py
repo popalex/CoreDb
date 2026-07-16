@@ -187,8 +187,13 @@ class SQLParser:
         cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
         cursor.expect_keyword("DROP")
         if cursor.match(SQLTokenKind.KEYWORD, "TABLE") is not None:
+            if_exists = False
+            if cursor.match(SQLTokenKind.KEYWORD, "IF") is not None:
+                cursor.expect_keyword("EXISTS")
+                if_exists = True
             result: DropTableQuery | DropIndexQuery = DropTableQuery(
-                self._parse_identifier(cursor, "table name")
+                self._parse_identifier(cursor, "table name"),
+                if_exists=if_exists,
             )
         elif cursor.match(SQLTokenKind.KEYWORD, "INDEX") is not None:
             index = self._parse_identifier(cursor, "index name")
@@ -206,6 +211,11 @@ class SQLParser:
         self,
         cursor: SQLTokenCursor,
     ) -> CreateTableQuery:
+        if_not_exists = False
+        if cursor.match(SQLTokenKind.KEYWORD, "IF") is not None:
+            cursor.expect_keyword("NOT")
+            cursor.expect_keyword("EXISTS")
+            if_not_exists = True
         table = self._parse_identifier(cursor, "table name")
         cursor.expect(SQLTokenKind.LEFT_PAREN, description="'('")
         columns = [self._parse_column_tokens(cursor)]
@@ -215,7 +225,11 @@ class SQLParser:
 
         if sum(column[2] for column in columns) > 1:
             raise InvalidSQLStatementError("Multiple primary keys are not supported")
-        return CreateTableQuery(table, columns)
+        return CreateTableQuery(
+            table,
+            columns,
+            if_not_exists=if_not_exists,
+        )
 
     def _parse_create_index_tokens(
         self,

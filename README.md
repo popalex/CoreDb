@@ -232,6 +232,13 @@ existing table. It validates every existing value for non-NULL uniqueness
 before mutation, updates column and global schema metadata together, and
 rebuilds positional indexes after ordering rows by the new key.
 
+Table DDL supports `CREATE TABLE IF NOT EXISTS` and `DROP TABLE IF EXISTS`.
+`CreateTableResult.created` and `DropTableResult.dropped` distinguish a schema
+change from a successful no-op. Guarded no-ops do not write the database,
+advance its revision, add a transaction layer, or invalidate cached plans. The
+direct `create_table(..., if_not_exists=True)` and
+`drop_table(..., if_exists=True)` APIs have matching semantics.
+
 ### SELECT index access
 
 `CREATE INDEX` indexes are used by ordinary `SELECT` equality predicates and by

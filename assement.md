@@ -91,8 +91,9 @@ and this status does not imply that the project is production-ready.
 | Active transaction lifecycle reporting from section 5 | ✅ Done | `1404756`, `9f6a2a6`, `621e8db`, `31879ef` | `close()` rejects active nested transaction layers without mutation through a public typed error, while abandoned handles warn and discard only unpublished state; reuse, context completion, subprocess-shutdown durability, idle finalization, and owner enforcement are covered |
 | Public `Database.execute()` result union from section 4 | ✅ Done | `c700ba6`, `02ed11a` | Exported `ExecutionResult` and `ExplainResult` replace the `Any` return annotation and expose every SELECT, DML, DDL, transaction, and EXPLAIN variant; type introspection and representative runtime operations are covered |
 | One-to-one index name/catalog identity from sections 6/17 | ✅ Done | `fa90bf4`, `f5ad132`, `91274bf`, `ee8ec5f` | New index names and `(table, column)` targets are unique and SQL DROP qualifiers are enforced without mutation; historical shared aliases retain physical data until the last drop, dangling aliases remain removable, and SQL/direct, cache, transaction, reopen, and repair paths are covered |
+| Table DDL existence guards from section 6 | ✅ Done | `08aef9a`, `9297a4f`, `c76788b`, `879423f` | Tokenized `CREATE TABLE IF NOT EXISTS` and `DROP TABLE IF EXISTS` expose explicit created/dropped flags; guarded no-ops preserve files, revisions, transaction depth, and plan caches, while success, strict defaults, direct APIs, rollback, commit, and reopen are covered |
 
-Latest post-remediation verification: **1208 tests passed, 1 platform-specific
+Latest post-remediation verification: **1222 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -136,7 +137,9 @@ transactions emit a resource warning instead of disappearing silently. The
 main SQL execution API now publishes a complete result union instead of an
 unconstrained `Any` return. Secondary-index names now map one-to-one to
 physical table-column indexes for new operations, while historical aliases can
-be removed without prematurely deleting their shared index data.
+be removed without prematurely deleting their shared index data. Table DDL now
+supports explicit existence guards whose no-op paths cause no persistence,
+revision, transaction, or cache side effects.
 
 ## 2. Critical and high-priority issues
 
