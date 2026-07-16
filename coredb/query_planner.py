@@ -225,7 +225,9 @@ class QueryPlanner:
         
         return UpdatePlan(
             table=table,
-            set_columns=query.set_clause,
+            # Plans describe assignment structure only; literal and bound
+            # values remain exclusively in the executable AST.
+            set_columns={column: None for column in query.set_clause},
             where_ast=where_ast,
             where_clause_raw=query.where_clause,
             column_metadata=column_metadata,

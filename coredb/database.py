@@ -252,7 +252,12 @@ class Database:
                 )
             
             elif isinstance(parsed, UpdateQuery):
-                result = self.dml_executor.update(parsed.table, parsed.set_clause, parsed.where_clause, plan=plan)
+                result = self.dml_executor.update(
+                    parsed.table,
+                    parsed.execution_set_clause(),
+                    parsed.where_clause,
+                    plan=plan,
+                )
             
             elif isinstance(parsed, DeleteQuery):
                 result = self.dml_executor.delete(parsed.table, parsed.where_clause, plan=plan)

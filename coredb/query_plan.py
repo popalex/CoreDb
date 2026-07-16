@@ -142,7 +142,7 @@ class UpdatePlan(QueryPlan):
     
     Attributes:
         table: Table to update
-        set_columns: Columns being updated (dict of column -> value)
+        set_columns: Columns being updated (values are intentionally omitted)
         where_ast: Pre-parsed WHERE clause expression tree
         where_clause_raw: Raw WHERE clause string
         column_metadata: Pre-fetched column type information

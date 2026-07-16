@@ -123,8 +123,45 @@ class InsertQuery(Query):
 class UpdateQuery(Query):
     def __init__(self, table: str, set_clause: dict, where_clause: Optional[str] = None):
         self.table = table
-        self.set_clause = set_clause
+        self.set_clause = {
+            column: value
+            if isinstance(
+                value,
+                (
+                    LiteralExpression,
+                    PlaceholderExpression,
+                    BoundParameterExpression,
+                ),
+            )
+            else LiteralExpression(value)
+            for column, value in set_clause.items()
+        }
         self.where_clause = where_clause
+
+    def literal_set_clause(self) -> dict[str, ScalarValue]:
+        """Resolve assignment literals, rejecting unbound placeholders."""
+
+        return {
+            column: value.value
+            if isinstance(value, BoundParameterExpression)
+            else value
+            for column, value in self.execution_set_clause().items()
+        }
+
+    def execution_set_clause(self) -> dict[str, ExecutionValue]:
+        """Materialize assignments while retaining parameter provenance."""
+
+        resolved: dict[str, ExecutionValue] = {}
+        for column, expression in self.set_clause.items():
+            if isinstance(expression, PlaceholderExpression):
+                raise InvalidSQLStatementError(
+                    f"Parameter placeholder {expression.index + 1} is not bound"
+                )
+            if isinstance(expression, BoundParameterExpression):
+                resolved[column] = expression
+            else:
+                resolved[column] = expression.value
+        return resolved
 
     def __repr__(self):
         return f"UpdateQuery(table={self.table}, set_clause={self.set_clause}, where_clause={self.where_clause})"

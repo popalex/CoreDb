@@ -39,7 +39,8 @@ class SQLParser:
         stripped = sql.strip()
         command_parts = stripped.split(None, 1)
         uses_token_parser = bool(
-            command_parts and command_parts[0].lower() == "insert"
+            command_parts
+            and command_parts[0].lower() in {"insert", "update"}
         )
 
         # Token-parsed statements retain exact whitespace and terminators so
@@ -259,13 +260,13 @@ class SQLParser:
         cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
         cursor.expect_keyword("INSERT")
         cursor.expect_keyword("INTO")
-        table = self._parse_insert_identifier(cursor, "table name")
+        table = self._parse_identifier(cursor, "table name")
 
         columns = None
         if cursor.match(SQLTokenKind.LEFT_PAREN) is not None:
-            columns = [self._parse_insert_identifier(cursor, "column name")]
+            columns = [self._parse_identifier(cursor, "column name")]
             while cursor.match(SQLTokenKind.COMMA) is not None:
-                columns.append(self._parse_insert_identifier(cursor, "column name"))
+                columns.append(self._parse_identifier(cursor, "column name"))
             cursor.expect(SQLTokenKind.RIGHT_PAREN, description="')'")
 
         cursor.expect_keyword("VALUES")
@@ -274,12 +275,12 @@ class SQLParser:
         while True:
             cursor.expect(SQLTokenKind.LEFT_PAREN, description="'('")
             row = []
-            expression, placeholder_index = self._parse_insert_value(
+            expression, placeholder_index = self._parse_scalar_expression(
                 cursor, placeholder_index
             )
             row.append(expression)
             while cursor.match(SQLTokenKind.COMMA) is not None:
-                expression, placeholder_index = self._parse_insert_value(
+                expression, placeholder_index = self._parse_scalar_expression(
                     cursor, placeholder_index
                 )
                 row.append(expression)
@@ -292,7 +293,7 @@ class SQLParser:
         return InsertQuery(table, columns, rows)
 
     @staticmethod
-    def _parse_insert_identifier(
+    def _parse_identifier(
         cursor: SQLTokenCursor, description: str
     ) -> str:
         token = cursor.expect(SQLTokenKind.IDENTIFIER, description=description)
@@ -303,7 +304,7 @@ class SQLParser:
         return token.value
 
     @staticmethod
-    def _parse_insert_value(
+    def _parse_scalar_expression(
         cursor: SQLTokenCursor, placeholder_index: int
     ) -> tuple[LiteralExpression | PlaceholderExpression, int]:
         sign_token = cursor.match(SQLTokenKind.OPERATOR, "+")
@@ -382,26 +383,48 @@ class SQLParser:
         return SelectQuery(table, columns, join_type, join_table, join_condition, where_clause, order_by, order_direction, limit, offset)
 
     def _parse_update(self, sql: str) -> UpdateQuery:
+        cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
+        cursor.expect_keyword("UPDATE")
+        table = self._parse_identifier(cursor, "table name")
+        cursor.expect_keyword("SET")
 
-        # Normalize whitespace
-        sql = re.sub(r'\s+', ' ', sql).strip()
+        assignments = {}
+        placeholder_index = 0
+        while True:
+            column = self._parse_identifier(cursor, "column name")
+            if column in assignments:
+                raise InvalidSQLStatementError(
+                    f"Column '{column}' is assigned more than once"
+                )
+            cursor.expect(SQLTokenKind.OPERATOR, "=", "'='")
+            expression, placeholder_index = self._parse_scalar_expression(
+                cursor, placeholder_index
+            )
+            assignments[column] = expression
+            if cursor.match(SQLTokenKind.COMMA) is None:
+                break
 
-        match = re.match(r"update (\w+) set (.+?)( where (.+))?$", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid UPDATE statement")
-        
-        table = match.group(1)
-        set_clause = match.group(2)
-        where_clause = match.group(4)
+        where_clause = None
+        if cursor.match(SQLTokenKind.KEYWORD, "WHERE") is not None:
+            if cursor.current.kind in {
+                SQLTokenKind.EOF,
+                SQLTokenKind.SEMICOLON,
+            }:
+                raise InvalidSQLStatementError("UPDATE WHERE clause is empty")
+            where_start = cursor.current.position
+            while cursor.current.kind not in {
+                SQLTokenKind.EOF,
+                SQLTokenKind.SEMICOLON,
+            }:
+                if cursor.current.kind is SQLTokenKind.PLACEHOLDER:
+                    raise InvalidSQLStatementError(
+                        "UPDATE WHERE placeholders are not supported yet"
+                    )
+                cursor.advance()
+            where_clause = sql[where_start:cursor.current.position].strip()
 
-        # Convert `set_clause` to a dictionary
-        set_dict = {
-            col.strip(): (None if val.strip().upper() == 'NULL' else val.strip().strip("'"))
-            for col, val in (item.split('=') for item in set_clause.split(','))
-        }
-
-        # return ("update", table, set_dict, where_clause)
-        return UpdateQuery(table, set_dict, where_clause)
+        cursor.finish_statement()
+        return UpdateQuery(table, assignments, where_clause)
 
 
 
