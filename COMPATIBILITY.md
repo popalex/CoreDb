@@ -3,7 +3,9 @@
 This policy describes what users can rely on while CoreDb remains pre-alpha.
 It is intentionally conservative because the database payload now has an
 application-level version gate and ordered in-memory migration framework, but
-not yet durable automatic migration publication with full invariant checks.
+not yet durable automatic migration publication. Migrated and current
+candidates receive full persisted table/row/schema invariant checks before
+visibility and before save.
 
 ## Release versioning
 

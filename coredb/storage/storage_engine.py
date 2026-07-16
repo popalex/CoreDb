@@ -312,6 +312,7 @@ class StorageEngine:
             'primary_keys': source.get('primary_keys', {}),
             'revision': next_revision,
         }
+        data = prepare_payload(data, self.filename)
         msgpack_data = msgpack.packb(data, use_bin_type=True)
         
         # Add checksum if enabled
