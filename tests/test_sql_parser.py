@@ -254,6 +254,69 @@ def test_update_with_null(parser):
         "id=1"
     )
 
+
+def test_update_preserves_complex_assignment_literals(parser):
+    result = parser.parse(
+        "UPDATE notes SET title='Doe, Jane', body='a = (b)   and it''s valid' "
+        "WHERE id=1"
+    )
+
+    assert result.literal_set_clause() == {
+        "title": "Doe, Jane",
+        "body": "a = (b)   and it's valid",
+    }
+    assert result.where_clause == "id=1"
+
+
+def test_update_builds_ordered_placeholder_assignments(parser):
+    result = parser.parse(
+        "UPDATE notes SET title=?, body='fixed', score=? WHERE id=1"
+    )
+
+    assert isinstance(result.set_clause["title"], PlaceholderExpression)
+    assert result.set_clause["title"].index == 0
+    assert isinstance(result.set_clause["body"], LiteralExpression)
+    assert isinstance(result.set_clause["score"], PlaceholderExpression)
+    assert result.set_clause["score"].index == 1
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE notes SET",
+        "UPDATE notes SET title",
+        "UPDATE notes SET title=",
+        "UPDATE notes SET title='value',",
+        "UPDATE notes SET = 'value'",
+        "UPDATE notes SET title=unquoted",
+        "UPDATE notes SET title='one', title='two'",
+        "UPDATE notes SET title='value' trailing",
+        "UPDATE notes SET title='value' WHERE",
+        "UPDATE notes SET title='value'; SELECT 1",
+    ],
+)
+def test_update_rejects_malformed_or_trailing_input(parser, sql):
+    with pytest.raises(InvalidSQLStatementError):
+        parser.parse(sql)
+
+
+def test_update_rejects_where_placeholders_until_where_ast_exists(parser):
+    with pytest.raises(
+        InvalidSQLStatementError,
+        match="WHERE placeholders are not supported yet",
+    ):
+        parser.parse("UPDATE notes SET title=? WHERE id=?")
+
+
+def test_update_cache_does_not_alias_assignment_whitespace(parser):
+    compact = parser.parse("UPDATE notes SET title='a b' WHERE id=1")
+    misses_after_first = parser.cache_stats()["misses"]
+    spaced = parser.parse("UPDATE notes SET title='a   b' WHERE id=1")
+
+    assert parser.cache_stats()["misses"] == misses_after_first + 1
+    assert compact.literal_set_clause() == {"title": "a b"}
+    assert spaced.literal_set_clause() == {"title": "a   b"}
+
 def test_delete(parser):
     sql = "DELETE FROM users WHERE id=1"
     result = parser.parse(sql)
