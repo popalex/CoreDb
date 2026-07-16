@@ -196,10 +196,14 @@ class SQLParser:
                 if_exists=if_exists,
             )
         elif cursor.match(SQLTokenKind.KEYWORD, "INDEX") is not None:
+            if_exists = False
+            if cursor.match(SQLTokenKind.KEYWORD, "IF") is not None:
+                cursor.expect_keyword("EXISTS")
+                if_exists = True
             index = self._parse_identifier(cursor, "index name")
             cursor.expect_keyword("ON")
             table = self._parse_identifier(cursor, "table name")
-            result = DropIndexQuery(table, index)
+            result = DropIndexQuery(table, index, if_exists=if_exists)
         else:
             raise UnsupportedSQLOperationError(
                 f"DROP {cursor.current.value}"
@@ -235,13 +239,23 @@ class SQLParser:
         self,
         cursor: SQLTokenCursor,
     ) -> CreateIndexQuery:
+        if_not_exists = False
+        if cursor.match(SQLTokenKind.KEYWORD, "IF") is not None:
+            cursor.expect_keyword("NOT")
+            cursor.expect_keyword("EXISTS")
+            if_not_exists = True
         index = self._parse_identifier(cursor, "index name")
         cursor.expect_keyword("ON")
         table = self._parse_identifier(cursor, "table name")
         cursor.expect(SQLTokenKind.LEFT_PAREN, description="'('")
         column = self._parse_identifier(cursor, "column name")
         cursor.expect(SQLTokenKind.RIGHT_PAREN, description="')'")
-        return CreateIndexQuery(table, index, column)
+        return CreateIndexQuery(
+            table,
+            index,
+            column,
+            if_not_exists=if_not_exists,
+        )
 
     def _parse_column_tokens(
         self,

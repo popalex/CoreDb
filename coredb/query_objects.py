@@ -207,13 +207,24 @@ class DeleteQuery(Query):
     
 
 class CreateIndexQuery(Query):
-    def __init__(self, table: str, index:str, column: str):
+    def __init__(
+        self,
+        table: str,
+        index: str,
+        column: str,
+        if_not_exists: bool = False,
+    ):
         self.table = table
         self.index = index
         self.column = column
+        self.if_not_exists = if_not_exists
 
     def __repr__(self):
-        return f"CreateIndexQuery(table={self.table}, index={self.index}, column={self.column})"
+        guard = ", if_not_exists=True" if self.if_not_exists else ""
+        return (
+            f"CreateIndexQuery(table={self.table}, index={self.index}, "
+            f"column={self.column}{guard})"
+        )
     
     def __eq__(self, other):
         if not isinstance(other, CreateIndexQuery):
@@ -221,7 +232,8 @@ class CreateIndexQuery(Query):
         return (
             self.table == other.table and
             self.index == other.index and
-            self.column == other.column
+            self.column == other.column and
+            self.if_not_exists == other.if_not_exists
         )
     
 # We don't support index names yet, so we don't include it in the constructor
@@ -229,19 +241,27 @@ class CreateIndexQuery(Query):
 # 
 #TODO: Add index name to CreateIndexQuery and DropIndexQuery
 class DropIndexQuery(Query):
-    def __init__(self, table:str, index: str):
+    def __init__(
+        self,
+        table: str,
+        index: str,
+        if_exists: bool = False,
+    ):
         self.table = table
         self.index = index
+        self.if_exists = if_exists
 
     def __repr__(self):
-        return f"DropIndexQuery(table={self.table}, index={self.index})"
+        guard = ", if_exists=True" if self.if_exists else ""
+        return f"DropIndexQuery(table={self.table}, index={self.index}{guard})"
     
     def __eq__(self, other):
         if not isinstance(other, DropIndexQuery):
             return False
         return (
             self.table == other.table and
-            self.index == other.index
+            self.index == other.index and
+            self.if_exists == other.if_exists
         )
     
 class CreateTableQuery(Query):
