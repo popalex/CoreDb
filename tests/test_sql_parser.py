@@ -1,6 +1,6 @@
 import pytest
 
-from coredb.exceptions import (InvalidSQLStatementError,
+from coredb.exceptions import (InvalidSQLStatementError, SQLParserError,
                                UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   CommitTransactionQuery, CreateIndexQuery,
@@ -320,7 +320,9 @@ def test_update_cache_does_not_alias_assignment_whitespace(parser):
 def test_delete(parser):
     sql = "DELETE FROM users WHERE id=1"
     result = parser.parse(sql)
-    assert result == DeleteQuery("users", "id=1")
+    assert result.table == "users"
+    assert result.where_clause == "id=1"
+    assert result.where_ast == {"op": "=", "left": "id", "right": 1}
 
     sql = "DELETE FROM users"
     result = parser.parse(sql)
@@ -333,7 +335,50 @@ def test_delete(parser):
 def test_delete_with_null(parser):
     sql = "DELETE FROM users WHERE name=NULL"
     result = parser.parse(sql)
-    assert result == DeleteQuery("users", "name=NULL")
+    assert result.table == "users"
+    assert result.where_clause == "name=NULL"
+    assert result.where_ast == {"op": "=", "left": "name", "right": None}
+
+
+def test_delete_token_parser_preserves_structure_and_literals(parser):
+    query = parser.parse(
+        'DELETE FROM "audit records" WHERE "event note"=\'a   b\' AND id=?;'
+    )
+
+    assert query.table == "audit records"
+    assert query.where_clause == '"event note"=\'a   b\' AND id=?'
+    assert query.where_ast["left"] == {
+        "op": "=",
+        "left": "event note",
+        "right": "a   b",
+    }
+    assert isinstance(query.where_ast["right"]["right"], PlaceholderExpression)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DELETE records WHERE id=1",
+        "DELETE FROM",
+        "DELETE FROM records WHERE",
+        "DELETE FROM records trailing",
+        "DELETE FROM records WHERE id=1 trailing",
+        "DELETE FROM records; DELETE FROM records",
+    ],
+)
+def test_delete_token_parser_rejects_malformed_or_trailing_input(parser, sql):
+    with pytest.raises(SQLParserError):
+        parser.parse(sql)
+
+
+def test_delete_cache_does_not_alias_literal_whitespace(parser):
+    compact = parser.parse("DELETE FROM records WHERE note='a b'")
+    misses_after_first = parser.cache_stats()["misses"]
+    spaced = parser.parse("DELETE FROM records WHERE note='a   b'")
+
+    assert parser.cache_stats()["misses"] == misses_after_first + 1
+    assert compact.where_ast["right"] == "a b"
+    assert spaced.where_ast["right"] == "a   b"
 
 def test_invalid_command(parser):
     with pytest.raises(UnsupportedSQLOperationError):
@@ -428,7 +473,19 @@ def test_update_multiple_sets(parser):
 def test_delete_with_complex_where(parser):
     sql = "DELETE FROM users WHERE age>25 AND status='active'"
     result = parser.parse(sql)
-    assert result == DeleteQuery("users", "age>25 AND status='active'")
+    assert result.table == "users"
+    assert result.where_clause == "age>25 AND status='active'"
+    assert result.where_ast["op"] == "AND"
+    assert result.where_ast["left"] == {
+        "op": ">",
+        "left": "age",
+        "right": 25,
+    }
+    assert result.where_ast["right"] == {
+        "op": "=",
+        "left": "status",
+        "right": "active",
+    }
 
 
 def test_create_table_with_primary_key(parser):
