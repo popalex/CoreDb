@@ -84,8 +84,9 @@ and this status does not imply that the project is production-ready.
 | Bounded join intermediates from section 10 | ✅ Done | `7c334fb`, `62a395c` | A configurable positive row ceiling rejects oversized Cartesian products before allocation and bounds every optimized join strategy through one typed public failure; exact-boundary, strategy, configuration-precedence, and read-only failure semantics are covered |
 | Canonical lock identities from section 9 | ✅ Done | `bf050e5`, `3d484e2` | Relative, user-expanded, absolute, and symlink database paths resolve to one storage and lock identity; alias contention, canonical diagnostics, symlink preservation, and reopen durability are covered |
 | Planned ordinary SELECT index access from sections 3/10 | ✅ Done | `429ee62`, `663144a` | Equality and indexed-AND plans reduce candidates before full predicate evaluation; cached bound values, no-match behavior, transactional overlays, stable row order, and malformed-index fallback are covered |
+| Strict configuration validation from the prioritized action plan | ✅ Done | `fe62ee9`, `b441200` | Config objects, dictionaries, JSON, and explicit overrides share exact boolean/numeric/range validation; missing/unknown keys, non-finite timeouts, coercion-shaped values, zero boundaries, unsupported sources, and pre-open failure semantics are covered |
 
-Latest post-remediation verification: **1131 tests passed, 1 platform-specific
+Latest post-remediation verification: **1182 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -117,7 +118,8 @@ before allocation. File locks now canonicalize paths at the locking boundary so
 relative and symlink aliases cannot create independent lock files for the same
 database. Ordinary SELECT equality plans now execute their chosen index access
 before applying the complete predicate instead of reporting an optimization
-that still scanned the entire table.
+that still scanned the entire table. Configuration values are now validated
+without truthiness, integer, or floating-point coercion before storage opens.
 
 ## 2. Critical and high-priority issues
 

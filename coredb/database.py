@@ -104,8 +104,12 @@ class Database:
             base_config = CoreDbConfig.from_dict(config)
         elif isinstance(config, CoreDbConfig):
             base_config = config
-        else:
+        elif config is None:
             base_config = DEFAULT_CONFIG
+        else:
+            raise TypeError(
+                "config must be a CoreDbConfig, dictionary, JSON file path, or None"
+            )
 
         resolved_lock_timeout = lock_timeout if lock_timeout is not None else base_config.lock_timeout
         resolved_use_locking = use_locking if use_locking is not None else base_config.use_locking
@@ -142,19 +146,34 @@ class Database:
             if max_join_rows is not None
             else base_config.max_join_rows
         )
-        self.log_values = log_values
-        
-        # Core components
-        self.storage = StorageEngine(
-            filename, 
+        effective_config = CoreDbConfig(
             lock_timeout=resolved_lock_timeout,
             use_locking=resolved_use_locking,
             enable_backups=resolved_enable_backups,
             backup_retention=resolved_backup_retention,
             enable_checksums=resolved_enable_checksums,
             auto_recover=resolved_auto_recover,
+            query_cache_size=resolved_query_cache_size,
+            dml_max_batch_size=resolved_dml_max_batch_size,
             max_database_size_bytes=resolved_max_database_size_bytes,
             max_total_rows=resolved_max_total_rows,
+            max_join_rows=resolved_max_join_rows,
+        )
+        if type(log_values) is not bool:
+            raise ValueError("log_values must be a boolean")
+        self.log_values = log_values
+        
+        # Core components
+        self.storage = StorageEngine(
+            filename, 
+            lock_timeout=effective_config.lock_timeout,
+            use_locking=effective_config.use_locking,
+            enable_backups=effective_config.enable_backups,
+            backup_retention=effective_config.backup_retention,
+            enable_checksums=effective_config.enable_checksums,
+            auto_recover=effective_config.auto_recover,
+            max_database_size_bytes=effective_config.max_database_size_bytes,
+            max_total_rows=effective_config.max_total_rows,
         )
         self.storage.load()
         
@@ -170,7 +189,7 @@ class Database:
         
         # Query optimization components
         self.query_planner = QueryPlanner(self.type_system, self.index_manager)
-        self.query_cache = QueryPlanCache(max_size=resolved_query_cache_size)
+        self.query_cache = QueryPlanCache(max_size=effective_config.query_cache_size)
         
         # Executors
         self.ddl_executor = DDLExecutor(
@@ -181,14 +200,14 @@ class Database:
             self.storage, self.transactions, self.index_manager,
             self.type_system, self.constraint_validator, 
             WhereClauseEvaluator,
-            max_batch_size=resolved_dml_max_batch_size,
+            max_batch_size=effective_config.dml_max_batch_size,
             log_values=log_values,
         )
         
         self.query_executor = QueryExecutor(
             self.storage, self.transactions, self.type_system,
             WhereClauseEvaluator,
-            max_join_rows=resolved_max_join_rows,
+            max_join_rows=effective_config.max_join_rows,
         )
     
     # Public API - Property accessors
