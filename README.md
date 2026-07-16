@@ -284,7 +284,7 @@ CoreDb includes a comprehensive corruption detection and recovery system to ensu
 
 The corruption detection system provides:
 - **SHA-256 Checksums**: Cryptographic verification of data integrity
-- **Automatic Backups**: Timestamped backups before every write operation
+- **Automatic Backups**: Collision-safe timestamped backups before every write operation
 - **Auto-Recovery**: Automatic restoration from valid backups when corruption is detected
 - **Manual Recovery**: APIs for investigating and manually recovering from corruption
 
