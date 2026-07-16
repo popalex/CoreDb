@@ -43,6 +43,8 @@ class SQLParser:
             command_parts
             and command_parts[0].lower() in {
                 "delete",
+                "create",
+                "drop",
                 "insert",
                 "select",
                 "update",
@@ -159,92 +161,105 @@ class SQLParser:
         return ExplainQuery(inner_query, inner_sql)
 
     def _parse_create(self, sql: str) -> Union[CreateTableQuery, CreateIndexQuery]:
-        match = re.match(r"create\s+(\w+)\s+(\w+)", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid CREATE statement")
-        command = match.group(1).lower()
-        if command == "table":
-            return self._parse_create_table(sql)
-        elif command == "index":
-            return self._parse_create_index(sql)
+        cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
+        cursor.expect_keyword("CREATE")
+        if cursor.match(SQLTokenKind.KEYWORD, "TABLE") is not None:
+            result = self._parse_create_table_tokens(cursor)
+        elif cursor.match(SQLTokenKind.KEYWORD, "INDEX") is not None:
+            result = self._parse_create_index_tokens(cursor)
         else:
-            raise UnsupportedSQLOperationError(f"CREATE {command}")
+            raise InvalidSQLStatementError(
+                f"Expected TABLE or INDEX at position {cursor.current.position}"
+            )
+        cursor.finish_statement()
+        return result
 
     def _parse_drop(self, sql: str) -> Union[DropTableQuery, DropIndexQuery]:
-        match = re.match(r"drop (\w+) (\w+)", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid DROP statement.")
-
-        command = match.group(1).lower()
-        if command == "table":
-            return self._parse_drop_table(sql)
-        elif command == "index":
-            return self._parse_drop_index(sql)
+        cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
+        cursor.expect_keyword("DROP")
+        if cursor.match(SQLTokenKind.KEYWORD, "TABLE") is not None:
+            result: DropTableQuery | DropIndexQuery = DropTableQuery(
+                self._parse_identifier(cursor, "table name")
+            )
+        elif cursor.match(SQLTokenKind.KEYWORD, "INDEX") is not None:
+            index = self._parse_identifier(cursor, "index name")
+            cursor.expect_keyword("ON")
+            table = self._parse_identifier(cursor, "table name")
+            result = DropIndexQuery(table, index)
         else:
-            raise UnsupportedSQLOperationError(f"CREATE {command}")
+            raise UnsupportedSQLOperationError(
+                f"DROP {cursor.current.value}"
+            )
+        cursor.finish_statement()
+        return result
 
-    def _parse_create_table(self, sql: str) -> CreateTableQuery:
-        match = re.match(r"create\s+table\s+(\w+)\s*\((.+)\)", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid CREATE TABLE statement")
-        
-        table = match.group(1)
-        columns = [self._parse_column(col.strip()) for col in match.group(2).split(",")]
+    def _parse_create_table_tokens(
+        self,
+        cursor: SQLTokenCursor,
+    ) -> CreateTableQuery:
+        table = self._parse_identifier(cursor, "table name")
+        cursor.expect(SQLTokenKind.LEFT_PAREN, description="'('")
+        columns = [self._parse_column_tokens(cursor)]
+        while cursor.match(SQLTokenKind.COMMA) is not None:
+            columns.append(self._parse_column_tokens(cursor))
+        cursor.expect(SQLTokenKind.RIGHT_PAREN, description="')'")
 
-        # check for multiple primary keys
-        primary_keys = [col for col in columns if col[2]]
-        if len(primary_keys) > 1:
+        if sum(column[2] for column in columns) > 1:
             raise InvalidSQLStatementError("Multiple primary keys are not supported")
-
-        # return ("create_table", table, columns)
         return CreateTableQuery(table, columns)
-    
-    def _parse_drop_table(self, sql: str) -> DropTableQuery:
-        match = re.match(r"drop table (\w+)", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid DROP TABLE statement")
-        table_name = match.group(1)
-        # return ("drop_table", table, None)
-        return DropTableQuery(table_name)
-    
-    def _parse_drop_index(self, sql: str) -> DropIndexQuery:
-        match = re.match(r"drop index (\w+) on (\w+)", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid DROP INDEX statement")
-        
-        index_name = match.group(1)
-        table_name = match.group(2)
-        # return ("drop_index", index, column_name)
-        return DropIndexQuery(table_name, index_name)
 
-    def _parse_create_index(self, sql: str) -> CreateIndexQuery:
-        # Match the pattern: CREATE INDEX ON table_name (column_name)
-        match = re.match(r"create index (\w+) on (\w+)\s*\((.+)\)", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid CREATE INDEX statement. Expected: CREATE INDEX ix_name ON table_name (column_name)")
-        
-        index_name = match.group(1)
-        table_name = match.group(2)
-        column_name = match.group(3)
-        
-        # return ("create_index", table_name, column_name)
-        return CreateIndexQuery(table_name, index_name, column_name)
+    def _parse_create_index_tokens(
+        self,
+        cursor: SQLTokenCursor,
+    ) -> CreateIndexQuery:
+        index = self._parse_identifier(cursor, "index name")
+        cursor.expect_keyword("ON")
+        table = self._parse_identifier(cursor, "table name")
+        cursor.expect(SQLTokenKind.LEFT_PAREN, description="'('")
+        column = self._parse_identifier(cursor, "column name")
+        cursor.expect(SQLTokenKind.RIGHT_PAREN, description="')'")
+        return CreateIndexQuery(table, index, column)
 
-    def _parse_column(self, column_def: str) -> ColumnDefinition:
-        parts = column_def.split()
-        if len(parts) < 2:
-            raise InvalidSQLStatementError(f"Invalid column definition: {column_def}")
-        
-        column_name = parts[0]
-        column_type = self._get_type(parts[1])
-        is_primary_key = "PRIMARY KEY" in column_def.upper()
-        is_not_null = "NOT NULL" in column_def.upper()
-        is_unique = "UNIQUE" in column_def.upper()
-        
-        return (column_name, column_type, is_primary_key, is_not_null, is_unique)
+    def _parse_column_tokens(
+        self,
+        cursor: SQLTokenCursor,
+    ) -> ColumnDefinition:
+        name = self._parse_identifier(cursor, "column name")
+        type_name = self._parse_identifier(cursor, "column type")
+        column_type = self._get_type(type_name)
+        primary_key = False
+        not_null = False
+        unique = False
 
-        #TODO:
-        # return ColumnDefinition(column_name, column_type, is_primary_key, is_not_null)
+        while cursor.current.kind in {SQLTokenKind.KEYWORD, SQLTokenKind.NULL}:
+            if cursor.match(SQLTokenKind.KEYWORD, "PRIMARY") is not None:
+                if primary_key:
+                    raise InvalidSQLStatementError(
+                        f"Duplicate PRIMARY KEY constraint on column '{name}'"
+                    )
+                cursor.expect_keyword("KEY")
+                primary_key = True
+            elif cursor.match(SQLTokenKind.KEYWORD, "NOT") is not None:
+                if not_null:
+                    raise InvalidSQLStatementError(
+                        f"Duplicate NOT NULL constraint on column '{name}'"
+                    )
+                cursor.expect(SQLTokenKind.NULL, description="NULL")
+                not_null = True
+            elif cursor.match(SQLTokenKind.KEYWORD, "UNIQUE") is not None:
+                if unique:
+                    raise InvalidSQLStatementError(
+                        f"Duplicate UNIQUE constraint on column '{name}'"
+                    )
+                unique = True
+            elif cursor.match(SQLTokenKind.NULL) is not None:
+                # CoreDb historically accepts an explicit NULL marker as the
+                # nullable default.
+                pass
+            else:
+                break
+
+        return (name, column_type, primary_key, not_null, unique)
 
     def _get_type(self, type_str: str) -> type:
         type_map = {

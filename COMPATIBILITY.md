@@ -64,7 +64,8 @@ than standard SQL.
 SELECT and DELETE statements use the token parser, including quoted
 identifiers, strict statement boundaries, and structural predicate ASTs.
 SELECT retains CoreDb's restricted projection, JOIN, ordering, and pagination
-subset. DDL statement structure still uses the legacy restricted grammar.
+subset. CREATE/DROP TABLE and INDEX also use the token parser with CoreDb's
+restricted type and column-constraint grammar.
 
 ## On-disk format compatibility
 
