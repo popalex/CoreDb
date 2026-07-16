@@ -1,5 +1,7 @@
-from pathlib import Path
+import hashlib
 import threading
+from datetime import datetime, timezone
+from pathlib import Path
 
 import msgpack
 import pytest
@@ -42,6 +44,13 @@ def _write_legacy(path: Path, *, checksummed: bool = False) -> bytes:
     return content
 
 
+def _write_v1(path: Path) -> bytes:
+    state = {**_legacy_state(), "payload_version": 1}
+    content = msgpack.packb(state, use_bin_type=True)
+    path.write_bytes(content)
+    return content
+
+
 def _decode(path: Path) -> dict:
     content = path.read_bytes()
     checksum = ChecksumManager()
@@ -69,6 +78,50 @@ def test_open_durably_publishes_legacy_migration_with_verified_backup(
     assert len(backups) == 1
     assert Path(backups[0]).read_bytes() == original
     assert RecoveryManager().validate_database_file(backups[0])["revision"] == 5
+    audit = migrated["migration_history"]
+    assert len(audit) == 1
+    assert audit[0]["source_version"] == 0
+    assert audit[0]["target_version"] == CURRENT_PAYLOAD_VERSION
+    assert audit[0]["source_revision"] == 5
+    assert audit[0]["target_revision"] == 6
+    assert audit[0]["rollback_backup"] == Path(backups[0]).name
+    assert audit[0]["rollback_sha256"] == hashlib.sha256(original).hexdigest()
+    assert len(audit[0]["migration_id"]) == 32
+    migrated_at = datetime.fromisoformat(audit[0]["migrated_at"])
+    assert migrated_at.utcoffset() == timezone.utc.utcoffset(None)
+
+
+def test_open_durably_publishes_v1_migration_with_audit_record(tmp_path) -> None:
+    path = tmp_path / "v1.db"
+    original = _write_v1(path)
+
+    db = Database(str(path), enable_backups=False)
+
+    migrated = _decode(path)
+    audit = migrated["migration_history"]
+    backups = db.storage.backup_manager.list_backups(str(path))
+    assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert migrated["revision"] == 6
+    assert len(audit) == 1
+    assert audit[0]["source_version"] == 1
+    assert audit[0]["target_version"] == CURRENT_PAYLOAD_VERSION
+    assert audit[0]["rollback_backup"] == Path(backups[0]).name
+    assert audit[0]["rollback_sha256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_reopening_migrated_payload_does_not_duplicate_audit_record(tmp_path) -> None:
+    path = tmp_path / "migrated.db"
+    _write_legacy(path)
+    migrated = Database(str(path), enable_backups=False)
+    original_history = migrated.storage.migration_history
+    original_bytes = path.read_bytes()
+    original_backups = migrated.storage.backup_manager.list_backups(str(path))
+
+    reopened = Database(str(path), enable_backups=False)
+
+    assert reopened.storage.migration_history == original_history
+    assert path.read_bytes() == original_bytes
+    assert reopened.storage.backup_manager.list_backups(str(path)) == original_backups
 
 
 def test_opening_current_payload_is_idempotent_and_creates_no_backup(tmp_path) -> None:

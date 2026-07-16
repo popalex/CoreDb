@@ -42,6 +42,24 @@ def test_v0_migration_uses_disposable_copy_and_normalizes_shape() -> None:
     assert migrated["indexes"] == {}
     assert migrated["index_names"] == {}
     assert migrated["primary_keys"] == {}
+    assert migrated["migration_history"] == []
+
+
+def test_v1_migration_adds_empty_audit_history() -> None:
+    source = {
+        **_legacy_state(),
+        "payload_version": 1,
+        "indexes": {},
+        "index_names": {},
+        "primary_keys": {},
+    }
+
+    migrated = prepare_payload(source, "v1.db")
+
+    assert source["payload_version"] == 1
+    assert "migration_history" not in source
+    assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert migrated["migration_history"] == []
 
 
 def test_current_payload_preparation_is_idempotent_and_disposable() -> None:
@@ -51,6 +69,7 @@ def test_current_payload_preparation_is_idempotent_and_disposable() -> None:
         "indexes": {},
         "index_names": {},
         "primary_keys": {},
+        "migration_history": [],
     }
 
     first = prepare_payload(current, "current.db")
@@ -111,6 +130,7 @@ def test_migrated_candidate_shape_is_validated(field: str, value: object) -> Non
         "indexes": {},
         "index_names": {},
         "primary_keys": {},
+        "migration_history": [],
         "revision": 0,
     }
     state[field] = value
