@@ -6,7 +6,9 @@ import pytest
 from coredb import Database
 from coredb.exceptions import CorruptionError
 from coredb.storage.checksum_manager import ChecksumManager
-from coredb.storage.payload_format import CURRENT_PAYLOAD_VERSION, prepare_payload
+from coredb.storage.payload_format import (CURRENT_PAYLOAD_VERSION,
+                                           CURRENT_SCHEMA_VERSION,
+                                           prepare_payload)
 from coredb.storage.storage_engine import StorageEngine
 
 
@@ -31,6 +33,7 @@ def _valid_state() -> dict:
         "index_names": {"email_idx": ["records", "email"]},
         "primary_keys": {"records": "id"},
         "migration_history": [],
+        "schema_version": CURRENT_SCHEMA_VERSION,
         "revision": 1,
     }
 

@@ -4,6 +4,7 @@ import pytest
 
 from coredb.exceptions import CorruptionError
 from coredb.storage.payload_format import (CURRENT_PAYLOAD_VERSION,
+                                           CURRENT_SCHEMA_VERSION,
                                            PAYLOAD_MIGRATIONS,
                                            prepare_payload)
 
@@ -43,6 +44,7 @@ def test_v0_migration_uses_disposable_copy_and_normalizes_shape() -> None:
     assert migrated["index_names"] == {}
     assert migrated["primary_keys"] == {}
     assert migrated["migration_history"] == []
+    assert migrated["schema_version"] == CURRENT_SCHEMA_VERSION
 
 
 def test_v1_migration_adds_empty_audit_history() -> None:
@@ -60,6 +62,25 @@ def test_v1_migration_adds_empty_audit_history() -> None:
     assert "migration_history" not in source
     assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
     assert migrated["migration_history"] == []
+    assert migrated["schema_version"] == CURRENT_SCHEMA_VERSION
+
+
+def test_v2_migration_adds_logical_schema_version() -> None:
+    source = {
+        **_legacy_state(),
+        "payload_version": 2,
+        "indexes": {},
+        "index_names": {},
+        "primary_keys": {},
+        "migration_history": [],
+    }
+
+    migrated = prepare_payload(source, "v2.db")
+
+    assert source["payload_version"] == 2
+    assert "schema_version" not in source
+    assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert migrated["schema_version"] == CURRENT_SCHEMA_VERSION
 
 
 def test_current_payload_preparation_is_idempotent_and_disposable() -> None:
@@ -70,6 +91,7 @@ def test_current_payload_preparation_is_idempotent_and_disposable() -> None:
         "index_names": {},
         "primary_keys": {},
         "migration_history": [],
+        "schema_version": CURRENT_SCHEMA_VERSION,
     }
 
     first = prepare_payload(current, "current.db")
@@ -131,6 +153,7 @@ def test_migrated_candidate_shape_is_validated(field: str, value: object) -> Non
         "index_names": {},
         "primary_keys": {},
         "migration_history": [],
+        "schema_version": CURRENT_SCHEMA_VERSION,
         "revision": 0,
     }
     state[field] = value
