@@ -8,6 +8,7 @@ import logging
 from typing import Any, Dict
 
 from ..exceptions import InvalidSQLStatementError
+from ..sql_ast import BoundParameterExpression
 
 logger = logging.getLogger(__name__)
 
@@ -58,16 +59,25 @@ class TypeSystem:
         """
         col_desc = f"column '{column_name}'" if column_name else "value"
         
+        is_bound_parameter = isinstance(value, BoundParameterExpression)
+        if is_bound_parameter:
+            value = value.value
+
         # Handle NULL values
         if value is None:
             return None
         
-        # Handle string representation of NULL
-        if isinstance(value, str) and value.upper() == 'NULL':
+        # Preserve bound strings exactly. Legacy direct values retain their
+        # historical SQL-like NULL and quote normalization behavior.
+        if (
+            not is_bound_parameter
+            and isinstance(value, str)
+            and value.upper() == 'NULL'
+        ):
             return None
         
         # Strip quotes from string values if present
-        if isinstance(value, str):
+        if isinstance(value, str) and not is_bound_parameter:
             value = value.strip().strip("'\"")
             # Re-check for NULL after stripping
             if value.upper() == 'NULL':

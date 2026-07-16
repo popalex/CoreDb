@@ -4,8 +4,9 @@
 > **CoreDb is an experimental, educational embedded database.** Its APIs and
 > on-disk MessagePack format may change without a migration path. Do not use it
 > for critical, irreplaceable, regulated, or production data. Keep independent
-> backups, and do not execute SQL assembled from untrusted input: parameterized
-> query binding is not implemented yet.
+> backups. Positional parameter binding currently protects only INSERT values;
+> do not assemble SELECT, UPDATE, DELETE, DDL, or identifiers from untrusted
+> input.
 
 See the [compatibility and versioning policy](COMPATIBILITY.md) before upgrading
 CoreDb or opening an existing database with a different release.
@@ -96,7 +97,7 @@ The database is backed by MessagePack.
 - [X] **Enhanced Error Messages**: Include original SQL in error messages for better debugging context.
 - [X] **File Locking and Write Conflicts**: Serialize file replacement with OS-level locks and reject stale snapshot overwrites using persisted revisions.
 - [X] **Corruption Detection**: Add checksums and backup/recovery mechanism for MessagePack data integrity.
-- [ ] **SQL Injection Prevention**: Move from regex-based parsing to parameterized queries support.
+- [ ] **SQL Injection Prevention**: INSERT value placeholders are supported; migrate SELECT, UPDATE, DELETE, and the remaining regex grammar to structural parameter binding.
 
 ### High Priority - Performance
 - [X] **True Lazy Copy-On-Write**: Per-table lazy copy-on-write — READ operations (SELECT) get zero-copy references; WRITE operations (INSERT/UPDATE/DELETE) deep-copy only the specific table being mutated. Untouched tables are never copied regardless of transaction size.
@@ -169,9 +170,15 @@ db = Database('database.db')
 # Create a table
 db.execute("CREATE TABLE users (id int, name str, email str)")
 
-# Insert rows into the table
-db.execute("INSERT INTO users VALUES (1, 'John Doe', 'john@example.com')")
-db.execute("INSERT INTO users VALUES (2, 'Jane Doe', 'jane@example.com')")
+# Bind INSERT values structurally; placeholders cannot replace identifiers.
+db.execute(
+    "INSERT INTO users VALUES (?, ?, ?)",
+    (1, "John Doe", "john@example.com"),
+)
+db.execute(
+    "INSERT INTO users VALUES (?, ?, ?)",
+    (2, "Jane Doe", "jane@example.com"),
+)
 
 # Select rows from the table
 print(db.execute("SELECT * FROM users WHERE name='John Doe'"))

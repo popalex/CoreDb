@@ -43,6 +43,16 @@ class InvalidSQLStatementError(SQLParserError):
         return InvalidSQLStatementError(self.message, sql=sql)
 
 
+class ParameterBindingError(SQLParserError):
+    """Raised when SQL parameters cannot be bound structurally."""
+
+    def __init__(self, message="Parameter binding error", sql: str = None):
+        super().__init__(message, sql=sql)
+
+    def with_sql(self, sql: str) -> "ParameterBindingError":
+        return ParameterBindingError(self.message, sql=sql)
+
+
 class IntegrityError(SQLParserError):
     """Exception raised for integrity errors."""
     

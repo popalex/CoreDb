@@ -2,7 +2,8 @@ from collections.abc import Sequence
 from typing import List, Optional
 
 from coredb.exceptions import InvalidSQLStatementError
-from coredb.sql_ast import (LiteralExpression, PlaceholderExpression,
+from coredb.sql_ast import (BoundParameterExpression, ExecutionValue,
+                            LiteralExpression, PlaceholderExpression,
                             ScalarExpression, ScalarValue)
 
 class Query:
@@ -62,7 +63,14 @@ class InsertQuery(Query):
         self.values = [
             tuple(
                 value
-                if isinstance(value, (LiteralExpression, PlaceholderExpression))
+                if isinstance(
+                    value,
+                    (
+                        LiteralExpression,
+                        PlaceholderExpression,
+                        BoundParameterExpression,
+                    ),
+                )
                 else LiteralExpression(value)
                 for value in row
             )
@@ -72,15 +80,31 @@ class InsertQuery(Query):
     def literal_values(self) -> list[tuple[ScalarValue, ...]]:
         """Resolve literal rows, rejecting placeholders until binding exists."""
 
-        rows: list[tuple[ScalarValue, ...]] = []
+        return [
+            tuple(
+                value.value
+                if isinstance(value, BoundParameterExpression)
+                else value
+                for value in row
+            )
+            for row in self.execution_values()
+        ]
+
+    def execution_values(self) -> list[tuple[ExecutionValue, ...]]:
+        """Materialize rows while retaining bound-parameter provenance."""
+
+        rows: list[tuple[ExecutionValue, ...]] = []
         for row in self.values:
-            resolved_row: list[ScalarValue] = []
+            resolved_row: list[ExecutionValue] = []
             for expression in row:
                 if isinstance(expression, PlaceholderExpression):
                     raise InvalidSQLStatementError(
                         f"Parameter placeholder {expression.index + 1} is not bound"
                     )
-                resolved_row.append(expression.value)
+                if isinstance(expression, BoundParameterExpression):
+                    resolved_row.append(expression)
+                else:
+                    resolved_row.append(expression.value)
             rows.append(tuple(resolved_row))
         return rows
 

@@ -24,4 +24,16 @@ class PlaceholderExpression:
     source_position: int = field(compare=False)
 
 
-ScalarExpression = LiteralExpression | PlaceholderExpression
+@dataclass(frozen=True, slots=True)
+class BoundParameterExpression:
+    """A validated parameter bound to one positional placeholder."""
+
+    value: ScalarValue
+    index: int
+    source_position: int = field(compare=False)
+
+
+ScalarExpression = (
+    LiteralExpression | PlaceholderExpression | BoundParameterExpression
+)
+ExecutionValue = ScalarValue | BoundParameterExpression

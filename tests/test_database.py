@@ -4,7 +4,8 @@ import pytest
 
 from coredb.database import Database
 from coredb.exceptions import (IntegrityError, InvalidSQLStatementError,
-                               SQLParserError, UnsupportedSQLOperationError)
+                               ParameterBindingError, SQLParserError,
+                               UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition, CommitTransactionQuery, CreateIndexQuery, CreateTableQuery,
                                   DeleteQuery, DropIndexQuery, DropTableQuery, InsertQuery, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
@@ -70,8 +71,8 @@ def test_insert_token_parser_supports_multiple_rows_and_quoted_identifiers(db):
 
 def test_insert_rejects_unbound_placeholder_without_mutation(db):
     with pytest.raises(
-        InvalidSQLStatementError,
-        match="Parameter placeholder 1 is not bound",
+        ParameterBindingError,
+        match="expects 1 parameter but 0 were provided",
     ):
         db.execute("INSERT INTO users VALUES (?, 'Jane', 'jane@example.com')")
 
