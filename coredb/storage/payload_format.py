@@ -2,17 +2,32 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from collections.abc import Mapping
+from copy import deepcopy
+from datetime import datetime
+import re
 from typing import Callable
 
 from ..exceptions import CorruptionError, UnsupportedDatabaseVersionError
 
 
 LEGACY_PAYLOAD_VERSION = 0
-CURRENT_PAYLOAD_VERSION = 1
+CURRENT_PAYLOAD_VERSION = 2
 PAYLOAD_VERSION_FIELD = "payload_version"
 PayloadMigration = Callable[[dict], dict]
+
+_MIGRATION_AUDIT_FIELDS = {
+    "migration_id",
+    "source_version",
+    "target_version",
+    "source_revision",
+    "target_revision",
+    "migrated_at",
+    "rollback_backup",
+    "rollback_sha256",
+}
+_LOWER_HEX_32 = re.compile(r"[0-9a-f]{32}\Z")
+_LOWER_HEX_64 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def _migrate_v0_to_v1(state: dict) -> dict:
@@ -24,8 +39,16 @@ def _migrate_v0_to_v1(state: dict) -> dict:
     return state
 
 
+def _migrate_v1_to_v2(state: dict) -> dict:
+    """Add the append-only migration audit manifest introduced in v2."""
+    state.setdefault("migration_history", [])
+    state[PAYLOAD_VERSION_FIELD] = 2
+    return state
+
+
 PAYLOAD_MIGRATIONS: dict[int, PayloadMigration] = {
     0: _migrate_v0_to_v1,
+    1: _migrate_v1_to_v2,
 }
 
 
@@ -100,6 +123,7 @@ def _validate_candidate_shape(state: dict, file_path: str) -> None:
     _validate_tables(state, file_path)
     _validate_primary_keys(state, file_path)
     _validate_index_definitions(state, file_path)
+    _validate_migration_history(state, file_path)
 
 
 def _invalid(message: str, file_path: str) -> None:
@@ -204,3 +228,70 @@ def _validate_index_definitions(state: dict, file_path: str) -> None:
                 f"Index {index_name!r} references missing column {table_name}.{column_name}",
                 file_path,
             )
+
+
+def _validate_migration_history(state: dict, file_path: str) -> None:
+    history = state.get("migration_history")
+    if not isinstance(history, list):
+        _invalid("Database migration history must be a list", file_path)
+
+    migration_ids = set()
+    previous = None
+    for position, record in enumerate(history):
+        if not isinstance(record, dict) or set(record) != _MIGRATION_AUDIT_FIELDS:
+            _invalid(f"Invalid migration audit record at position {position}", file_path)
+
+        migration_id = record["migration_id"]
+        if (not isinstance(migration_id, str)
+                or not _LOWER_HEX_32.fullmatch(migration_id)
+                or migration_id in migration_ids):
+            _invalid(f"Invalid migration ID at position {position}", file_path)
+        migration_ids.add(migration_id)
+
+        source_version = record["source_version"]
+        target_version = record["target_version"]
+        if (type(source_version) is not int
+                or type(target_version) is not int
+                or source_version < LEGACY_PAYLOAD_VERSION
+                or target_version <= source_version
+                or target_version > CURRENT_PAYLOAD_VERSION):
+            _invalid(f"Invalid migration versions at position {position}", file_path)
+
+        source_revision = record["source_revision"]
+        target_revision = record["target_revision"]
+        if (type(source_revision) is not int
+                or source_revision < 0
+                or type(target_revision) is not int
+                or target_revision != source_revision + 1):
+            _invalid(f"Invalid migration revisions at position {position}", file_path)
+
+        migrated_at = record["migrated_at"]
+        try:
+            parsed_timestamp = datetime.fromisoformat(migrated_at)
+        except (TypeError, ValueError):
+            _invalid(f"Invalid migration timestamp at position {position}", file_path)
+        utc_offset = parsed_timestamp.utcoffset()
+        if utc_offset is None or utc_offset.total_seconds() != 0:
+            _invalid(f"Migration timestamp must use UTC at position {position}", file_path)
+
+        rollback_backup = record["rollback_backup"]
+        if (not isinstance(rollback_backup, str)
+                or not rollback_backup
+                or rollback_backup in {".", ".."}
+                or "/" in rollback_backup
+                or "\\" in rollback_backup):
+            _invalid(f"Invalid rollback backup at position {position}", file_path)
+
+        rollback_sha256 = record["rollback_sha256"]
+        if (not isinstance(rollback_sha256, str)
+                or not _LOWER_HEX_64.fullmatch(rollback_sha256)):
+            _invalid(f"Invalid rollback checksum at position {position}", file_path)
+
+        if previous is not None:
+            if (source_version != previous["target_version"]
+                    or source_revision != previous["target_revision"]):
+                _invalid(f"Unlinked migration audit record at position {position}", file_path)
+        previous = record
+
+    if previous is not None and previous["target_revision"] > state["revision"]:
+        _invalid("Migration history is ahead of the database revision", file_path)

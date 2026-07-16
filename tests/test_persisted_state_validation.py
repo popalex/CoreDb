@@ -30,6 +30,7 @@ def _valid_state() -> dict:
         "indexes": {},
         "index_names": {"email_idx": ["records", "email"]},
         "primary_keys": {"records": "id"},
+        "migration_history": [],
         "revision": 1,
     }
 
@@ -62,6 +63,48 @@ def _invalid_cases() -> list[tuple[str, dict]]:
 
 @pytest.mark.parametrize(("name", "state"), _invalid_cases(), ids=lambda value: value if isinstance(value, str) else None)
 def test_rejects_malformed_persisted_invariants(name: str, state: dict) -> None:
+    with pytest.raises(CorruptionError):
+        prepare_payload(state, f"{name}.db")
+
+
+def _audit_record() -> dict:
+    return {
+        "migration_id": "a" * 32,
+        "source_version": 0,
+        "target_version": CURRENT_PAYLOAD_VERSION,
+        "source_revision": 0,
+        "target_revision": 1,
+        "migrated_at": "2026-07-16T12:00:00+00:00",
+        "rollback_backup": "records.db.backup.20260716_120000_000000",
+        "rollback_sha256": "b" * 64,
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "mutate"),
+    [
+        ("non-list history", lambda state: state.update(migration_history={})),
+        ("missing audit field", lambda state: state["migration_history"][0].pop(
+            "migration_id")),
+        ("invalid audit ID", lambda state: state["migration_history"][0].update(
+            migration_id="not-a-uuid")),
+        ("invalid version edge", lambda state: state["migration_history"][0].update(
+            target_version=0)),
+        ("invalid revision edge", lambda state: state["migration_history"][0].update(
+            target_revision=2)),
+        ("non-UTC timestamp", lambda state: state["migration_history"][0].update(
+            migrated_at="2026-07-16T12:00:00+01:00")),
+        ("rollback path", lambda state: state["migration_history"][0].update(
+            rollback_backup="backups/records.db")),
+        ("invalid rollback hash", lambda state: state["migration_history"][0].update(
+            rollback_sha256="invalid")),
+    ],
+)
+def test_rejects_malformed_migration_audit_manifest(name, mutate) -> None:
+    state = _valid_state()
+    state["migration_history"] = [_audit_record()]
+    mutate(state)
+
     with pytest.raises(CorruptionError):
         prepare_payload(state, f"{name}.db")
 

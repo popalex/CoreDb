@@ -6,11 +6,14 @@ Includes cross-platform file locking for concurrent access protection.
 Includes checksum verification and automatic backup/recovery.
 """
 
+from datetime import datetime, timezone
+import hashlib
 import logging
 import os
 import tempfile
 import threading
 from typing import Optional
+import uuid
 
 import msgpack
 
@@ -85,6 +88,7 @@ class StorageEngine:
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        self.migration_history = []
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
         
@@ -167,6 +171,7 @@ class StorageEngine:
         self.indexes = {}
         self.index_names = {}
         self.primary_keys = {}
+        self.migration_history = []
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
     
@@ -231,6 +236,7 @@ class StorageEngine:
             self.tables = state.get('tables', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
+            self.migration_history = state['migration_history']
             self.revision = self._validate_revision(state.get('revision', 0))
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             self._loaded_payload_version = loaded_version
@@ -322,6 +328,9 @@ class StorageEngine:
             'indexes': {},
             'index_names': source.get('index_names', {}),
             'primary_keys': source.get('primary_keys', {}),
+            'migration_history': source.get(
+                'migration_history', self.migration_history
+            ),
             'revision': next_revision,
         }
         data = prepare_payload(data, self.filename)
@@ -382,12 +391,28 @@ class StorageEngine:
             backup = self.backup_manager.create_backup(self.filename)
             self.recovery_manager.validate_database_file(backup)
             original_revision = self.revision
+            with open(backup, "rb") as backup_file:
+                rollback_sha256 = hashlib.sha256(backup_file.read()).hexdigest()
+            migration_history = [
+                *self.migration_history,
+                {
+                    "migration_id": uuid.uuid4().hex,
+                    "source_version": persisted_version,
+                    "target_version": CURRENT_PAYLOAD_VERSION,
+                    "source_revision": original_revision,
+                    "target_revision": original_revision + 1,
+                    "migrated_at": datetime.now(timezone.utc).isoformat(),
+                    "rollback_backup": os.path.basename(backup),
+                    "rollback_sha256": rollback_sha256,
+                },
+            ]
             expected = {
                 PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
                 "tables": self.tables,
                 "indexes": {},
                 "index_names": self.index_names,
                 "primary_keys": self.primary_keys,
+                "migration_history": migration_history,
                 "revision": original_revision + 1,
             }
             expected = msgpack.unpackb(
@@ -396,13 +421,18 @@ class StorageEngine:
                 strict_map_key=False,
             )
             try:
-                self._save_to_file(self.get_state(), create_backup=False)
+                migration_state = {
+                    **self.get_state(),
+                    "migration_history": migration_history,
+                }
+                self._save_to_file(migration_state, create_backup=False)
                 reopened = self.recovery_manager.validate_database_file(self.filename)
                 if reopened != expected:
                     raise CorruptionError(
                         "Migrated database did not reopen with the expected state",
                         file_path=self.filename,
                     )
+                self.migration_history = migration_history
             except Exception as migration_error:
                 try:
                     self.recovery_manager.restore_from_backup(
@@ -466,6 +496,7 @@ class StorageEngine:
             'indexes': self.indexes,
             'index_names': self.index_names,
             'primary_keys': self.primary_keys,
+            'migration_history': self.migration_history,
             'revision': self.revision,
         }
     
@@ -481,6 +512,9 @@ class StorageEngine:
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})
         self.primary_keys = state.get('primary_keys', {})
+        self.migration_history = state.get(
+            'migration_history', self.migration_history
+        )
         if 'revision' in state:
             self.revision = self._validate_revision(state['revision'])
 
