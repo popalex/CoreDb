@@ -12,12 +12,13 @@ best-effort basis; there is no response-time or long-term-support guarantee.
 | `main` / latest pre-alpha release | Best effort |
 | Older commits and releases | Not supported |
 
-Known limitations include parameterized binding being restricted to INSERT
-values and UPDATE assignments, an unversioned application payload format, and
-unbounded resource use when opening large or hostile database files. WHERE
-predicates, SELECT, DELETE, DDL, and identifiers must not be assembled from
-untrusted input. These limitations are documented publicly and must not be
-treated as security guarantees.
+Known limitations include an unversioned application payload format and
+unbounded resource use when opening large or hostile database files. Structural
+parameter binding covers INSERT values, UPDATE assignments, and WHERE values in
+SELECT, UPDATE, and DELETE. Placeholders cannot replace identifiers, joins,
+projections, ordering, or DDL; those parts must not be assembled from untrusted
+input. These limitations are documented publicly and must not be treated as
+security guarantees.
 
 ## Reporting a vulnerability
 

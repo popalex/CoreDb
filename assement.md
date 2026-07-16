@@ -50,17 +50,18 @@ and this status does not imply that the project is production-ready.
 | H4c — structural INSERT parameter binding | ✅ Done | `90db037`, `eba0653` | Exact arity/type validation, fresh bound ASTs, multi-row ordering, injection-shaped strings, value-free caches/default logs, and failure atomicity |
 | H4d — tokenized UPDATE assignments and structural SET binding | ✅ Done | `6e9f4fa`, `cd8a4ea` | Complex literals, quoted identifiers, exact arity, fresh ASTs, structural plans, value-free default logs, cache reuse, and failure atomicity |
 | H4e — token-stream WHERE expression parser | ✅ Done | `14ec9d6`, `9aabdae` | Precedence, grouping, NOT, comparisons, LIKE/IN/BETWEEN, typed and escaped literals, qualified identifiers, malformed input, and evaluator compatibility |
-| H4f — WHERE binding plus remaining statement migrations | ⏳ Open | — | Predicates do not yet accept parameters; SELECT, DELETE, and DDL still need full token/AST migration before accepting untrusted predicates or identifiers |
+| H4f — structural WHERE parameter binding | ✅ Done | `565ba94`, `0f5ce7e` | Source-ordered SELECT/UPDATE/DELETE predicate binding, complex operators, exact arity, injection-shaped strings, bound NULL provenance, value-free plans/default logs, cache reuse, and failure atomicity |
+| H4g — remaining statement migrations | ⏳ Open | — | SELECT, DELETE, and DDL still need full token/AST migration before accepting untrusted identifiers or statement structure |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
 
-Latest post-remediation verification: **870 tests passed, 1 platform-specific
+Latest post-remediation verification: **885 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
-WHERE parser are complete, but predicate binding, remaining statement
-migrations, mandatory-backup policy, format migrations, and the other open
-findings in this assessment remain production blockers.
+WHERE parser and binding are complete, but remaining statement migrations,
+mandatory-backup policy, format migrations, and the other open findings in
+this assessment remain production blockers.
 
 ## 2. Critical and high-priority issues
 
@@ -180,20 +181,19 @@ The current atomic rename protects against some partial writes but, without fsyn
 produces typed literal or positional-placeholder nodes, and structurally binds
 validated scalar parameters through `execute(sql, params)` without SQL text
 substitution. UPDATE assignment lists now use the same token, AST, and binding
-path. WHERE expressions now use a shared token-stream parser behind the
-evaluator's existing AST contract, but predicate placeholders are not yet
-bound. SELECT, DELETE, and DDL still need complete statement-level migration.
+path. WHERE expressions use a shared token-stream parser and bind predicate
+values for SELECT, UPDATE, and DELETE into an execution-specific AST so cached
+plans retain placeholder structure rather than call-specific values. SELECT,
+DELETE, and DDL still need complete statement-level migration for identifiers
+and other statement structure.
 
 - **Severity:** High
 - **Classification:** Confirmed correctness and security risk
 - **Files:** `coredb/database.py:186`, `coredb/sql_parser.py:35`, `coredb/sql_parser.py:242`
 - **Problems:**
 
-  - `execute()` accepts no parameters.
-  - INSERT splits values on commas without respecting quotes.
-  - UPDATE splits assignments on every `=` and comma.
-  - Whitespace normalization changes whitespace inside string literals.
-  - Escaping and embedded quotes/parentheses are not modeled.
+  - Remaining statement-level regex parsing cannot represent a complete,
+    consistently validated SQL grammar.
   - Unknown WHERE columns are silently accepted and return no rows.
   - `column = NULL` returns true for null rows, unlike SQL’s three-valued logic.
   - Several regexes are not end-anchored, allowing trailing garbage.
