@@ -349,7 +349,11 @@ class Database:
             elif isinstance(parsed, DropIndexQuery):
                 with self.transactions.statement_transaction():
                     current_state = self.transactions.get_current_state()
-                    result = self.index_manager.drop_index(parsed.index, current_state)
+                    result = self.index_manager.drop_index(
+                        parsed.index,
+                        current_state,
+                        expected_table_name=parsed.table,
+                    )
                 # Invalidate query cache on schema change
                 self.query_cache.invalidate_all()
             
