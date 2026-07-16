@@ -161,6 +161,14 @@ python -m pip install -e ".[test]"
 python -m pytest
 ```
 
+### Supported runtimes
+
+CoreDb requires Python 3.11–3.13. CI runs the complete suite on Linux with all
+three Python versions and on Windows with Python 3.12, including each operating
+system's native file-lock implementation. The persistence and locking support
+scope is local filesystems; network filesystems are outside the durability
+guarantee. macOS is not currently advertised as a tested operating system.
+
 ## Usage
 
 Here's an example of how to use CoreDb:
