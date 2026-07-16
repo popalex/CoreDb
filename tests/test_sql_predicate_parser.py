@@ -90,3 +90,17 @@ def test_rejects_malformed_or_trailing_input(
 def test_rejects_placeholders_until_binder_exists(parser: SQLPredicateParser) -> None:
     with pytest.raises(WhereClauseError, match="WHERE placeholders"):
         parser.parse("id = ?")
+
+
+def test_parses_ordered_placeholders_for_structural_binding(
+    parser: SQLPredicateParser,
+) -> None:
+    ast = parser.parse(
+        "id = ? AND score BETWEEN ? AND ?",
+        allow_placeholders=True,
+        placeholder_offset=2,
+    )
+
+    assert ast["left"]["right"].index == 2
+    assert ast["right"]["right"][0].index == 3
+    assert ast["right"]["right"][1].index == 4

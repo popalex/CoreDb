@@ -1,7 +1,7 @@
 import pytest
 
 from coredb.exceptions import ParameterBindingError, SQLParserError
-from coredb.query_objects import InsertQuery, SelectQuery, UpdateQuery
+from coredb.query_objects import DeleteQuery, InsertQuery, SelectQuery, UpdateQuery
 from coredb.sql_ast import (BoundParameterExpression, LiteralExpression,
                             PlaceholderExpression)
 from coredb.sql_binder import SQLBinder
@@ -60,6 +60,36 @@ def test_binds_update_assignments_into_fresh_ast(binder: SQLBinder) -> None:
     assert isinstance(bound.set_clause["score"], BoundParameterExpression)
     assert isinstance(query.set_clause["name"], PlaceholderExpression)
     assert isinstance(query.set_clause["score"], PlaceholderExpression)
+
+
+def test_binds_update_placeholders_in_statement_order(binder: SQLBinder) -> None:
+    query = SQLParser().parse(
+        "UPDATE items SET name=?, score=? WHERE id=? AND status IN (?, ?)"
+    )
+
+    bound = binder.bind(query, ("updated", 2.5, 7, "open", "held"))
+
+    assert bound.set_clause["name"].index == 0
+    assert bound.set_clause["score"].index == 1
+    assert bound.where_ast["left"]["right"].index == 2
+    assert [value.index for value in bound.where_ast["right"]["right"]] == [3, 4]
+
+
+def test_binds_select_and_delete_predicates(binder: SQLBinder) -> None:
+    select = SQLParser().parse(
+        "SELECT * FROM items WHERE id=? AND score BETWEEN ? AND ?"
+    )
+    delete = SQLParser().parse("DELETE FROM items WHERE status=?")
+
+    bound_select = binder.bind(select, (7, 1.5, 9.5))
+    bound_delete = binder.bind(delete, ("closed",))
+
+    assert isinstance(bound_select, SelectQuery)
+    assert bound_select.where_ast["left"]["right"].value == 7
+    assert bound_select.where_ast["right"]["right"][0].value == 1.5
+    assert bound_select.where_ast["right"]["right"][1].value == 9.5
+    assert isinstance(bound_delete, DeleteQuery)
+    assert bound_delete.where_ast["right"].value == "closed"
 
 
 @pytest.mark.parametrize(
@@ -128,14 +158,14 @@ def test_rejects_invalid_parameter_containers(
         binder.bind(query, params)  # type: ignore[arg-type]
 
 
-def test_rejects_parameters_for_unmigrated_statement_types(
+def test_rejects_parameters_without_select_placeholders(
     binder: SQLBinder,
 ) -> None:
     query = SelectQuery("items", ["*"])
 
     with pytest.raises(
         ParameterBindingError,
-        match="not supported for SELECT statements yet",
+        match="SELECT statement expects 0 parameters but 1 was provided",
     ):
         binder.bind(query, (1,))
 

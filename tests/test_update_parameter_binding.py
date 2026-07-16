@@ -3,7 +3,6 @@ import logging
 import pytest
 
 from coredb import Database, ParameterBindingError
-from coredb.exceptions import InvalidSQLStatementError
 from coredb.sql_ast import PlaceholderExpression
 
 
@@ -85,12 +84,17 @@ def test_update_binding_failure_is_atomic(db: Database) -> None:
     ]
 
 
-def test_update_where_placeholder_is_explicitly_rejected(db: Database) -> None:
-    with pytest.raises(
-        InvalidSQLStatementError,
-        match="WHERE placeholders are not supported yet",
-    ):
-        db.execute("UPDATE records SET name=? WHERE id=?", ("updated", 1))
+def test_update_binds_set_and_where_in_statement_order(db: Database) -> None:
+    result = db.execute(
+        "UPDATE records SET name=?, score=? WHERE id=?",
+        ("updated", 8.5, 2),
+    )
+
+    assert result.rows_affected == 1
+    assert db.execute("SELECT id, name, score FROM records ORDER BY id") == [
+        (1, "first", 1.0),
+        (2, "updated", 8.5),
+    ]
 
 
 def test_cached_update_template_does_not_retain_values(db: Database) -> None:
