@@ -81,8 +81,9 @@ and this status does not imply that the project is production-ready.
 | Exact finite numeric conversion from section 14 | ✅ Done | `59710b8`, `9d1c8cd` | Fractional-to-integer truncation, NaN/infinity storage and boolean coercion, and float overflow are rejected through project exceptions; exact integral floats remain supported, failed DML is atomic, and persisted non-finite floats fail invariant validation |
 | Installed package artifact gate from section 16 | ✅ Done | `a3f0271`, `a7fd6d4` | CI builds exactly one wheel and sdist, installs the wheel into a clean environment, imports outside the checkout, verifies distribution/import versions and bundled configuration, and runs parameterized persistence/reopen smoke coverage |
 | Stale Docker automation from section 16 | ✅ Done | `f93b565` | Removed the always-green checkout-only Docker job and the Docker Dependabot ecosystem that had no Dockerfile or container manifest; remaining CI checks correspond to real source, package, and security gates |
+| Bounded join intermediates from section 10 | ✅ Done | `7c334fb`, `62a395c` | A configurable positive row ceiling rejects oversized Cartesian products before allocation and bounds every optimized join strategy through one typed public failure; exact-boundary, strategy, configuration-precedence, and read-only failure semantics are covered |
 
-Latest post-remediation verification: **1109 tests passed, 1 platform-specific
+Latest post-remediation verification: **1121 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -107,7 +108,10 @@ without breaking the legacy storage-layer import names. Null conversion now
 requires an actual null value rather than a null-shaped string. Numeric
 conversion now requires exact integers and finite floating-point values.
 Built distributions are now installed and exercised independently of the source
-checkout on every pull request and main-branch build.
+checkout on every pull request and main-branch build. Join intermediate
+materialization now has a configurable row ceiling shared by nested-loop, hash,
+sort-merge, and indexed strategies; known oversized Cartesian products fail
+before allocation.
 
 ## 2. Critical and high-priority issues
 
