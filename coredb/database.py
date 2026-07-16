@@ -7,6 +7,7 @@ delegating to specialized managers and executors for different operations.
 
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from coredb.config import (
@@ -27,6 +28,8 @@ from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   InsertQuery,
                                   RollbackTransactionQuery, SelectQuery, UpdateQuery)
 from coredb.query_plan import SelectPlan, InsertPlan, UpdatePlan, DeletePlan
+from coredb.sql_ast import ScalarValue
+from coredb.sql_binder import SQLBinder
 from coredb.sql_parser import SQLParser
 from coredb.storage import StorageEngine
 from coredb.transactions import TransactionManager
@@ -136,6 +139,7 @@ class Database:
         
         # SQL Parser
         self.parser = SQLParser()
+        self.binder = SQLBinder()
         
         # Query optimization components
         self.query_planner = QueryPlanner(self.type_system, self.index_manager)
@@ -183,12 +187,17 @@ class Database:
     
     # Main execution interface
     
-    def execute(self, query: str) -> Any:
+    def execute(
+        self,
+        query: str,
+        params: Sequence[ScalarValue] = (),
+    ) -> Any:
         """
         Parse and execute a SQL query.
         
         Args:
             query: SQL query string
+            params: Scalar values bound to positional placeholders
             
         Returns:
             Query result (varies by operation type)
@@ -205,6 +214,9 @@ class Database:
             parsed = self.parser.parse(query)
             if not parsed:
                 raise InvalidSQLStatementError("Failed to parse SQL query", sql=query)
+
+            unbound = parsed
+            parsed = self.binder.bind(unbound, params)
             
             # Validate schema before execution (improves error messages)
             self.schema_validator.validate_query(parsed, original_sql=query)
@@ -219,7 +231,7 @@ class Database:
                 if plan is None:
                     # Generate new plan
                     schema_state = self.transactions.get_current_state()
-                    plan = self.query_planner.plan(parsed, schema_state)
+                    plan = self.query_planner.plan(unbound, schema_state)
                     self.query_cache.put(query, plan)
                     logger.debug(f"Generated and cached new query plan for: {query[:50]}...")
             
@@ -235,7 +247,7 @@ class Database:
                 result = self.dml_executor.insert(
                     parsed.table,
                     parsed.columns,
-                    parsed.literal_values(),
+                    parsed.execution_values(),
                     plan=plan,
                 )
             
