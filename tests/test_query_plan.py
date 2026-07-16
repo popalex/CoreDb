@@ -467,20 +467,21 @@ def test_parse_cache_hit_for_identical_sql():
     assert query1 == query2
 
 
-def test_parse_cache_hit_for_equivalent_sql():
-    """Test parser cache matches SQL with different whitespace."""
+def test_tokenized_select_cache_preserves_exact_statement_text():
+    """Tokenized statements do not normalize potentially literal whitespace."""
     parser = SQLParser()
     
     sql1 = "SELECT * FROM users WHERE id = 1"
     sql2 = "SELECT   *   FROM   users   WHERE   id   =   1"
     
-    # Both should normalize to same cache key
     query1 = parser.parse(sql1)
     query2 = parser.parse(sql2)
     
     stats = parser.cache_stats()
-    assert stats['hits'] >= 1  # Second parse should be a hit
-    assert query1 == query2
+    assert stats['hits'] == 0
+    assert stats['misses'] == 2
+    assert query1 is not query2
+    assert query1.where_ast == query2.where_ast
 
 
 def test_parse_cache_miss_for_different_sql():

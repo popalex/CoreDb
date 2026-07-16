@@ -3,6 +3,7 @@ import logging
 import pytest
 
 from coredb import Database, ParameterBindingError
+from coredb.exceptions import InvalidSQLStatementError
 from coredb.sql_ast import BoundParameterExpression, PlaceholderExpression
 
 
@@ -95,8 +96,8 @@ def test_where_parameter_count_mismatch_is_atomic(
 
 def test_parameters_cannot_replace_identifiers(db: Database) -> None:
     with pytest.raises(
-        ParameterBindingError,
-        match="SELECT statement expects 0 parameters",
+        InvalidSQLStatementError,
+        match="Expected column name",
     ):
         db.execute("SELECT ? FROM records", ("name",))
 
