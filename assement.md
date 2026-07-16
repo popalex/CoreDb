@@ -78,8 +78,9 @@ and this status does not imply that the project is production-ready.
 | Plan/parser/WHERE cache literal retention from section 7 | ✅ Done | `e03d5cb`, `8c49443` | Parsed queries admit only value-free structures, plan caches reject literal-bearing predicates and use opaque full SHA-256 keys, raw direct-API WHERE clauses are not retained, and parameterized template reuse remains covered |
 | Unified lock exception hierarchy from section 13 | ✅ Done | `a025cc7`, `e161c5b` | Public `DatabaseLockError`/`DatabaseLockTimeoutError` now back the legacy storage names by identity, remain catch-compatible with formatted filename/timeout metadata, and distinguish immediate non-blocking failure from elapsed timeout |
 | Null-shaped string conversion from section 14 | ✅ Done | `809af90`, `5ac6bd5` | Quoted SQL, direct, and bound `"NULL"` strings remain exact data distinct from actual null; literal/bound updates, predicates, constraints, incompatible numeric casts, and reopen durability are covered |
+| Exact finite numeric conversion from section 14 | ✅ Done | `59710b8`, `9d1c8cd` | Fractional-to-integer truncation, NaN/infinity storage and boolean coercion, and float overflow are rejected through project exceptions; exact integral floats remain supported, failed DML is atomic, and persisted non-finite floats fail invariant validation |
 
-Latest post-remediation verification: **1093 tests passed, 1 platform-specific
+Latest post-remediation verification: **1109 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -101,7 +102,8 @@ now pinned by immutable commit and protected by a repository-wide workflow guard
 SQL caches no longer retain submitted literal or bound values; safe parameterized
 templates remain reusable. Lock failures now use one public exception hierarchy
 without breaking the legacy storage-layer import names. Null conversion now
-requires an actual null value rather than a null-shaped string.
+requires an actual null value rather than a null-shaped string. Numeric
+conversion now requires exact integers and finite floating-point values.
 
 ## 2. Critical and high-priority issues
 

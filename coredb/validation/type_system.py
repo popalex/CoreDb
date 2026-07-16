@@ -5,6 +5,7 @@ Handles type casting, conversion, and validation across the database.
 """
 
 import logging
+import math
 from typing import Any, Dict
 
 from ..exceptions import InvalidSQLStatementError
@@ -76,7 +77,13 @@ class TypeSystem:
                 # Handle empty string
                 if isinstance(value, str) and value == '':
                     raise ValueError("Empty string cannot be converted to int")
-                return int(value)
+                converted = int(value)
+                if (
+                    not isinstance(value, (str, bool))
+                    and converted != value
+                ):
+                    raise ValueError("Lossy integer conversion")
+                return converted
                 
             elif target_type == 'float':
                 # Handle boolean to float conversion
@@ -85,13 +92,18 @@ class TypeSystem:
                 # Handle empty string
                 if isinstance(value, str) and value == '':
                     raise ValueError("Empty string cannot be converted to float")
-                return float(value)
+                converted = float(value)
+                if not math.isfinite(converted):
+                    raise ValueError("Non-finite float")
+                return converted
                 
             elif target_type == 'bool':
                 # Handle various boolean representations
                 if isinstance(value, bool):
                     return value
                 if isinstance(value, (int, float)):
+                    if isinstance(value, float) and not math.isfinite(value):
+                        raise ValueError("Non-finite boolean input")
                     return bool(value)
                 if isinstance(value, str):
                     value_lower = value.lower()
@@ -111,7 +123,7 @@ class TypeSystem:
             else:
                 raise InvalidSQLStatementError(f"Unsupported type: {target_type}")
                 
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, OverflowError) as e:
             conversion_detail = (
                 "Empty string; cannot" if value == "" else "Cannot"
             )
