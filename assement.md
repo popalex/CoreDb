@@ -93,9 +93,11 @@ and this status does not imply that the project is production-ready.
 | One-to-one index name/catalog identity from sections 6/17 | ✅ Done | `fa90bf4`, `f5ad132`, `91274bf`, `ee8ec5f` | New index names and `(table, column)` targets are unique and SQL DROP qualifiers are enforced without mutation; historical shared aliases retain physical data until the last drop, dangling aliases remain removable, and SQL/direct, cache, transaction, reopen, and repair paths are covered |
 | Table DDL existence guards from section 6 | ✅ Done | `08aef9a`, `9297a4f`, `c76788b`, `879423f` | Tokenized `CREATE TABLE IF NOT EXISTS` and `DROP TABLE IF EXISTS` expose explicit created/dropped flags; guarded no-ops preserve files, revisions, transaction depth, and plan caches, while success, strict defaults, direct APIs, rollback, commit, and reopen are covered |
 | Index DDL existence guards from section 6 | ✅ Done | `5e93145`, `07401de`, `ba9ec10`, `ae5a7cc` | Tokenized `CREATE INDEX IF NOT EXISTS` and `DROP INDEX IF EXISTS` expose explicit created/dropped flags with exact-identity semantics; no-ops preserve files, revisions, transaction depth, and plan caches, while conflicts, wrong-table qualifiers, strict defaults, direct APIs, rollback, commit, and reopen are covered |
+| Enforced line-coverage CI floor from sections 15/16 | ✅ Done | `d95b768`, `e9153a9` | A dedicated Linux/Python 3.12 job measures the complete suite against only the `coredb` package and fails below the measured 89% floor; repository contracts pin the source scope, threshold, precision, runtime, dependency, commands, and required-gate behavior |
 
-Latest post-remediation verification: **1239 tests passed, 1 platform-specific
-test skipped**. The auto-recovery integration tests now run. The quote-aware
+Latest post-remediation verification: **1240 tests passed, 1 platform-specific
+test skipped, with 89.03% line coverage (4,342/4,877 statements)**. The
+auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
 complete. The payload has an explicit compatibility gate, ordered
@@ -142,6 +144,7 @@ be removed without prematurely deleting their shared index data. Table DDL now
 supports explicit existence guards whose no-op paths cause no persistence,
 revision, transaction, or cache side effects. Secondary-index DDL now has the
 same guarded no-op contract without hiding catalog identity conflicts.
+The complete suite now has a required 89% `coredb` line-coverage floor in CI.
 
 ## 2. Critical and high-priority issues
 
