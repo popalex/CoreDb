@@ -4,7 +4,11 @@ Tests for BackupManager - Automatic database backups with retention policy.
 
 import os
 import tempfile
+from datetime import datetime
+from pathlib import Path
+
 import pytest
+import coredb.storage.backup_manager as backup_module
 from coredb.storage.backup_manager import BackupManager
 from coredb.storage.file_lock import FileLock, FileLockTimeoutError
 from coredb.exceptions import BackupError
@@ -40,7 +44,7 @@ class TestBackupManager:
         backup_file = self.manager.create_backup(db_file)
         
         assert os.path.exists(backup_file)
-        assert backup_file.startswith(db_file + ".backup.")
+        assert backup_file.startswith(str(Path(db_file).resolve()) + ".backup.")
         
         with open(backup_file, 'rb') as f:
             backup_content = f.read()
@@ -63,6 +67,28 @@ class TestBackupManager:
         assert os.path.exists(backup1)
         assert os.path.exists(backup2)
         assert backup1 != backup2
+
+    def test_repeated_clock_tick_still_creates_unique_backups(self, monkeypatch):
+        """Coarse platform clocks must not overwrite rapid backups."""
+        fixed_time = datetime(2026, 7, 16, 12, 0, 0)
+
+        class FrozenDateTime:
+            @classmethod
+            def now(cls):
+                return fixed_time
+
+        monkeypatch.setattr(backup_module, "datetime", FrozenDateTime)
+        db_file = self._create_test_file()
+
+        backups = [self.manager.create_backup(db_file) for _ in range(3)]
+
+        assert len(set(backups)) == 3
+        assert [Path(path).name.rsplit("_", 1)[-1] for path in backups] == [
+            "000000",
+            "000001",
+            "000002",
+        ]
+        assert self.manager.list_backups(db_file) == list(reversed(backups))
     
     def test_create_backup_preserves_content(self):
         """Test backup preserves exact file content."""

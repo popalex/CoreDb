@@ -190,7 +190,7 @@ class TestFileLock:
             with pytest.raises(FileLockTimeoutError) as exc_info:
                 lock2.acquire()
             
-            assert exc_info.value.filename == temp_file
+            assert exc_info.value.filename == os.path.realpath(os.path.abspath(temp_file))
             assert exc_info.value.timeout == 0.2
         finally:
             lock1.release()
