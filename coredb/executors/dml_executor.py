@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from ..config import DEFAULT_DML_MAX_BATCH_SIZE
 from ..exceptions import InvalidSQLStatementError
+from ..sql_diagnostics import sql_fingerprint
 from ..result import InsertResult, UpdateResult, DeleteResult
 from .base_executor import BaseExecutor
 
@@ -375,7 +376,11 @@ class DMLExecutor(BaseExecutor):
         Returns:
             DeleteResult with rows_affected count
         """
-        logger.debug(f"Deleting rows from table {table} with WHERE clause: {where_clause}")
+        logger.debug(
+            "Deleting rows from table %s [where_fingerprint=%s]",
+            table,
+            sql_fingerprint(where_clause or ""),
+        )
 
         current_state = self.get_current_state()
 

@@ -141,4 +141,5 @@ def test_default_update_logging_excludes_bound_values(
         if getattr(record, "query_operation", None) == "UPDATE"
         and getattr(record, "query_status", None) == "success"
     ]
-    assert timing_records[-1].query_preview == sql
+    assert timing_records[-1].query_preview is None
+    assert len(timing_records[-1].query_fingerprint) == 16

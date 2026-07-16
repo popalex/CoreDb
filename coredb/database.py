@@ -14,7 +14,7 @@ from coredb.config import (
     CoreDbConfig,
     DEFAULT_CONFIG,
 )
-from coredb.exceptions import InvalidSQLStatementError, SQLParserError
+from coredb.exceptions import InvalidSQLStatementError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.query_cache import QueryPlanCache
@@ -30,6 +30,7 @@ from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
 from coredb.query_plan import SelectPlan, InsertPlan, UpdatePlan, DeletePlan
 from coredb.sql_ast import ScalarValue
 from coredb.sql_binder import SQLBinder
+from coredb.sql_diagnostics import sql_fingerprint
 from coredb.sql_parser import SQLParser
 from coredb.storage import StorageEngine
 from coredb.transactions import TransactionManager
@@ -75,7 +76,7 @@ class Database:
         
         Args:
             filename: Path to database file
-            log_values: Whether to log values during insert operations
+            log_values: Whether to include SQL text and DML values in logs
             lock_timeout: Maximum time to wait for file lock in seconds (default 30.0)
             use_locking: Whether to use file locking for concurrent access protection (default True)
             enable_backups: Create backups before writes (default True)
@@ -118,6 +119,7 @@ class Database:
             if dml_max_batch_size is not None
             else base_config.dml_max_batch_size
         )
+        self.log_values = log_values
         
         # Core components
         self.storage = StorageEngine(
@@ -206,20 +208,19 @@ class Database:
             InvalidSQLStatementError: If query is invalid or unsupported
         """
         self.transactions.assert_owner()
-        logger.debug(f"Executing SQL query: {query}")
         start_time = time.perf_counter()
         parsed = None
         
         try:
             parsed = self.parser.parse(query)
             if not parsed:
-                raise InvalidSQLStatementError("Failed to parse SQL query", sql=query)
+                raise InvalidSQLStatementError("Failed to parse SQL query")
 
             unbound = parsed
             parsed = self.binder.bind(unbound, params)
             
             # Validate schema before execution (improves error messages)
-            self.schema_validator.validate_query(parsed, original_sql=query)
+            self.schema_validator.validate_query(parsed)
             
             # Check if query can use cached plan
             use_plan_cache = isinstance(parsed, (SelectQuery, InsertQuery, UpdateQuery, DeleteQuery))
@@ -233,7 +234,10 @@ class Database:
                     schema_state = self.transactions.get_current_state()
                     plan = self.query_planner.plan(unbound, schema_state)
                     self.query_cache.put(query, plan)
-                    logger.debug(f"Generated and cached new query plan for: {query[:50]}...")
+                    logger.debug(
+                        "Generated and cached query plan [fingerprint=%s]",
+                        sql_fingerprint(query),
+                    )
             
             # Route to appropriate executor
             if isinstance(parsed, SelectQuery):
@@ -308,21 +312,16 @@ class Database:
                 result = self._explain_query(parsed)
             
             else:
-                raise InvalidSQLStatementError("Unsupported SQL command", sql=query)
+                raise InvalidSQLStatementError("Unsupported SQL command")
 
             self._log_query_execution(query, parsed, start_time, success=True)
             return result
                 
         except Exception as exc:
-            error_to_raise = exc
-            if isinstance(exc, SQLParserError) and exc.sql is None:
-                error_to_raise = exc.with_sql(query)
-
-            self._log_query_execution(query, parsed, start_time, success=False, error=error_to_raise)
-
-            if error_to_raise is exc:
-                raise
-            raise error_to_raise from exc
+            self._log_query_execution(
+                query, parsed, start_time, success=False, error=exc
+            )
+            raise
 
     def _log_query_execution(
         self,
@@ -336,18 +335,21 @@ class Database:
         duration_ms = (time.perf_counter() - start_time) * 1000
         operation = self._get_query_operation(query, parsed_query)
         status = 'success' if success else 'error'
-        query_preview = self._query_preview(query)
+        fingerprint = sql_fingerprint(query)
+        query_preview = self._query_preview(query) if self.log_values else None
 
         logger.debug(
-            "SQL query completed [status=%s operation=%s duration_ms=%.3f sql=%s]",
+            "SQL query completed [status=%s operation=%s duration_ms=%.3f "
+            "fingerprint=%s]",
             status,
             operation,
             duration_ms,
-            query_preview,
+            fingerprint,
             extra={
                 'query_status': status,
                 'query_operation': operation,
                 'query_duration_ms': duration_ms,
+                'query_fingerprint': fingerprint,
                 'query_preview': query_preview,
                 'query_in_transaction': self.transactions.is_in_transaction(),
                 'query_error_type': type(error).__name__ if error else None,

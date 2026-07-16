@@ -11,6 +11,7 @@ from typing import Optional
 
 from coredb.config import DEFAULT_QUERY_CACHE_SIZE
 from coredb.query_plan import QueryPlan
+from coredb.sql_diagnostics import sql_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -59,11 +60,17 @@ class QueryPlanCache:
         if cache_key in self._cache:
             self._hits += 1
             self._cache.move_to_end(cache_key)
-            logger.debug(f"Query plan cache HIT for: {normalized[:50]}...")
+            logger.debug(
+                "Query plan cache HIT [fingerprint=%s]",
+                sql_fingerprint(normalized),
+            )
             return self._cache[cache_key]
         
         self._misses += 1
-        logger.debug(f"Query plan cache MISS for: {normalized[:50]}...")
+        logger.debug(
+            "Query plan cache MISS [fingerprint=%s]",
+            sql_fingerprint(normalized),
+        )
         return None
     
     def put(self, sql: str, plan: QueryPlan) -> None:
@@ -83,7 +90,10 @@ class QueryPlanCache:
         if len(self._cache) > self._max_size:
             evicted_key = next(iter(self._cache))
             self._cache.popitem(last=False)
-            logger.debug(f"Evicted plan from cache (LRU): {evicted_key[0][:40]}...")
+            logger.debug(
+                "Evicted query plan from cache (LRU) [fingerprint=%s]",
+                sql_fingerprint(evicted_key[0]),
+            )
     
     def invalidate_all(self) -> None:
         """

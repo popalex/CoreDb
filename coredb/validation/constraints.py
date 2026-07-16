@@ -57,7 +57,9 @@ class ConstraintValidator:
                 if row is not existing_row  # Exclude current row for updates
             ]
             if value in existing_values:
-                raise IntegrityError(f"UNIQUE constraint violated for column {column}: value '{value}' already exists")
+                raise IntegrityError(
+                    f"UNIQUE constraint violated for column {column}"
+                )
     
     def validate_primary_key(self, table: str, pk_column: str, pk_value: Any,
                            current_state: dict, existing_row: dict = None) -> None:
@@ -83,7 +85,9 @@ class ConstraintValidator:
         ]
         
         if pk_value in existing_pk_values:
-            raise IntegrityError(f"Primary key violation: value '{pk_value}' already exists in column {pk_column}")
+            raise IntegrityError(
+                f"Primary key violation in column {pk_column}"
+            )
 
     def validate_table(self, table: str, current_state: dict) -> None:
         """Validate all row constraints against a complete candidate table."""
