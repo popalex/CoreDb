@@ -12,6 +12,7 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   Query, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
 from coredb.sql_ast import LiteralExpression, PlaceholderExpression
+from coredb.sql_predicate_parser import SQLPredicateParser
 from coredb.sql_token_parser import SQLTokenCursor
 from coredb.sql_tokenizer import SQLTokenKind, SQLTokenizer
 
@@ -40,7 +41,7 @@ class SQLParser:
         command_parts = stripped.split(None, 1)
         uses_token_parser = bool(
             command_parts
-            and command_parts[0].lower() in {"insert", "update"}
+            and command_parts[0].lower() in {"delete", "insert", "update"}
         )
 
         # Token-parsed statements retain exact whitespace and terminators so
@@ -425,13 +426,30 @@ class SQLParser:
 
 
     def _parse_delete(self, sql: str) -> DeleteQuery:
-        # Normalize whitespace
-        sql = re.sub(r'\s+', ' ', sql).strip()
+        cursor = SQLTokenCursor(self._tokenizer.tokenize(sql))
+        cursor.expect_keyword("DELETE")
+        cursor.expect_keyword("FROM")
+        table = self._parse_identifier(cursor, "table name")
 
-        match = re.match(r"delete from (\w+)( where (.+))?", sql, re.IGNORECASE)
-        if not match:
-            raise InvalidSQLStatementError("Invalid DELETE statement")
-        table = match.group(1)
-        where_clause = match.group(3)
-        # return ("delete", table, where_clause)
-        return DeleteQuery(table, where_clause)
+        where_clause = None
+        where_ast = None
+        if cursor.match(SQLTokenKind.KEYWORD, "WHERE") is not None:
+            if cursor.current.kind in {
+                SQLTokenKind.EOF,
+                SQLTokenKind.SEMICOLON,
+            }:
+                raise InvalidSQLStatementError("DELETE WHERE clause is empty")
+            where_start = cursor.current.position
+            while cursor.current.kind not in {
+                SQLTokenKind.EOF,
+                SQLTokenKind.SEMICOLON,
+            }:
+                cursor.advance()
+            where_clause = sql[where_start:cursor.current.position].strip()
+            where_ast = SQLPredicateParser().parse(
+                where_clause,
+                allow_placeholders=True,
+            )
+
+        cursor.finish_statement()
+        return DeleteQuery(table, where_clause, where_ast)

@@ -124,7 +124,7 @@ class SQLBinder:
         query: DeleteQuery,
         values: tuple[ScalarValue, ...],
     ) -> DeleteQuery:
-        where_ast = self._parse_where(query.where_clause)
+        where_ast = query.where_ast or self._parse_where(query.where_clause)
         placeholders = self._find_placeholders(where_ast)
         self._validate_placeholder_arity("DELETE", placeholders, values)
         if where_ast is None:
