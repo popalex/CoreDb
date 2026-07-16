@@ -446,7 +446,13 @@ class Database:
         """Insert rows into a table."""
         return self.dml_executor.insert(table, columns, values)
     
-    def insert_row(self, table: str, columns: List = None, values: List = [], save: bool = True):
+    def insert_row(
+        self,
+        table: str,
+        columns: Optional[List] = None,
+        values: Optional[List] = None,
+        save: bool = True,
+    ):
         """Insert a single row into a table."""
         return self.dml_executor.insert_row(table, columns, values, save)
     
