@@ -201,15 +201,15 @@ def test_plan_pre_compiles_like_patterns(populated_db):
 # ===== Test Category 2: Query Plan Cache =====
 
 def test_cache_hit_for_identical_sql(populated_db):
-    """Test cache returns same plan for identical SQL."""
-    sql = "SELECT * FROM users WHERE id = 1"
+    """Test cache returns the same plan for an identical template."""
+    sql = "SELECT * FROM users WHERE id = ?"
     
     # First execution - cache miss
-    result1 = populated_db.execute(sql)
+    result1 = populated_db.execute(sql, (1,))
     stats1 = populated_db.query_cache.stats()
     
     # Second execution - cache hit
-    result2 = populated_db.execute(sql)
+    result2 = populated_db.execute(sql, (1,))
     stats2 = populated_db.query_cache.stats()
     
     assert stats2['hits'] == stats1['hits'] + 1
@@ -262,26 +262,26 @@ def test_cache_lru_eviction(db_path):
     db.execute("CREATE TABLE t (id int, val str)")
     db.execute("INSERT INTO t VALUES (1, 'a')")
     
-    # Fill cache with 3 queries
-    db.execute("SELECT * FROM t WHERE id = 1")
-    db.execute("SELECT * FROM t WHERE id = 2")
-    db.execute("SELECT * FROM t WHERE id = 3")
+    # Fill cache with 3 value-free queries
+    db.execute("SELECT * FROM t")
+    db.execute("SELECT id FROM t")
+    db.execute("SELECT val FROM t")
     
     cache_size = db.query_cache.stats()['size']
     assert cache_size == 3
     
     # Access first query again to make it recently used
-    db.execute("SELECT * FROM t WHERE id = 1")
+    db.execute("SELECT * FROM t")
     
-    # Add new query - should evict id=2 (least recently used)
-    db.execute("SELECT * FROM t WHERE id = 4")
+    # Add new query - should evict SELECT id (least recently used)
+    db.execute("SELECT id, val FROM t")
     
     # Cache should still be size 3
     assert db.query_cache.stats()['size'] == 3
     
     # Query 1 should be cached (hit)
     hits_before = db.query_cache.stats()['hits']
-    db.execute("SELECT * FROM t WHERE id = 1")
+    db.execute("SELECT * FROM t")
     assert db.query_cache.stats()['hits'] == hits_before + 1
 
 
@@ -421,8 +421,10 @@ def test_cache_stats_tracking(populated_db):
     assert 'hit_rate' in stats_initial
     
     # Execute queries and check stats
-    populated_db.execute("SELECT * FROM users WHERE id = 1")
-    populated_db.execute("SELECT * FROM users WHERE id = 1")  # This should be a hit
+    populated_db.execute("SELECT * FROM users WHERE id = ?", (1,))
+    populated_db.execute(
+        "SELECT * FROM users WHERE id = ?", (1,)
+    )  # This should be a hit
     
     stats_after = populated_db.query_cache.stats()
     assert stats_after['hits'] > stats_initial['hits']
@@ -433,8 +435,8 @@ def test_cache_stats_tracking(populated_db):
 def test_cache_clear(populated_db):
     """Test cache.clear() works correctly."""
     # Add some cached plans
-    populated_db.execute("SELECT * FROM users WHERE id = 1")
-    populated_db.execute("SELECT * FROM users WHERE id = 2")
+    populated_db.execute("SELECT id FROM users")
+    populated_db.execute("SELECT name FROM users")
     
     assert populated_db.query_cache.stats()['size'] > 0
     
@@ -453,7 +455,7 @@ def test_parse_cache_hit_for_identical_sql():
     """Test SQL parser cache returns cached result for identical SQL."""
     parser = SQLParser()
     
-    sql = "SELECT * FROM users WHERE id = 1"
+    sql = "SELECT * FROM users WHERE id = ?"
     
     # First parse - cache miss
     query1 = parser.parse(sql)
@@ -579,12 +581,12 @@ def test_delete_with_plan_produces_same_results(populated_db):
 
 
 def test_plan_reuse_across_repeated_queries(populated_db):
-    """Test plan is reused for repeated identical queries."""
-    sql = "SELECT * FROM users WHERE age > 25"
+    """Test plan is reused for a repeated parameterized template."""
+    sql = "SELECT * FROM users WHERE age > ?"
     
     # Execute multiple times
     for _ in range(5):
-        populated_db.execute(sql)
+        populated_db.execute(sql, (25,))
     
     stats = populated_db.query_cache.stats()
     # Should have 1 miss and 4 hits
@@ -594,10 +596,10 @@ def test_plan_reuse_across_repeated_queries(populated_db):
 
 def test_schema_change_invalidates_and_regenerates_plan(populated_db):
     """Test schema change invalidates cache and next query gets fresh plan."""
-    sql = "SELECT * FROM users WHERE id = 1"
+    sql = "SELECT * FROM users WHERE id = ?"
     
     # Execute and cache plan
-    populated_db.execute(sql)
+    populated_db.execute(sql, (1,))
     assert populated_db.query_cache.stats()['size'] > 0
     
     # Schema change
@@ -606,7 +608,7 @@ def test_schema_change_invalidates_and_regenerates_plan(populated_db):
     
     # Next execution should generate new plan
     misses_before = populated_db.query_cache.stats()['misses']
-    populated_db.execute(sql)
+    populated_db.execute(sql, (1,))
     misses_after = populated_db.query_cache.stats()['misses']
     
     assert misses_after == misses_before + 1
@@ -662,18 +664,19 @@ def test_performance_repeated_query_is_faster_with_cache(populated_db):
     """Test that repeated queries benefit from caching (benchmark)."""
     import time
     
-    sql = "SELECT * FROM users WHERE age > 25 AND name LIKE 'A%'"
+    sql = "SELECT * FROM users WHERE age > ? AND name LIKE ?"
+    params = (25, "A%")
     
     # First execution (cache miss)
     start = time.time()
     for _ in range(100):
-        populated_db.execute(sql)
+        populated_db.execute(sql, params)
     time_first = time.time() - start
     
     # Second batch (cache hits)
     start = time.time()
     for _ in range(100):
-        populated_db.execute(sql)
+        populated_db.execute(sql, params)
     time_second = time.time() - start
     
     # Second batch should be faster or equal (caching helps)
@@ -685,103 +688,28 @@ def test_performance_repeated_query_is_faster_with_cache(populated_db):
     assert stats['hit_rate'] > 0.5  # At least 50% hit rate
 
 
-# ===== Test Category 5: WHERE AST Cache =====
+# ===== Test Category 5: Value-free WHERE parsing =====
 
-def test_where_ast_cache_same_where_string():
-    """Test same WHERE string returns cached AST."""
-    evaluator = WhereClauseEvaluator(
-        table='test',
-        get_column_metadata_fn=lambda t, c: {'name': c, 'type': 'int'},
-        cast_value_fn=lambda v, t, c: v
-    )
-    
-    where = "age > 25 AND name = 'test'"
-    
-    # First parse - cache miss
-    ast1 = evaluator._get_or_parse_ast(where)
-    misses1 = WhereClauseEvaluator.ast_cache_stats()['misses']
-    
-    # Second parse - cache hit
-    ast2 = evaluator._get_or_parse_ast(where)
-    stats = WhereClauseEvaluator.ast_cache_stats()
-    
-    assert stats['hits'] >= 1
-    assert ast1 == ast2
-
-
-def test_where_ast_cache_different_strings():
-    """Test different WHERE strings cached independently."""
-    evaluator = WhereClauseEvaluator(
-        table='test',
-        get_column_metadata_fn=lambda t, c: {'name': c, 'type': 'int'},
-        cast_value_fn=lambda v, t, c: v
-    )
-    
-    where1 = "age > 25"
-    where2 = "age < 25"
-    
-    ast1 = evaluator._get_or_parse_ast(where1)
-    ast2 = evaluator._get_or_parse_ast(where2)
-    
-    assert ast1 != ast2
-    assert WhereClauseEvaluator.ast_cache_stats()['size'] >= 2
-
-
-def test_where_ast_cache_lru_eviction():
-    """Test WHERE AST cache LRU eviction works."""
-    # Clear cache and set small size
+def test_where_parser_does_not_retain_submitted_clause():
     WhereClauseEvaluator.clear_ast_cache()
-    WhereClauseEvaluator._ast_cache_max_size = 3
-    
     evaluator = WhereClauseEvaluator(
         table='test',
-        get_column_metadata_fn=lambda t, c: {'name': c, 'type': 'int'},
-        cast_value_fn=lambda v, t, c: v
+        get_column_metadata_fn=lambda t, c: {'name': c, 'type': 'str'},
+        cast_value_fn=lambda v, t, c: v,
     )
-    
-    # Fill cache
-    evaluator._get_or_parse_ast("col = 1")
-    evaluator._get_or_parse_ast("col = 2")
-    evaluator._get_or_parse_ast("col = 3")
-    
-    # Access first to make it recently used
-    evaluator._get_or_parse_ast("col = 1")
-    
-    # Add new - should evict col=2
-    evaluator._get_or_parse_ast("col = 4")
-    
-    # Reset max size
-    WhereClauseEvaluator._ast_cache_max_size = 256
+    secret = "synthetic-where-cache-secret"
+    where = f"name = '{secret}'"
 
-
-def test_where_ast_cache_shared_across_instances():
-    """Test WHERE AST cache is shared across evaluator instances."""
-    WhereClauseEvaluator.clear_ast_cache()
-    
-    evaluator1 = WhereClauseEvaluator(
-        table='test1',
-        get_column_metadata_fn=lambda t, c: {'name': c, 'type': 'int'},
-        cast_value_fn=lambda v, t, c: v
-    )
-    
-    evaluator2 = WhereClauseEvaluator(
-        table='test2',
-        get_column_metadata_fn=lambda t, c: {'name': c, 'type': 'int'},
-        cast_value_fn=lambda v, t, c: v
-    )
-    
-    where = "col = 1"
-    
-    # First instance parses
-    evaluator1._get_or_parse_ast(where)
+    first = evaluator._get_or_parse_ast(where)
     misses_after_first = WhereClauseEvaluator.ast_cache_stats()['misses']
-    
-    # Second instance should get cache hit
-    evaluator2._get_or_parse_ast(where)
+    second = evaluator._get_or_parse_ast(where)
     stats = WhereClauseEvaluator.ast_cache_stats()
-    
-    assert stats['hits'] >= 1
-    assert stats['misses'] == misses_after_first
+
+    assert first == second
+    assert stats['hits'] == 0
+    assert stats['misses'] == misses_after_first + 1
+    assert stats['size'] == 0
+    assert secret not in repr(WhereClauseEvaluator._ast_cache)
 
 
 # ===== Test Category 6: EXPLAIN Support =====
