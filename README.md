@@ -255,6 +255,19 @@ db = Database(
 )
 ```
 
+Configuration dictionaries and JSON files require all eight core keys shown
+above; the three resource-limit keys are optional and retain their built-in
+defaults when omitted. Unknown keys are rejected so misspellings cannot silently
+fall back to another setting.
+
+Boolean settings require JSON/Python booleans—strings such as `"false"` are not
+coerced. `lock_timeout` must be finite and non-negative. `backup_retention` and
+`query_cache_size` accept non-negative integers (zero means unlimited retention
+and a disabled plan cache, respectively); batch and resource ceilings require
+positive integers. Explicit constructor overrides use the same validation.
+CoreDb completes this validation before creating or opening a database or lock
+file.
+
 ## Corruption Detection
 
 CoreDb includes a comprehensive corruption detection and recovery system to ensure data integrity. This feature protects your database against file corruption, incomplete writes, and storage failures.
