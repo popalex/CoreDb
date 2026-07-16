@@ -26,6 +26,8 @@ from .file_lock import FileLock, FileLockError, FileLockTimeoutError
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
+from .payload_format import (CURRENT_PAYLOAD_VERSION, PAYLOAD_VERSION_FIELD,
+                             validate_payload_version)
 from ..exceptions import (
     ConcurrentWriteError,
     CorruptionError,
@@ -214,6 +216,12 @@ class StorageEngine:
             # contents are derived data and are rebuilt below from rows and
             # index_names rather than trusted from the file.
             state = msgpack.unpackb(data, raw=False, strict_map_key=False)
+            if not isinstance(state, dict):
+                raise CorruptionError(
+                    "Database payload must be a mapping",
+                    file_path=self.filename,
+                )
+            validate_payload_version(state, self.filename)
             self.tables = state.get('tables', {})
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
@@ -293,6 +301,7 @@ class StorageEngine:
         # Serialize to MessagePack
         source = state if state is not None else self.get_state()
         data = {
+            PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
             'tables': source.get('tables', {}),
             # Index contents are derived from rows and index_names.  Persisting
             # them duplicated data, coupled the format to row positions, and
@@ -419,6 +428,12 @@ class StorageEngine:
                 f"Cannot read database revision: {exc}",
                 file_path=self.filename,
             ) from exc
+        if not isinstance(state, dict):
+            raise CorruptionError(
+                "Database payload must be a mapping",
+                file_path=self.filename,
+            )
+        validate_payload_version(state, self.filename)
         return self._validate_revision(state.get('revision', 0))
 
     def _validate_revision(self, revision: object) -> int:

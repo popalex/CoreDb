@@ -5,7 +5,8 @@ CoreDb - An in-memory SQL database with MessagePack persistence.
 from coredb.config import CoreDbConfig
 from coredb.database import Database
 from coredb.exceptions import (ConcurrentWriteError, DatabaseOwnershipError,
-                               ParameterBindingError)
+                               ParameterBindingError,
+                               UnsupportedDatabaseVersionError)
 from coredb.result import QueryResult, InsertResult, UpdateResult, DeleteResult
 
 __version__ = '0.1.0'
@@ -21,4 +22,5 @@ __all__ = [
 	'ConcurrentWriteError',
 	'DatabaseOwnershipError',
 	'ParameterBindingError',
+	'UnsupportedDatabaseVersionError',
 ]
