@@ -158,6 +158,23 @@ class QueryExecutor(BaseExecutor):
             # If no join table, then the joined rows are the same as the main table
             joined_rows = rows
 
+        if (where and not join_table and plan and where_ast is not None
+                and plan.access_method == 'index_lookup'):
+            indexed_rows = self._rows_for_index_plan(
+                table,
+                rows,
+                current_state,
+                plan,
+                where_ast,
+            )
+            if indexed_rows is not None:
+                joined_rows = indexed_rows
+                logger.debug(
+                    "Executed planned index lookup on %s [predicate=%s]",
+                    plan.index_name,
+                    sql_fingerprint(where),
+                )
+
         # Apply WHERE clause filtering
         if where:
             if where_ast is not None:
@@ -365,7 +382,94 @@ class QueryExecutor(BaseExecutor):
         )
         return evaluator.evaluate(where, rows)
     
-    def _try_index_lookup(self, table: str, where: str, rows: List[dict], 
+    @classmethod
+    def _find_index_equality(
+        cls,
+        where_ast: dict[str, Any],
+        column: str,
+    ) -> Tuple[bool, Any]:
+        """Find the equality selected by the planner without retaining its value."""
+        if where_ast.get('op') == '=' and where_ast.get('left') == column:
+            return True, where_ast.get('right')
+        if where_ast.get('op') == 'AND':
+            for side in ('left', 'right'):
+                child = where_ast.get(side)
+                if isinstance(child, dict):
+                    found, value = cls._find_index_equality(child, column)
+                    if found:
+                        return True, value
+        return False, None
+
+    def _lookup_index_rows(
+        self,
+        table: str,
+        column: str,
+        lookup_value: Any,
+        rows: List[dict],
+        current_state: dict,
+    ) -> Optional[List[dict]]:
+        """Return index candidates, or ``None`` when the index is unusable."""
+        table_indexes = current_state.get('indexes', {}).get(table, {})
+        index = table_indexes.get(column)
+        if not isinstance(index, dict):
+            return None
+
+        row_indices = index.get(lookup_value, [])
+        if not isinstance(row_indices, list):
+            return None
+        if any(type(position) is not int for position in row_indices):
+            return None
+        if row_indices != sorted(set(row_indices)):
+            return None
+        if any(position < 0 or position >= len(rows) for position in row_indices):
+            return None
+
+        candidates = [rows[position] for position in row_indices]
+        if any(row.get(column) != lookup_value for row in candidates):
+            return None
+        return candidates
+
+    def _rows_for_index_plan(
+        self,
+        table: str,
+        rows: List[dict],
+        current_state: dict,
+        plan: 'SelectPlan',
+        where_ast: dict[str, Any],
+    ) -> Optional[List[dict]]:
+        """Execute a validated equality lookup selected by a ``SelectPlan``."""
+        column = plan.index_column
+        if not column or not plan.index_name:
+            return None
+
+        catalog_entry = current_state.get('index_names', {}).get(plan.index_name)
+        if not isinstance(catalog_entry, (list, tuple)):
+            return None
+        if tuple(catalog_entry) != (table, column):
+            return None
+
+        found, lookup_value = self._find_index_equality(where_ast, column)
+        if not found:
+            return None
+        column_meta = self.type_system.get_column_metadata(
+            table,
+            column,
+            current_state,
+        )
+        lookup_value = self.type_system.cast_value(
+            lookup_value,
+            column_meta['type'],
+            column,
+        )
+        return self._lookup_index_rows(
+            table,
+            column,
+            lookup_value,
+            rows,
+            current_state,
+        )
+
+    def _try_index_lookup(self, table: str, where: str, rows: List[dict],
                           current_state: dict) -> Optional[List[dict]]:
         """
         Try to use an index for a simple equality condition.
@@ -425,12 +529,13 @@ class QueryExecutor(BaseExecutor):
         if column_meta:
             lookup_value = self.type_system.cast_value(lookup_value, column_meta['type'], column)
         
-        # Use the index to get row indices
-        index = indexes[table][column]
-        row_indices = index.get(lookup_value, [])
-        
-        # Return the matching rows
-        return [rows[i] for i in row_indices if i < len(rows)]
+        return self._lookup_index_rows(
+            table,
+            column,
+            lookup_value,
+            rows,
+            current_state,
+        )
     
     def _apply_ordering(self, result: List[Tuple], columns: List[str], 
                        order_by: str, order_direction: str) -> List[Tuple]:

@@ -83,8 +83,9 @@ and this status does not imply that the project is production-ready.
 | Stale Docker automation from section 16 | ✅ Done | `f93b565` | Removed the always-green checkout-only Docker job and the Docker Dependabot ecosystem that had no Dockerfile or container manifest; remaining CI checks correspond to real source, package, and security gates |
 | Bounded join intermediates from section 10 | ✅ Done | `7c334fb`, `62a395c` | A configurable positive row ceiling rejects oversized Cartesian products before allocation and bounds every optimized join strategy through one typed public failure; exact-boundary, strategy, configuration-precedence, and read-only failure semantics are covered |
 | Canonical lock identities from section 9 | ✅ Done | `bf050e5`, `3d484e2` | Relative, user-expanded, absolute, and symlink database paths resolve to one storage and lock identity; alias contention, canonical diagnostics, symlink preservation, and reopen durability are covered |
+| Planned ordinary SELECT index access from sections 3/10 | ✅ Done | `429ee62`, `663144a` | Equality and indexed-AND plans reduce candidates before full predicate evaluation; cached bound values, no-match behavior, transactional overlays, stable row order, and malformed-index fallback are covered |
 
-Latest post-remediation verification: **1125 tests passed, 1 platform-specific
+Latest post-remediation verification: **1131 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -114,7 +115,9 @@ materialization now has a configurable row ceiling shared by nested-loop, hash,
 sort-merge, and indexed strategies; known oversized Cartesian products fail
 before allocation. File locks now canonicalize paths at the locking boundary so
 relative and symlink aliases cannot create independent lock files for the same
-database.
+database. Ordinary SELECT equality plans now execute their chosen index access
+before applying the complete predicate instead of reporting an optimization
+that still scanned the entire table.
 
 ## 2. Critical and high-priority issues
 
