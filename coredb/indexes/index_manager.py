@@ -160,6 +160,31 @@ class IndexManager:
         if not index_name:
             index_name = f"{table_name}_{column_name}_idx"
 
+        index_names = current_state.get('index_names', {})
+        if index_name in index_names:
+            raise InvalidSQLStatementError(
+                f"Index {index_name} already exists"
+            )
+
+        existing_name = next(
+            (
+                name
+                for name, definition in index_names.items()
+                if isinstance(definition, (list, tuple))
+                and tuple(definition) == (table_name, column_name)
+            ),
+            None,
+        )
+        physical_index_exists = column_name in current_state.get(
+            'indexes', {}
+        ).get(table_name, {})
+        if existing_name is not None or physical_index_exists:
+            detail = f" as {existing_name}" if existing_name is not None else ""
+            raise InvalidSQLStatementError(
+                f"Index on column {column_name} in table {table_name} "
+                f"already exists{detail}"
+            )
+
         # Create the index
         index = defaultdict(list)
 
