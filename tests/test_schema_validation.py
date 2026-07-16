@@ -196,26 +196,29 @@ class TestSchemaValidationDelete:
 
 
 class TestSchemaValidationErrorMessages:
-    """Test that error messages include original SQL for better debugging."""
+    """Test that schema errors retain detail without exposing SQL values."""
     
-    def test_error_includes_sql(self, db):
-        """Test that validation errors include the original SQL."""
+    def test_error_redacts_sql(self, db):
+        """Test that validation errors do not include the original SQL."""
         sql = "SELECT nonexistent FROM users WHERE id=1"
         with pytest.raises(InvalidSQLStatementError) as exc_info:
             db.execute(sql)
         
         error_message = str(exc_info.value)
-        assert sql in error_message
+        assert sql not in error_message
+        assert exc_info.value.sql is None
         assert "Column 'nonexistent' does not exist" in error_message
     
-    def test_table_not_found_includes_sql(self, db):
-        """Test table not found error includes SQL."""
+    def test_table_not_found_redacts_sql(self, db):
+        """Test table-not-found errors do not include SQL."""
         sql = "INSERT INTO nonexistent VALUES (1, 'test')"
         with pytest.raises(InvalidSQLStatementError) as exc_info:
             db.execute(sql)
         
         error_message = str(exc_info.value)
-        assert sql in error_message
+        assert sql not in error_message
+        assert "test" not in error_message
+        assert exc_info.value.sql is None
         assert "Table 'nonexistent' does not exist" in error_message
 
 

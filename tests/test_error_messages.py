@@ -93,7 +93,7 @@ class TestExceptionWithSQLContext:
 
 
 class TestDatabaseExecuteErrorMessages:
-    """Tests for error messages from Database.execute()."""
+    """Tests that Database.execute() does not attach raw SQL to errors."""
     
     def test_nonexistent_table_includes_sql(self, db):
         """Test error message for non-existent table includes SQL."""
@@ -104,8 +104,8 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "nonexistent_table" in str(error)
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_nonexistent_column_includes_sql(self, db):
         """Test error message for non-existent column includes SQL."""
@@ -117,8 +117,8 @@ class TestDatabaseExecuteErrorMessages:
         error = exc_info.value
         assert "nonexistent_column" in str(error)
         assert "does not exist" in str(error)
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_column_count_mismatch_includes_sql(self, db):
         """Test error message for column count mismatch includes SQL."""
@@ -129,8 +129,8 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "mismatch" in str(error).lower()
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_invalid_syntax_includes_sql(self, db):
         """Test error message for invalid syntax includes SQL."""
@@ -140,8 +140,8 @@ class TestDatabaseExecuteErrorMessages:
             db.execute(sql)
         
         error = exc_info.value
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_unsupported_operation_includes_sql(self, db):
         """Test error message for unsupported operation includes SQL."""
@@ -152,8 +152,8 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "TRUNCATE" in str(error).upper()
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_primary_key_violation_includes_sql(self, db):
         """Test error message for primary key violation includes SQL."""
@@ -167,8 +167,9 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "Primary key" in str(error) or "primary key" in str(error).lower()
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert "Jane" not in str(error)
+        assert error.sql is None
     
     def test_unique_constraint_violation_includes_sql(self, db):
         """Test error message for unique constraint violation includes SQL."""
@@ -182,8 +183,9 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "UNIQUE" in str(error) or "unique" in str(error).lower()
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert "test@example.com" not in str(error)
+        assert error.sql is None
     
     def test_not_null_violation_includes_sql(self, db):
         """Test error message for NOT NULL violation includes SQL."""
@@ -196,8 +198,9 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "NULL" in str(error)
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert "John" not in str(error)
+        assert error.sql is None
     
     def test_join_nonexistent_table_includes_sql(self, db):
         """Test error message for join with non-existent table includes SQL."""
@@ -208,12 +211,25 @@ class TestDatabaseExecuteErrorMessages:
         
         error = exc_info.value
         assert "nonexistent" in str(error)
-        assert sql in str(error)
-        assert error.sql == sql
+        assert sql not in str(error)
+        assert error.sql is None
+
+    def test_failed_type_conversion_redacts_rejected_value(self, db):
+        db.execute("CREATE TABLE typed_records (id int)")
+        secret = "sensitive-invalid-integer"
+        sql = f"INSERT INTO typed_records VALUES ('{secret}')"
+
+        with pytest.raises(InvalidSQLStatementError) as exc_info:
+            db.execute(sql)
+
+        error = exc_info.value
+        assert "Cannot convert" in str(error)
+        assert secret not in str(error)
+        assert error.sql is None
 
 
 class TestParserErrorMessages:
-    """Tests for error messages from the SQL parser."""
+    """Tests that parser failures keep position/detail without raw SQL."""
     
     def test_invalid_create_table_includes_sql(self, db):
         """Test parser error for invalid CREATE TABLE includes SQL."""
@@ -223,7 +239,8 @@ class TestParserErrorMessages:
             db.execute(sql)
         
         error = exc_info.value
-        assert sql in str(error)
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_invalid_insert_includes_sql(self, db):
         """Test parser error for invalid INSERT includes SQL."""
@@ -233,7 +250,8 @@ class TestParserErrorMessages:
             db.execute(sql)
         
         error = exc_info.value
-        assert sql in str(error)
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_invalid_select_includes_sql(self, db):
         """Test parser error for invalid SELECT includes SQL."""
@@ -243,7 +261,8 @@ class TestParserErrorMessages:
             db.execute(sql)
         
         error = exc_info.value
-        assert sql in str(error)
+        assert sql not in str(error)
+        assert error.sql is None
     
     def test_unsupported_data_type_includes_sql(self, db):
         """Test error for unsupported data type includes SQL."""
@@ -254,7 +273,8 @@ class TestParserErrorMessages:
         
         error = exc_info.value
         assert "bigint" in str(error).lower()
-        assert sql in str(error)
+        assert sql not in str(error)
+        assert error.sql is None
 
 
 class TestErrorMessageFormat:
