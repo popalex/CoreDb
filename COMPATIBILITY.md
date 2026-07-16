@@ -1,8 +1,8 @@
 # Compatibility and versioning policy
 
 This policy describes what users can rely on while CoreDb remains pre-alpha.
-It is intentionally conservative because the database payload does not yet have
-an application-level format version or migration framework.
+It is intentionally conservative because the database payload now has an
+application-level version gate but not yet an ordered migration framework.
 
 ## Release versioning
 
@@ -73,14 +73,15 @@ restricted type and column-constraint grammar.
 
 ## On-disk format compatibility
 
-The checksum envelope identifies the current MessagePack container, but the
-application payload has no independent format version or migration chain.
-Therefore:
+The checksum envelope identifies the MessagePack container. The application
+payload independently stores `payload_version`; current CoreDb writes version
+1, accepts legacy unversioned payloads as version 0, and rejects newer versions
+with `UnsupportedDatabaseVersionError` without automatic recovery or overwrite.
+There is not yet an ordered migration chain. Therefore:
 
-- database files are supported only with the exact CoreDb version that created
-  them;
+- payload versions 0 and 1 are readable by the current development line;
 - forward and backward compatibility between releases is not guaranteed;
-- backup restore verifies integrity, not release compatibility;
+- backup restore validates both integrity and supported payload version;
 - opening the only copy of a database with a different CoreDb version is
   unsupported.
 
