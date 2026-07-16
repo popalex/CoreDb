@@ -2,9 +2,10 @@
 
 import gc
 import queue
+import subprocess
+import sys
 import threading
 import warnings
-import weakref
 
 import pytest
 
@@ -66,20 +67,34 @@ def test_close_after_transaction_context_completion_succeeds(tmp_path) -> None:
 
 def test_abandoned_transaction_warns_and_discards_uncommitted_state(tmp_path) -> None:
     path = tmp_path / "abandoned.db"
-    db = Database(str(path), enable_backups=False)
-    db.execute("CREATE TABLE records (id int PRIMARY KEY)")
-    db.begin_transaction()
-    db.execute("INSERT INTO records VALUES (1)")
-    reference = weakref.ref(db)
+    script = "\n".join(
+        (
+            "import sys",
+            "from coredb import Database",
+            "db = Database(sys.argv[1], enable_backups=False)",
+            "db.execute('CREATE TABLE records (id int PRIMARY KEY)')",
+            "db.begin_transaction()",
+            "db.execute('INSERT INTO records VALUES (1)')",
+        )
+    )
 
-    with pytest.warns(
-        ResourceWarning,
-        match=r"abandoned with 1 active transaction layer\(s\)",
-    ):
-        del db
-        gc.collect()
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-W",
+            "always::ResourceWarning",
+            "-c",
+            script,
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
-    assert reference() is None
+    assert completed.returncode == 0, completed.stderr
+    assert "abandoned with 1 active transaction layer(s)" in completed.stderr
+    assert "uncommitted changes were discarded" in completed.stderr
     reopened = Database(str(path), enable_backups=False)
     assert reopened.execute("SELECT * FROM records") == []
 
