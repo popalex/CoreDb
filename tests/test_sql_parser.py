@@ -10,11 +10,23 @@ from coredb.query_objects import (BeginTransactionQuery, ColumnDefinition,
                                   UpdateQuery)
 from coredb.sql_ast import LiteralExpression, PlaceholderExpression
 from coredb.sql_parser import SQLParser
+from coredb.sql_predicate_parser import SQLPredicateParser
 
 
 @pytest.fixture
 def parser():
     return SQLParser()
+
+
+def select_query(*args) -> SelectQuery:
+    """Build the expected SELECT query including its derived predicate AST."""
+    query = SelectQuery(*args)
+    if query.where_clause:
+        query.where_ast = SQLPredicateParser().parse(
+            query.where_clause,
+            allow_placeholders=True,
+        )
+    return query
 
 def test_create_table(parser):
     sql = "CREATE TABLE users(id int, name str, email text)"
@@ -210,15 +222,15 @@ def test_insert_cache_does_not_alias_literal_whitespace(parser):
 def test_select(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"] , None, None, None, None)
+    assert result == select_query("users", ["*"] , None, None, None, None)
 
     sql = "SELECT id, name FROM users"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"],  None, None, None, None)
+    assert result == select_query("users", ["id", "name"],  None, None, None, None)
 
     sql = "SELECT id, name FROM users WHERE email='john@example.com'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, "email='john@example.com'")
+    assert result == select_query("users", ["id", "name"], None, None, None, "email='john@example.com'")
 
     # Test invalid syntax
     with pytest.raises(InvalidSQLStatementError):
@@ -395,12 +407,12 @@ def test_edge_cases(parser):
 
     sql = "SELECT    *    FROM   users   WHERE   id = 1  "
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, "id = 1")
+    assert result == select_query("users", ["*"], None, None, None, "id = 1")
 
     # Mixed case commands
     sql = "SeLeCt * fRoM users"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"],  None, None, None, None)
+    assert result == select_query("users", ["*"],  None, None, None, None)
 
 def test_unsupported_operations(parser):
     # Unsupported operation
@@ -458,12 +470,12 @@ def test_invalid_transaction(parser):
 def test_select_all(parser):
     sql = "SELECT * FROM users"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, None)
+    assert result == select_query("users", ["*"], None, None, None, None)
 
 def test_select_with_multiple_where(parser):
     sql = "SELECT * FROM users WHERE name='John' AND age>25"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"],  None, None, None, "name='John' AND age>25")
+    assert result == select_query("users", ["*"],  None, None, None, "name='John' AND age>25")
 
 def test_update_multiple_sets(parser):
     sql = "UPDATE users SET name='John', email='new@example.com' WHERE id=1"
@@ -513,127 +525,127 @@ def test_invalid_where_clause(parser):
 def test_case_insensitivity(parser):
     sql = "select * FROM users WHERE name='John'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, "name='John'")
+    assert result == select_query("users", ["*"], None, None, None, "name='John'")
 
 def test_select_with_inner_join(parser):
     sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == select_query("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_left_join(parser):
     sql = "SELECT users.id, orders.id FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "left", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == select_query("users", ["users.id", "orders.id"], "left", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_right_join(parser):
     sql = "SELECT users.id, orders.id FROM users RIGHT JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "right", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == select_query("users", ["users.id", "orders.id"], "right", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_default_inner_join(parser):
     sql = "SELECT users.id, orders.id FROM users JOIN orders ON users.id = orders.user_id WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
+    assert result == select_query("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", "users.name='John'")
 
 def test_select_with_cross_join(parser):
     sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders WHERE users.name='John'"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "cross", "orders", None, "users.name='John'")
+    assert result == select_query("users", ["users.id", "orders.id"], "cross", "orders", None, "users.name='John'")
 
 def test_select_with_cross_join_simple(parser):
     sql = "SELECT users.id, orders.id FROM users CROSS JOIN orders"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "cross", "orders", None, None)
+    assert result == select_query("users", ["users.id", "orders.id"], "cross", "orders", None, None)
 
 # ========== ORDER BY Parser Tests ==========
 
 def test_select_with_order_by_asc(parser):
     sql = "SELECT id, name FROM users ORDER BY id ASC"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "id", "ASC")
+    assert result == select_query("users", ["id", "name"], None, None, None, None, "id", "ASC")
 
 def test_select_with_order_by_desc(parser):
     sql = "SELECT id, name FROM users ORDER BY name DESC"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "name", "DESC")
+    assert result == select_query("users", ["id", "name"], None, None, None, None, "name", "DESC")
 
 def test_select_with_order_by_default(parser):
     """Test ORDER BY defaults to ASC when no direction specified."""
     sql = "SELECT id, name FROM users ORDER BY id"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "id", "ASC")
+    assert result == select_query("users", ["id", "name"], None, None, None, None, "id", "ASC")
 
 def test_select_with_order_by_and_where(parser):
     sql = "SELECT id, name FROM users WHERE id=5 ORDER BY name DESC"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, "id=5", "name", "DESC")
+    assert result == select_query("users", ["id", "name"], None, None, None, "id=5", "name", "DESC")
 
 def test_select_with_order_by_all_columns(parser):
     sql = "SELECT * FROM users ORDER BY name ASC"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, None, "name", "ASC")
+    assert result == select_query("users", ["*"], None, None, None, None, "name", "ASC")
 
 def test_select_with_join_and_order_by(parser):
     sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id ORDER BY users.id DESC"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", None, "users.id", "DESC")
+    assert result == select_query("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", None, "users.id", "DESC")
 
 def test_select_with_join_where_and_order_by(parser):
     sql = "SELECT users.id, orders.total FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John' ORDER BY orders.total ASC"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC")
+    assert result == select_query("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC")
 
 # LIMIT and OFFSET parser tests
 def test_select_with_limit(parser):
     """Test parsing SELECT with LIMIT."""
     sql = "SELECT * FROM users LIMIT 10"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, None, None, "ASC", 10, None)
+    assert result == select_query("users", ["*"], None, None, None, None, None, "ASC", 10, None)
 
 def test_select_with_offset(parser):
     """Test parsing SELECT with OFFSET."""
     sql = "SELECT * FROM users OFFSET 5"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, None, None, "ASC", None, 5)
+    assert result == select_query("users", ["*"], None, None, None, None, None, "ASC", None, 5)
 
 def test_select_with_limit_and_offset(parser):
     """Test parsing SELECT with both LIMIT and OFFSET."""
     sql = "SELECT id, name FROM users LIMIT 10 OFFSET 20"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, None, "ASC", 10, 20)
+    assert result == select_query("users", ["id", "name"], None, None, None, None, None, "ASC", 10, 20)
 
 def test_select_with_where_and_limit(parser):
     """Test parsing SELECT with WHERE and LIMIT."""
     sql = "SELECT * FROM users WHERE name='John' LIMIT 5"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, "name='John'", None, "ASC", 5, None)
+    assert result == select_query("users", ["*"], None, None, None, "name='John'", None, "ASC", 5, None)
 
 def test_select_with_order_by_and_limit(parser):
     """Test parsing SELECT with ORDER BY and LIMIT."""
     sql = "SELECT * FROM users ORDER BY id DESC LIMIT 3"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, None, "id", "DESC", 3, None)
+    assert result == select_query("users", ["*"], None, None, None, None, "id", "DESC", 3, None)
 
 def test_select_with_order_by_limit_and_offset(parser):
     """Test parsing SELECT with ORDER BY, LIMIT, and OFFSET."""
     sql = "SELECT id, name FROM users ORDER BY name ASC LIMIT 5 OFFSET 10"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["id", "name"], None, None, None, None, "name", "ASC", 5, 10)
+    assert result == select_query("users", ["id", "name"], None, None, None, None, "name", "ASC", 5, 10)
 
 def test_select_with_where_order_by_limit_offset(parser):
     """Test parsing SELECT with WHERE, ORDER BY, LIMIT, and OFFSET."""
     sql = "SELECT * FROM users WHERE id=5 ORDER BY name DESC LIMIT 2 OFFSET 1"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["*"], None, None, None, "id=5", "name", "DESC", 2, 1)
+    assert result == select_query("users", ["*"], None, None, None, "id=5", "name", "DESC", 2, 1)
 
 def test_select_with_join_and_limit(parser):
     """Test parsing SELECT with JOIN and LIMIT."""
     sql = "SELECT users.id, orders.id FROM users INNER JOIN orders ON users.id = orders.user_id LIMIT 10"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", None, None, "ASC", 10, None)
+    assert result == select_query("users", ["users.id", "orders.id"], "inner", "orders", "users.id = orders.user_id", None, None, "ASC", 10, None)
 
 def test_select_with_all_clauses(parser):
     """Test parsing SELECT with JOIN, WHERE, ORDER BY, LIMIT, and OFFSET."""
     sql = "SELECT users.id, orders.total FROM users LEFT JOIN orders ON users.id = orders.user_id WHERE users.name='John' ORDER BY orders.total ASC LIMIT 5 OFFSET 2"
     result = parser.parse(sql)
-    assert result == SelectQuery("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC", 5, 2)
+    assert result == select_query("users", ["users.id", "orders.total"], "left", "orders", "users.id = orders.user_id", "users.name='John'", "orders.total", "ASC", 5, 2)
