@@ -492,6 +492,11 @@ class TransactionManager:
         """
         self.assert_owner()
         return len(self.transaction_stack) > 0
+
+    def transaction_depth(self) -> int:
+        """Return the current nested transaction depth for lifecycle helpers."""
+        self.assert_owner()
+        return len(self.transaction_stack)
     
     # =========================================================================
     # DDL Helpers (CREATE/DROP TABLE, indexes, primary keys)
