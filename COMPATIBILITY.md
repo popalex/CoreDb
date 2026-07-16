@@ -53,6 +53,12 @@ When backups are enabled, successful pre-write backup creation is mandatory.
 A backup failure aborts the candidate write; retention cleanup failure may be
 logged after a valid new backup exists.
 
+Persisted input is bounded by `max_database_size_bytes` (256 MiB by default)
+and `max_total_rows` (1,000,000 by default). The same limits apply to live
+files, saves, migrations, and recovery candidates. A policy rejection raises
+`DatabaseResourceLimitError`; it is not classified as corruption and does not
+authorize automatic replacement of the live file.
+
 ## SQL compatibility
 
 CoreDb implements its own documented SQL subset. It is not a compatibility

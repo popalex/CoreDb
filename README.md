@@ -216,7 +216,8 @@ db = Database(
     'override.db',
     config={'backup_retention': 2, 'query_cache_size': 64, 'lock_timeout': 5.0,
             'use_locking': True, 'enable_backups': True, 'enable_checksums': True,
-            'auto_recover': True, 'dml_max_batch_size': 1500},
+            'auto_recover': True, 'dml_max_batch_size': 1500,
+            'max_database_size_bytes': 268435456, 'max_total_rows': 1000000},
     query_cache_size=128
 )
 ```
@@ -243,7 +244,7 @@ from coredb.database import Database
 # Create database with corruption detection enabled
 db = Database(
     'mydata.db',
-    enable_checksums=True,    # Enable SHA-256 checksums (default: False)
+    enable_checksums=True,    # Enable SHA-256 checksums (default: True)
     enable_backups=True,      # Require automatic pre-write backups (default: True)
     backup_retention=5,       # Keep last 5 backups (default: 5)
     auto_recover=True         # Auto-recover on corruption (default: True)
@@ -255,6 +256,13 @@ db = Database(
 - `enable_backups` (bool): Require timestamped backups before replacing an existing database file; backup failure aborts the write
 - `backup_retention` (int): Number of backup files to retain (older backups are auto-deleted)
 - `auto_recover` (bool): Automatically restore from latest valid backup when corruption is detected
+- `max_database_size_bytes` (int): Maximum encoded database/recovery-candidate size; default 256 MiB
+- `max_total_rows` (int): Maximum total persisted rows across all tables; default 1,000,000
+
+Files larger than the byte limit are rejected before a full read. Persisted
+states over the row limit are rejected before visibility or publication.
+Resource-policy failures raise `DatabaseResourceLimitError` and do not trigger
+automatic corruption recovery.
 
 ### SQL diagnostics
 
