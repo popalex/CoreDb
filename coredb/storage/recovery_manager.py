@@ -12,7 +12,7 @@ from ..config import DEFAULT_LOCK_TIMEOUT
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .file_lock import FileLock
-from .payload_format import validate_payload_version
+from .payload_format import prepare_payload
 from ..exceptions import RecoveryError, CorruptionError
 
 logger = logging.getLogger(__name__)
@@ -95,19 +95,7 @@ class RecoveryManager:
         state = msgpack.unpackb(data, raw=False, strict_map_key=False)
         if not isinstance(state, dict):
             raise ValueError("database payload must be a mapping")
-        validate_payload_version(state, file_path)
-
-        required_mappings = ('tables', 'indexes', 'index_names', 'primary_keys')
-        for field in required_mappings:
-            if field not in state or not isinstance(state[field], dict):
-                raise ValueError(
-                    f"database payload field {field!r} must be a mapping"
-                )
-
-        revision = state.get('revision', 0)
-        if type(revision) is not int or revision < 0:
-            raise ValueError("database revision must be a non-negative integer")
-        return state
+        return prepare_payload(state, file_path)
     
     def auto_recover(
         self,
