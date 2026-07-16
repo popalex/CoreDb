@@ -65,8 +65,9 @@ and this status does not imply that the project is production-ready.
 | Durable migration publication | ✅ Done | `0f1a787`, `1848d70` | Exclusive-lock publication, verified original-generation backup, revision guard/advance, fsync/replace commit path, exact post-reopen validation, rollback on validation failure, and concurrent-opener coalescing |
 | Persistent migration audit/rollback metadata | ✅ Done | `6b8058d`, `549e66b` | Payload v2 migration history with unique IDs, source/target versions and revisions, UTC timestamps, rollback backup basenames and SHA-256 links, strict manifest validation, v0/v1 fixtures, and reopen idempotency |
 | Independent logical schema version from section 11 | ✅ Done | `13a1980`, `b6cc702` | Payload v3 with separately validated schema v1, ordered v2 migration, v0/v1/v2 compatibility fixtures, future-schema rejection without recovery/overwrite, recovery validation, and strict missing/malformed metadata checks |
+| Exception-safe transaction lifecycle from section 5 | ✅ Done | `328db83`, `6f58280` | Public synchronous context manager, normal commit/reopen, body and BaseException rollback, nested unnamed-savepoint behavior, full inner-layer unwind, and retryable outer commit failure |
 
-Latest post-remediation verification: **1002 tests passed, 1 platform-specific
+Latest post-remediation verification: **1009 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -77,7 +78,8 @@ open findings in this assessment remain production blockers. Default SQL
 diagnostics and execution errors no longer expose submitted literals.
 Persisted files and row collections now have configurable load/save/recovery
 boundaries. Payload-layout and logical-schema compatibility now have independent
-version gates.
+version gates. Explicit transactions now have an exception-safe lifecycle
+context manager.
 
 ## 2. Critical and high-priority issues
 

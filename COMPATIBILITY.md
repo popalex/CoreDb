@@ -49,6 +49,11 @@ Before `1.0`, callers should pin an exact CoreDb version and avoid depending on
 undocumented modules, mutable state layout, exception messages, or parser
 implementation details.
 
+Explicit transaction scopes should use `Database.transaction()`. Normal exit
+commits, body failure rolls back that nested scope, and nested contexts have
+unnamed-savepoint semantics. A final persistence failure leaves the unpublished
+outer transaction active for explicit retry or rollback.
+
 When backups are enabled, successful pre-write backup creation is mandatory.
 A backup failure aborts the candidate write; retention cleanup failure may be
 logged after a valid new backup exists.
