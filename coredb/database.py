@@ -23,7 +23,7 @@ from coredb.query_cache import QueryPlanCache
 from coredb.query_planner import QueryPlanner
 from coredb.result import (QueryResult, InsertResult, UpdateResult, DeleteResult,
                           CreateTableResult, DropTableResult, CreateIndexResult, DropIndexResult,
-                          TransactionResult)
+                          TransactionResult, ExecutionResult, ExplainResult)
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
                                   CreateIndexQuery, CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, ExplainQuery,
@@ -246,7 +246,7 @@ class Database:
         self,
         query: str,
         params: Sequence[ScalarValue] = (),
-    ) -> Any:
+    ) -> ExecutionResult:
         """
         Parse and execute a SQL query.
         
@@ -255,7 +255,8 @@ class Database:
             params: Scalar values bound to positional placeholders
             
         Returns:
-            Query result (varies by operation type)
+            A typed result object for the operation, or an ExplainResult for
+            EXPLAIN statements.
             
         Raises:
             InvalidSQLStatementError: If query is invalid or unsupported
@@ -570,7 +571,7 @@ class Database:
     
     # Query Plan and Explain support
     
-    def explain(self, sql: str) -> dict:
+    def explain(self, sql: str) -> ExplainResult:
         """
         Generate and return the execution plan for a SQL query without executing it.
         
@@ -582,7 +583,7 @@ class Database:
         """
         return self.execute(f"EXPLAIN {sql}")
     
-    def _explain_query(self, explain_query: ExplainQuery) -> dict:
+    def _explain_query(self, explain_query: ExplainQuery) -> ExplainResult:
         """
         Generate a human-readable query plan for an EXPLAIN query.
         
@@ -608,7 +609,7 @@ class Database:
         
         return self._plan_to_dict(plan, explain_query.sql)
     
-    def _plan_to_dict(self, plan, sql: str) -> dict:
+    def _plan_to_dict(self, plan, sql: str) -> ExplainResult:
         """Convert a QueryPlan to a readable dictionary."""
         if isinstance(plan, SelectPlan):
             result = {

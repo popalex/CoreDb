@@ -5,7 +5,7 @@ This module provides structured result objects that replace raw tuples/lists
 with feature-rich objects supporting iteration, indexing, and multiple access patterns.
 """
 
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple, TypeAlias, Union
 
 from coredb.exceptions import DuplicateResultColumnError
 
@@ -673,3 +673,21 @@ class TransactionResult:
     def __bool__(self) -> bool:
         """Return True if operation succeeded."""
         return self._success
+
+
+ExplainResult: TypeAlias = dict[str, Any]
+"""Structured dictionary returned for an EXPLAIN statement."""
+
+ExecutionResult: TypeAlias = Union[
+    QueryResult,
+    InsertResult,
+    UpdateResult,
+    DeleteResult,
+    CreateTableResult,
+    DropTableResult,
+    CreateIndexResult,
+    DropIndexResult,
+    TransactionResult,
+    ExplainResult,
+]
+"""Complete public result union returned by :meth:`Database.execute`."""

@@ -13,7 +13,10 @@ from coredb.exceptions import (ActiveTransactionError, ConcurrentWriteError,
                                QueryResourceLimitError,
                                UnsupportedDatabaseSchemaVersionError,
                                UnsupportedDatabaseVersionError)
-from coredb.result import QueryResult, InsertResult, UpdateResult, DeleteResult
+from coredb.result import (CreateIndexResult, CreateTableResult, DeleteResult,
+                           DropIndexResult, DropTableResult, ExecutionResult,
+                           ExplainResult, InsertResult, QueryResult,
+                           TransactionResult, UpdateResult)
 
 __version__ = '0.1.0'
 
@@ -25,6 +28,13 @@ __all__ = [
 	'InsertResult',
 	'UpdateResult',
 	'DeleteResult',
+	'CreateTableResult',
+	'DropTableResult',
+	'CreateIndexResult',
+	'DropIndexResult',
+	'TransactionResult',
+	'ExplainResult',
+	'ExecutionResult',
 	'ActiveTransactionError',
 	'ConcurrentWriteError',
 	'DatabaseLockError',
