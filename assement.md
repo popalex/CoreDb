@@ -80,6 +80,7 @@ and this status does not imply that the project is production-ready.
 | Null-shaped string conversion from section 14 | ✅ Done | `809af90`, `5ac6bd5` | Quoted SQL, direct, and bound `"NULL"` strings remain exact data distinct from actual null; literal/bound updates, predicates, constraints, incompatible numeric casts, and reopen durability are covered |
 | Exact finite numeric conversion from section 14 | ✅ Done | `59710b8`, `9d1c8cd` | Fractional-to-integer truncation, NaN/infinity storage and boolean coercion, and float overflow are rejected through project exceptions; exact integral floats remain supported, failed DML is atomic, and persisted non-finite floats fail invariant validation |
 | Installed package artifact gate from section 16 | ✅ Done | `a3f0271`, `a7fd6d4` | CI builds exactly one wheel and sdist, installs the wheel into a clean environment, imports outside the checkout, verifies distribution/import versions and bundled configuration, and runs parameterized persistence/reopen smoke coverage |
+| Stale Docker automation from section 16 | ✅ Done | `f93b565` | Removed the always-green checkout-only Docker job and the Docker Dependabot ecosystem that had no Dockerfile or container manifest; remaining CI checks correspond to real source, package, and security gates |
 
 Latest post-remediation verification: **1109 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
