@@ -249,33 +249,43 @@ class CreateTableQuery(Query):
         self,
         table: str,
         columns: Sequence[ColumnSchema],
+        if_not_exists: bool = False,
     ):
         self.table = table
         self.columns = columns
+        self.if_not_exists = if_not_exists
 
     def __repr__(self):
-        return f"CreateTableQuery(table={self.table}, columns={self.columns})"
+        guard = ", if_not_exists=True" if self.if_not_exists else ""
+        return (
+            f"CreateTableQuery(table={self.table}, columns={self.columns}"
+            f"{guard})"
+        )
     
     def __eq__(self, other):
         if not isinstance(other, CreateTableQuery):
             return False
         return (
             self.table == other.table and
-            self.columns == other.columns
+            self.columns == other.columns and
+            self.if_not_exists == other.if_not_exists
         )
     
 class DropTableQuery(Query):
-    def __init__(self, table: str):
+    def __init__(self, table: str, if_exists: bool = False):
         self.table = table
+        self.if_exists = if_exists
 
     def __repr__(self):
-        return f"DropTableQuery(table={self.table})"
+        guard = ", if_exists=True" if self.if_exists else ""
+        return f"DropTableQuery(table={self.table}{guard})"
     
     def __eq__(self, other):
         if not isinstance(other, DropTableQuery):
             return False
         return (
-            self.table == other.table
+            self.table == other.table and
+            self.if_exists == other.if_exists
         )
     
 class BeginTransactionQuery(Query):
