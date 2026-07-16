@@ -121,30 +121,13 @@ class WhereClauseEvaluator:
             raise WhereClauseError("Invalid WHERE clause") from exc
     
     def _get_or_parse_ast(self, where_clause: str) -> Dict:
-        """Get cached AST or parse and cache it."""
-        if where_clause in self._ast_cache:
-            self.__class__._ast_cache_hits += 1
-            self._ast_cache.move_to_end(where_clause)
-            logger.debug(
-                "WHERE AST cache HIT [fingerprint=%s]",
-                sql_fingerprint(where_clause),
-            )
-            return self._ast_cache[where_clause]
-        
-        # Cache miss - parse and cache
+        """Parse without retaining the submitted clause or its scalar values."""
         self.__class__._ast_cache_misses += 1
         logger.debug(
             "WHERE AST cache MISS [fingerprint=%s]",
             sql_fingerprint(where_clause),
         )
-        ast = self._parse_expression(where_clause)
-        
-        # Add to cache with LRU eviction
-        self._ast_cache[where_clause] = ast
-        if len(self._ast_cache) > self._ast_cache_max_size:
-            self._ast_cache.popitem(last=False)
-        
-        return ast
+        return self._parse_expression(where_clause)
     
     def _parse_expression(self, expr: str) -> Dict:
         """

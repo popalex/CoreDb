@@ -5,10 +5,12 @@ This module provides an LRU cache for query plans with automatic invalidation
 on schema changes.
 """
 
+import hashlib
 import logging
 from collections import OrderedDict
 from typing import Optional
 
+from coredb.cache_policy import plan_contains_values
 from coredb.config import DEFAULT_QUERY_CACHE_SIZE
 from coredb.query_plan import QueryPlan
 from coredb.sql_diagnostics import sql_fingerprint
@@ -81,6 +83,13 @@ class QueryPlanCache:
             sql: SQL query string
             plan: Query execution plan
         """
+        if plan_contains_values(plan):
+            logger.debug(
+                "Skipped value-bearing query plan [fingerprint=%s]",
+                sql_fingerprint(sql),
+            )
+            return
+
         normalized = self._normalize_sql(sql)
         cache_key = (normalized, self._schema_version)
         
@@ -154,15 +163,12 @@ class QueryPlanCache:
         logger.debug("Query plan cache cleared")
     
     def _normalize_sql(self, sql: str) -> str:
-        """Return a cache key without changing quoted values.
+        """Return an opaque exact-statement cache key.
 
-        Query plans currently contain bound literal values in their parsed
-        WHERE AST. Until plans and values are separated, even keyword case or
-        whitespace normalization can accidentally rewrite a quoted literal and
-        alias two semantically different statements. Preserve the statement
-        exactly apart from irrelevant surrounding whitespace.
+        Exact text remains semantically significant, but storing that text as a
+        key would retain submitted values. Hash the stripped statement instead.
         """
-        return sql.strip()
+        return hashlib.sha256(sql.strip().encode("utf-8")).hexdigest()
     
     @property
     def schema_version(self) -> int:

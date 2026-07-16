@@ -16,7 +16,7 @@ def db(tmp_path) -> Database:
 
 
 def _seed_select_plan(db: Database) -> tuple[int, int]:
-    db.execute("SELECT id FROM records WHERE id=1")
+    db.execute("SELECT id FROM records WHERE id=?", (1,))
     stats = db.query_cache.stats()
     assert stats["size"] > 0
     return stats["schema_version"], stats["size"]

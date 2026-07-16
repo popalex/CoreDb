@@ -98,11 +98,11 @@ def test_update_binds_set_and_where_in_statement_order(db: Database) -> None:
 
 
 def test_cached_update_template_does_not_retain_values(db: Database) -> None:
-    sql = "UPDATE records SET name=? WHERE id=1"
+    sql = "UPDATE records SET name=? WHERE id=?"
     db.query_cache.clear()
 
-    db.execute(sql, ("first update",))
-    db.execute(sql, ("second update",))
+    db.execute(sql, ("first update", 1))
+    db.execute(sql, ("second update", 1))
 
     stats = db.query_cache.stats()
     assert stats["misses"] == 1
@@ -116,9 +116,9 @@ def test_cached_update_template_does_not_retain_values(db: Database) -> None:
 
 
 def test_update_plan_does_not_retain_assignment_values(db: Database) -> None:
-    sql = "UPDATE records SET name=? WHERE id=1"
+    sql = "UPDATE records SET name=? WHERE id=?"
 
-    db.execute(sql, ("private value",))
+    db.execute(sql, ("private value", 1))
     plan = db.query_cache.get(sql)
 
     assert plan.set_columns == {"name": None}

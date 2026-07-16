@@ -75,8 +75,9 @@ and this status does not imply that the project is production-ready.
 | Predicate-free DELETE semantics from section 7 | ✅ Done | `a0deed6`, `07aa3fb` | SQL and direct API deletes without a filter remove every row; reopen durability, secondary-index reset/reuse, explicit commit/rollback, and empty-table result counts are covered |
 | SQL NULL predicate semantics from section 7 | ✅ Done | `cfe55bf`, `361bfac` | Tokenized `IS NULL`/`IS NOT NULL`, ordinary comparison and `IN` unknown propagation, three-valued `AND`/`OR`/`NOT`, bound NULL, quoted/qualified columns, DML filtering, malformed input, and plan rendering are covered |
 | Immutable CI action references from section 16 | ✅ Done | `574a519`, `3e05e6c` | Every external action in both workflows is pinned to a verified 40-character commit, including the released pytest-results-action v0.9.0; a repository guard rejects mutable action and container references |
+| Plan/parser/WHERE cache literal retention from section 7 | ✅ Done | `e03d5cb`, `8c49443` | Parsed queries admit only value-free structures, plan caches reject literal-bearing predicates and use opaque full SHA-256 keys, raw direct-API WHERE clauses are not retained, and parameterized template reuse remains covered |
 
-Latest post-remediation verification: **1080 tests passed, 1 platform-specific
+Latest post-remediation verification: **1085 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -95,6 +96,8 @@ DELETE now consistently removes all rows through SQL and the direct API. NULL
 predicates now use `IS NULL`/`IS NOT NULL`, and other comparisons preserve SQL's
 unknown truth value through compound filters. GitHub Actions dependencies are
 now pinned by immutable commit and protected by a repository-wide workflow guard.
+SQL caches no longer retain submitted literal or bound values; safe parameterized
+templates remain reusable.
 
 ## 2. Critical and high-priority issues
 
