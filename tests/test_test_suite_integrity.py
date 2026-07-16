@@ -11,6 +11,10 @@ ACTION_REFERENCE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 IMMUTABLE_ACTION_REFERENCE = re.compile(
     r"^[^@\s]+@[0-9a-fA-F]{40}$"
 )
+JOB_BLOCK = re.compile(
+    r"(?ms)^  (?P<name>[a-zA-Z0-9_-]+):\n"
+    r"(?P<body>.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)"
+)
 
 
 def _test_scopes(tree: ast.Module):
@@ -76,3 +80,19 @@ def test_workflow_actions_use_immutable_commits() -> None:
                 )
 
     assert mutable_references == []
+
+
+def test_supported_windows_runtime_runs_the_complete_suite() -> None:
+    workflow_path = WORKFLOW_ROOT / "build-and-run-tests.yml"
+    source = workflow_path.read_text(encoding="utf-8")
+    jobs = {
+        match.group("name"): match.group("body")
+        for match in JOB_BLOCK.finditer(source)
+    }
+
+    assert "windows" in jobs
+    windows_job = jobs["windows"]
+    assert "runs-on: windows-latest" in windows_job
+    assert 'python-version: "3.12"' in windows_job
+    assert "python -W error::SyntaxWarning -m pytest" in windows_job
+    assert "--junit-xml=test-results.xml" in windows_job
