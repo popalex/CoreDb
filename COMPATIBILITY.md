@@ -84,11 +84,14 @@ restricted type and column-constraint grammar.
 
 The checksum envelope identifies the MessagePack container. The application
 payload independently stores `payload_version`; current CoreDb writes version
-2, accepts legacy unversioned payloads as version 0, and rejects newer versions
+3, accepts legacy unversioned payloads as version 0, and rejects newer versions
 with `UnsupportedDatabaseVersionError` without automatic recovery or overwrite.
-Legacy v0 and v1 payloads are migrated in order to a disposable v2 candidate.
+Payload v3 also stores independent logical `schema_version=1`; newer logical
+schemas raise `UnsupportedDatabaseSchemaVersionError` under the same no-recovery,
+no-overwrite rule. Legacy v0, v1, and v2 payloads are migrated in order to a
+disposable v3 candidate.
 Under an exclusive lock, CoreDb creates and verifies an original-generation
-backup, publishes v2 through the normal fsync/replace protocol, and
+backup, publishes v3 through the normal fsync/replace protocol, and
 reopens/validates the exact expected state. Post-publication validation failure
 restores the verified original. Successful publication appends a validated
 manifest record containing a unique migration ID, source/target versions and
@@ -96,7 +99,8 @@ revisions, UTC timestamp, rollback backup basename, and exact backup SHA-256.
 Backup retention remains separately configurable, so the audit record can
 outlive the physical rollback copy. Therefore:
 
-- payload versions 0, 1, and 2 are readable by the current development line;
+- payload versions 0, 1, 2, and 3 with logical schema 1 are readable by the
+  current development line;
 - forward and backward compatibility between releases is not guaranteed;
 - backup restore validates both integrity and supported payload version;
 - opening the only copy of a database with a different CoreDb version is

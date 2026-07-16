@@ -10,7 +10,8 @@ from coredb import Database
 from coredb.exceptions import BackupError, CorruptionError
 from coredb.storage.backup_manager import BackupManager
 from coredb.storage.checksum_manager import ChecksumManager
-from coredb.storage.payload_format import CURRENT_PAYLOAD_VERSION
+from coredb.storage.payload_format import (CURRENT_PAYLOAD_VERSION,
+                                           CURRENT_SCHEMA_VERSION)
 from coredb.storage.recovery_manager import RecoveryManager
 from coredb.storage.storage_engine import StorageEngine
 
@@ -46,6 +47,17 @@ def _write_legacy(path: Path, *, checksummed: bool = False) -> bytes:
 
 def _write_v1(path: Path) -> bytes:
     state = {**_legacy_state(), "payload_version": 1}
+    content = msgpack.packb(state, use_bin_type=True)
+    path.write_bytes(content)
+    return content
+
+
+def _write_v2(path: Path) -> bytes:
+    state = {
+        **_legacy_state(),
+        "payload_version": 2,
+        "migration_history": [],
+    }
     content = msgpack.packb(state, use_bin_type=True)
     path.write_bytes(content)
     return content
@@ -104,6 +116,25 @@ def test_open_durably_publishes_v1_migration_with_audit_record(tmp_path) -> None
     assert migrated["revision"] == 6
     assert len(audit) == 1
     assert audit[0]["source_version"] == 1
+    assert audit[0]["target_version"] == CURRENT_PAYLOAD_VERSION
+    assert audit[0]["rollback_backup"] == Path(backups[0]).name
+    assert audit[0]["rollback_sha256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_open_durably_publishes_v2_schema_migration(tmp_path) -> None:
+    path = tmp_path / "v2.db"
+    original = _write_v2(path)
+
+    db = Database(str(path), enable_backups=False)
+
+    migrated = _decode(path)
+    audit = migrated["migration_history"]
+    backups = db.storage.backup_manager.list_backups(str(path))
+    assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert migrated["schema_version"] == CURRENT_SCHEMA_VERSION
+    assert migrated["revision"] == 6
+    assert len(audit) == 1
+    assert audit[0]["source_version"] == 2
     assert audit[0]["target_version"] == CURRENT_PAYLOAD_VERSION
     assert audit[0]["rollback_backup"] == Path(backups[0]).name
     assert audit[0]["rollback_sha256"] == hashlib.sha256(original).hexdigest()

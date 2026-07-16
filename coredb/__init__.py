@@ -7,6 +7,7 @@ from coredb.database import Database
 from coredb.exceptions import (ConcurrentWriteError, DatabaseOwnershipError,
                                DatabaseResourceLimitError,
                                ParameterBindingError,
+                               UnsupportedDatabaseSchemaVersionError,
                                UnsupportedDatabaseVersionError)
 from coredb.result import QueryResult, InsertResult, UpdateResult, DeleteResult
 
@@ -24,5 +25,6 @@ __all__ = [
 	'DatabaseOwnershipError',
 	'DatabaseResourceLimitError',
 	'ParameterBindingError',
+	'UnsupportedDatabaseSchemaVersionError',
 	'UnsupportedDatabaseVersionError',
 ]

@@ -3,10 +3,13 @@ from pathlib import Path
 import msgpack
 import pytest
 
-from coredb import Database, UnsupportedDatabaseVersionError
+from coredb import (Database, UnsupportedDatabaseSchemaVersionError,
+                    UnsupportedDatabaseVersionError)
+from coredb.exceptions import CorruptionError
 from coredb.storage.backup_manager import BackupManager
 from coredb.storage.checksum_manager import ChecksumManager
-from coredb.storage.payload_format import CURRENT_PAYLOAD_VERSION
+from coredb.storage.payload_format import (CURRENT_PAYLOAD_VERSION,
+                                           CURRENT_SCHEMA_VERSION)
 from coredb.storage.recovery_manager import RecoveryManager
 
 
@@ -47,7 +50,9 @@ def test_new_writes_persist_current_payload_version(tmp_path) -> None:
 
     db.execute("CREATE TABLE records (id int PRIMARY KEY)")
 
-    assert _decode(path)["payload_version"] == CURRENT_PAYLOAD_VERSION
+    persisted = _decode(path)
+    assert persisted["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert persisted["schema_version"] == CURRENT_SCHEMA_VERSION
 
 
 @pytest.mark.parametrize("checksummed", [False, True])
@@ -61,7 +66,9 @@ def test_legacy_unversioned_payload_upgrades_on_next_write(
     db = Database(str(path), enable_backups=False)
     db.execute("CREATE TABLE records (id int)")
 
-    assert _decode(path)["payload_version"] == CURRENT_PAYLOAD_VERSION
+    persisted = _decode(path)
+    assert persisted["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert persisted["schema_version"] == CURRENT_SCHEMA_VERSION
 
 
 def test_future_payload_is_not_auto_recovered_or_modified(
@@ -110,3 +117,84 @@ def test_recovery_validation_rejects_future_backup_candidate(tmp_path) -> None:
 
     with pytest.raises(UnsupportedDatabaseVersionError):
         manager.validate_database_file(str(path))
+
+
+def _current_state(**extra) -> dict:
+    state = _empty_state(
+        payload_version=CURRENT_PAYLOAD_VERSION,
+        schema_version=CURRENT_SCHEMA_VERSION,
+        migration_history=[],
+    )
+    state.update(extra)
+    return state
+
+
+def test_future_schema_is_not_auto_recovered_or_modified(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "future_schema.db"
+    original = _write(
+        path,
+        _current_state(schema_version=CURRENT_SCHEMA_VERSION + 1),
+    )
+
+    def unexpected_recovery(*_args, **_kwargs):
+        pytest.fail("future schema must not trigger automatic recovery")
+
+    monkeypatch.setattr(RecoveryManager, "auto_recover", unexpected_recovery)
+
+    with pytest.raises(UnsupportedDatabaseSchemaVersionError) as exc_info:
+        Database(str(path), enable_backups=False, auto_recover=True)
+
+    assert exc_info.value.found_version == CURRENT_SCHEMA_VERSION + 1
+    assert exc_info.value.max_supported_version == CURRENT_SCHEMA_VERSION
+    assert path.read_bytes() == original
+
+
+def test_future_schema_cannot_be_overwritten_by_loaded_instance(tmp_path) -> None:
+    path = tmp_path / "future_schema_write.db"
+    db = Database(str(path), enable_backups=False)
+    db.execute("CREATE TABLE records (id int)")
+    future_state = _decode(path)
+    future_state["schema_version"] = CURRENT_SCHEMA_VERSION + 1
+    future_bytes = _write(path, future_state)
+
+    with pytest.raises(UnsupportedDatabaseSchemaVersionError):
+        db.execute("INSERT INTO records VALUES (1)")
+
+    assert db.execute("SELECT * FROM records") == []
+    assert path.read_bytes() == future_bytes
+
+
+@pytest.mark.parametrize("schema_version", [None, 0, -1, True, "1"])
+def test_malformed_current_schema_version_is_corruption(
+    tmp_path,
+    schema_version,
+) -> None:
+    path = tmp_path / "malformed_schema.db"
+    _write(path, _current_state(schema_version=schema_version))
+
+    with pytest.raises(CorruptionError, match="Invalid database schema version"):
+        Database(str(path), enable_backups=False, auto_recover=False)
+
+
+def test_current_payload_requires_schema_version(tmp_path) -> None:
+    path = tmp_path / "missing_schema.db"
+    state = _current_state()
+    state.pop("schema_version")
+    _write(path, state)
+
+    with pytest.raises(CorruptionError, match="Invalid database schema version"):
+        Database(str(path), enable_backups=False, auto_recover=False)
+
+
+def test_recovery_validation_rejects_future_schema_candidate(tmp_path) -> None:
+    path = tmp_path / "future_schema_recovery.db"
+    _write(
+        path,
+        _current_state(schema_version=CURRENT_SCHEMA_VERSION + 1),
+    )
+
+    with pytest.raises(UnsupportedDatabaseSchemaVersionError):
+        RecoveryManager().validate_database_file(str(path))

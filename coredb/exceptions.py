@@ -192,6 +192,25 @@ class UnsupportedDatabaseVersionError(Exception):
         )
 
 
+class UnsupportedDatabaseSchemaVersionError(Exception):
+    """Raised when a database uses a newer logical schema than CoreDb."""
+
+    def __init__(
+        self,
+        file_path: str,
+        found_version: int,
+        max_supported_version: int,
+    ):
+        self.file_path = file_path
+        self.found_version = found_version
+        self.max_supported_version = max_supported_version
+        super().__init__(
+            f"Database schema version {found_version} is newer than the "
+            f"maximum supported version {max_supported_version} "
+            f"(file: {file_path}). Upgrade CoreDb before opening this file."
+        )
+
+
 class CorruptionError(SQLParserError):
     """Raised when database corruption is detected."""
     
