@@ -52,12 +52,13 @@ and this status does not imply that the project is production-ready.
 | H4e — token-stream WHERE expression parser | ✅ Done | `14ec9d6`, `9aabdae` | Precedence, grouping, NOT, comparisons, LIKE/IN/BETWEEN, typed and escaped literals, qualified identifiers, malformed input, and evaluator compatibility |
 | H4f — structural WHERE parameter binding | ✅ Done | `565ba94`, `0f5ce7e` | Source-ordered SELECT/UPDATE/DELETE predicate binding, complex operators, exact arity, injection-shaped strings, bound NULL provenance, value-free plans/default logs, cache reuse, and failure atomicity |
 | H4g — tokenized DELETE statement parser | ✅ Done | `be1b18d`, `a21fb88` | Quoted identifiers, exact literal preservation/cache separation, structural predicate ASTs, strict statement boundaries, malformed-input rejection, and execution atomicity |
-| H4h — remaining statement migrations | ⏳ Open | — | SELECT and DDL still need full token/AST migration before accepting untrusted identifiers or statement structure |
+| H4h — tokenized SELECT statement parser | ✅ Done | `ae75ac9`, `351c398` | Projections, joins, predicates, ordering, pagination, quoted identifiers, exact cache separation, strict boundaries, malformed-input rejection, and execution compatibility |
+| H4i — remaining DDL statement migrations | ⏳ Open | — | CREATE and DROP grammar still need full token/AST migration before accepting untrusted identifiers or statement structure |
 | H5 — shared-instance thread/process ownership | ✅ Done | `350df33`, `2c2791e` | Cross-thread, direct-storage, and fork-inheritance rejection tests |
 | H6 — backup/recovery mechanics | ✅ Done | `bf3a962`, `d40c80d`, `1db1e06`, `c2bd9bb` | Relative paths, unlimited retention, payload validation, exclusive atomic auto/manual restore, and failure injection |
 | Mandatory pre-write backup policy from H6 | ⏳ Open | — | Backup creation failure is still logged while the database write continues |
 
-Latest post-remediation verification: **897 tests passed, 1 platform-specific
+Latest post-remediation verification: **910 tests passed, 1 platform-specific
 test skipped**. The auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding are complete, but remaining statement migrations,
@@ -185,9 +186,9 @@ substitution. UPDATE assignment lists now use the same token, AST, and binding
 path. WHERE expressions use a shared token-stream parser and bind predicate
 values for SELECT, UPDATE, and DELETE into an execution-specific AST so cached
 plans retain placeholder structure rather than call-specific values. DELETE
-statements now use the token cursor and construct their predicate AST during
-statement parsing. SELECT and DDL still need complete statement-level migration
-for identifiers and other statement structure.
+and SELECT statements now use the token cursor and construct their predicate
+AST during statement parsing. DDL still needs complete statement-level
+migration for identifiers and other statement structure.
 
 - **Severity:** High
 - **Classification:** Confirmed correctness and security risk

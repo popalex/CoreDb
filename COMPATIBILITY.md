@@ -61,9 +61,10 @@ structure assembled from untrusted input remains unsafe. Supported identifiers,
 scalar types, `NULL` behavior, joins, ordering, and transactions may be narrower
 than standard SQL.
 
-DELETE statements use the token parser, including quoted table identifiers,
-strict statement boundaries, and tokenized predicates. SELECT and DDL statement
-structure still use the legacy restricted grammar.
+SELECT and DELETE statements use the token parser, including quoted
+identifiers, strict statement boundaries, and structural predicate ASTs.
+SELECT retains CoreDb's restricted projection, JOIN, ordering, and pagination
+subset. DDL statement structure still uses the legacy restricted grammar.
 
 ## On-disk format compatibility
 
