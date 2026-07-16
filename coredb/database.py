@@ -426,21 +426,26 @@ class Database:
     
     def create_table(self, table: str, columns: List) -> CreateTableResult:
         """Create a new table."""
-        return self.ddl_executor.create_table(table, columns)
+        result = self.ddl_executor.create_table(table, columns)
+        self.query_cache.invalidate_all()
+        return result
     
     def create_primary_key(self, table_name: str, column_name: str):
         """Create a primary key on a table column."""
         with self.transactions.statement_transaction():
             current_state = self.transactions.get_current_state()
             self.index_manager.create_primary_key(table_name, column_name, current_state)
+        self.query_cache.invalidate_all()
     
     def create_index(self, table_name: str, column_name: str, index_name: Optional[str] = None) -> CreateIndexResult:
         """Create an index on a table column."""
         with self.transactions.statement_transaction():
             current_state = self.transactions.get_current_state()
-            return self.index_manager.create_index(
+            result = self.index_manager.create_index(
                 table_name, column_name, current_state, index_name
             )
+        self.query_cache.invalidate_all()
+        return result
     
     def insert(self, table: str, columns: List, values: List):
         """Insert rows into a table."""
@@ -477,13 +482,17 @@ class Database:
     
     def drop_table(self, table: str, _=None) -> DropTableResult:
         """Drop a table."""
-        return self.ddl_executor.drop_table(table)
+        result = self.ddl_executor.drop_table(table)
+        self.query_cache.invalidate_all()
+        return result
     
     def drop_index(self, index_name: str) -> DropIndexResult:
         """Drop an index."""
         with self.transactions.statement_transaction():
             current_state = self.transactions.get_current_state()
-            return self.index_manager.drop_index(index_name, current_state)
+            result = self.index_manager.drop_index(index_name, current_state)
+        self.query_cache.invalidate_all()
+        return result
     
     # Query Plan and Explain support
     
