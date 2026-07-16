@@ -15,7 +15,7 @@ from coredb.config import (
     CoreDbConfig,
     DEFAULT_CONFIG,
 )
-from coredb.exceptions import InvalidSQLStatementError
+from coredb.exceptions import ActiveTransactionError, InvalidSQLStatementError
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.query_cache import QueryPlanCache
@@ -431,6 +431,43 @@ class Database:
     def rollback_transaction(self) -> TransactionResult:
         """Rollback the current transaction."""
         return self.transactions.rollback_transaction()
+
+    def close(self) -> None:
+        """Verify that this handle has no transaction pending.
+
+        CoreDb does not keep a persistent connection or file handle open, so a
+        successfully closed handle remains reusable. This method is a
+        lifecycle safety check and never commits or rolls back implicitly.
+        """
+        self.transactions.assert_owner()
+        transaction_depth = self.transactions.transaction_depth()
+        if transaction_depth:
+            raise ActiveTransactionError(transaction_depth)
+
+    def __del__(self) -> None:
+        """Warn when garbage collection would silently discard a transaction."""
+        try:
+            transactions = getattr(self, "transactions", None)
+            transaction_depth = len(
+                getattr(transactions, "transaction_stack", ())
+            )
+            if transaction_depth:
+                import warnings
+
+                filename = getattr(
+                    getattr(self, "storage", None), "filename", "unknown"
+                )
+                warnings.warn(
+                    "Database handle for "
+                    f"{filename} was abandoned with {transaction_depth} active "
+                    "transaction layer(s); uncommitted changes were discarded.",
+                    ResourceWarning,
+                    stacklevel=2,
+                )
+        except Exception:
+            # Finalizers must remain safe during partial initialization and
+            # interpreter shutdown, including warning filters set to errors.
+            pass
 
     @contextmanager
     def transaction(self) -> Iterator["Database"]:

@@ -153,6 +153,18 @@ class DatabaseOwnershipError(RuntimeError):
         )
 
 
+class ActiveTransactionError(RuntimeError):
+    """Raised when lifecycle completion would abandon an active transaction."""
+
+    def __init__(self, transaction_depth: int):
+        self.transaction_depth = transaction_depth
+        super().__init__(
+            "Cannot close database while "
+            f"{transaction_depth} transaction layer(s) are active. "
+            "Commit or roll back the transaction before closing."
+        )
+
+
 class DatabaseResourceLimitError(RuntimeError):
     """Raised when persisted input exceeds a configured resource boundary."""
 
