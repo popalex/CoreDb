@@ -68,6 +68,19 @@ class SQLPredicateParser:
         column = self._parse_column()
         token = self._cursor.current
 
+        if self._cursor.match(SQLTokenKind.KEYWORD, "IS") is not None:
+            is_not = (
+                self._cursor.match(SQLTokenKind.KEYWORD, "NOT") is not None
+            )
+            self._cursor.expect(
+                SQLTokenKind.NULL,
+                description="NULL",
+            )
+            return {
+                "op": "IS NOT NULL" if is_not else "IS NULL",
+                "left": column,
+            }
+
         if (
             token.kind is SQLTokenKind.OPERATOR
             and token.value in self._SYMBOL_OPERATORS

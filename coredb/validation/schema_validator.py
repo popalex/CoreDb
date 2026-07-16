@@ -279,7 +279,10 @@ class SchemaValidator:
         
         # Pattern to match potential column references (word or table.word)
         # Excludes SQL keywords and operators
-        keywords = {'and', 'or', 'not', 'null', 'like', 'in', 'between', 'true', 'false'}
+        keywords = {
+            'and', 'or', 'not', 'null', 'like', 'in', 'between', 'is',
+            'true', 'false',
+        }
         
         # Find all potential column references
         # Match table.column or just column (word boundaries)

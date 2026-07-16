@@ -639,7 +639,10 @@ class Database:
         if op == 'NOT':
             expr = self._ast_to_str(ast['expr'])
             return f"(NOT {expr})"
-        
+
+        if op in ('IS NULL', 'IS NOT NULL'):
+            return f"{ast.get('left', '?')} {op}"
+
         # Comparison
         return f"{ast.get('left', '?')} {op} {ast.get('right', '?')}"
     
