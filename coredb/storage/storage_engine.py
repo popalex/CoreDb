@@ -32,8 +32,10 @@ from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager
 from .resource_limits import read_bounded_file, validate_positive_limit
-from .payload_format import (CURRENT_PAYLOAD_VERSION, PAYLOAD_VERSION_FIELD,
-                             prepare_payload, validate_payload_version)
+from .payload_format import (CURRENT_PAYLOAD_VERSION, CURRENT_SCHEMA_VERSION,
+                             PAYLOAD_VERSION_FIELD, SCHEMA_VERSION_FIELD,
+                             prepare_payload, validate_payload_version,
+                             validate_schema_version)
 from ..exceptions import (
     ConcurrentWriteError,
     CorruptionError,
@@ -103,6 +105,7 @@ class StorageEngine:
         self.index_names = {}
         self.primary_keys = {}
         self.migration_history = []
+        self.schema_version = CURRENT_SCHEMA_VERSION
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
         
@@ -188,6 +191,7 @@ class StorageEngine:
         self.index_names = {}
         self.primary_keys = {}
         self.migration_history = []
+        self.schema_version = CURRENT_SCHEMA_VERSION
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
     
@@ -258,6 +262,7 @@ class StorageEngine:
             self.index_names = state.get('index_names', {})
             self.primary_keys = state.get('primary_keys', {})
             self.migration_history = state['migration_history']
+            self.schema_version = state[SCHEMA_VERSION_FIELD]
             self.revision = self._validate_revision(state.get('revision', 0))
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             self._loaded_payload_version = loaded_version
@@ -341,6 +346,7 @@ class StorageEngine:
         source = state if state is not None else self.get_state()
         data = {
             PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
+            SCHEMA_VERSION_FIELD: self.schema_version,
             'tables': source.get('tables', {}),
             # Index contents are derived from rows and index_names.  Persisting
             # them duplicated data, coupled the format to row positions, and
@@ -440,6 +446,7 @@ class StorageEngine:
             ]
             expected = {
                 PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
+                SCHEMA_VERSION_FIELD: CURRENT_SCHEMA_VERSION,
                 "tables": self.tables,
                 "indexes": {},
                 "index_names": self.index_names,
@@ -529,6 +536,7 @@ class StorageEngine:
             'index_names': self.index_names,
             'primary_keys': self.primary_keys,
             'migration_history': self.migration_history,
+            'schema_version': self.schema_version,
             'revision': self.revision,
         }
     
@@ -547,6 +555,9 @@ class StorageEngine:
         self.migration_history = state.get(
             'migration_history', self.migration_history
         )
+        self.schema_version = state.get(
+            SCHEMA_VERSION_FIELD, self.schema_version
+        )
         if 'revision' in state:
             self.revision = self._validate_revision(state['revision'])
 
@@ -555,7 +566,9 @@ class StorageEngine:
         state = self._read_persisted_state_metadata()
         if state is None:
             return 0
-        validate_payload_version(state, self.filename)
+        payload_version = validate_payload_version(state, self.filename)
+        if payload_version == CURRENT_PAYLOAD_VERSION:
+            validate_schema_version(state, self.filename)
         return self._validate_revision(state.get('revision', 0))
 
     def _read_persisted_state_metadata(self) -> Optional[dict]:

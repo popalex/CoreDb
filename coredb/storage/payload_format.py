@@ -10,13 +10,16 @@ from typing import Callable
 
 from ..config import DEFAULT_MAX_TOTAL_ROWS
 from ..exceptions import (CorruptionError, DatabaseResourceLimitError,
+                          UnsupportedDatabaseSchemaVersionError,
                           UnsupportedDatabaseVersionError)
 from .resource_limits import validate_positive_limit
 
 
 LEGACY_PAYLOAD_VERSION = 0
-CURRENT_PAYLOAD_VERSION = 2
+CURRENT_PAYLOAD_VERSION = 3
 PAYLOAD_VERSION_FIELD = "payload_version"
+CURRENT_SCHEMA_VERSION = 1
+SCHEMA_VERSION_FIELD = "schema_version"
 PayloadMigration = Callable[[dict], dict]
 
 _MIGRATION_AUDIT_FIELDS = {
@@ -49,9 +52,17 @@ def _migrate_v1_to_v2(state: dict) -> dict:
     return state
 
 
+def _migrate_v2_to_v3(state: dict) -> dict:
+    """Separate logical schema compatibility from payload layout in v3."""
+    state.setdefault(SCHEMA_VERSION_FIELD, CURRENT_SCHEMA_VERSION)
+    state[PAYLOAD_VERSION_FIELD] = 3
+    return state
+
+
 PAYLOAD_MIGRATIONS: dict[int, PayloadMigration] = {
     0: _migrate_v0_to_v1,
     1: _migrate_v1_to_v2,
+    2: _migrate_v2_to_v3,
 }
 
 
@@ -68,6 +79,23 @@ def validate_payload_version(state: Mapping, file_path: str) -> int:
             file_path=file_path,
             found_version=version,
             max_supported_version=CURRENT_PAYLOAD_VERSION,
+        )
+    return version
+
+
+def validate_schema_version(state: Mapping, file_path: str) -> int:
+    """Return the supported logical schema version for a current payload."""
+    version = state.get(SCHEMA_VERSION_FIELD)
+    if type(version) is not int or version < 1:
+        raise CorruptionError(
+            f"Invalid database schema version: {version!r}",
+            file_path=file_path,
+        )
+    if version > CURRENT_SCHEMA_VERSION:
+        raise UnsupportedDatabaseSchemaVersionError(
+            file_path=file_path,
+            found_version=version,
+            max_supported_version=CURRENT_SCHEMA_VERSION,
         )
     return version
 
@@ -112,6 +140,7 @@ def prepare_payload(
             )
         version = next_version
 
+    validate_schema_version(candidate, file_path)
     _validate_candidate_shape(candidate, file_path, max_total_rows)
     return candidate
 
