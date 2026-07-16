@@ -356,14 +356,14 @@ class DMLExecutor(BaseExecutor):
         
         return UpdateResult(rows_affected=rows_actually_changed, rows_matched=len(target_rows))
     
-    def delete(self, table: str, where_clause: str, 
+    def delete(self, table: str, where_clause: Optional[str] = None,
               plan: Optional['DeletePlan'] = None,
               where_ast: Optional[dict[str, Any]] = None) -> DeleteResult:
         """Delete rows atomically."""
         with self.transactions.statement_transaction():
             return self._delete(table, where_clause, plan, where_ast)
 
-    def _delete(self, table: str, where_clause: str,
+    def _delete(self, table: str, where_clause: Optional[str] = None,
                 plan: Optional['DeletePlan'] = None,
                 where_ast: Optional[dict[str, Any]] = None) -> DeleteResult:
         """
@@ -371,7 +371,8 @@ class DMLExecutor(BaseExecutor):
 
         Args:
             table: The name of the table
-            where_clause: A SQL-like WHERE clause for filtering rows (e.g., "id=5")
+            where_clause: Optional SQL-like row filter. When omitted, all rows
+                are deleted.
             
         Returns:
             DeleteResult with rows_affected count
@@ -414,7 +415,7 @@ class DMLExecutor(BaseExecutor):
             else:
                 rows_to_delete = evaluator.evaluate(where_clause, rows)
         else:
-            rows_to_delete = []
+            rows_to_delete = list(rows)
 
         if not rows_to_delete:
             logger.debug("No rows matched WHERE clause for delete")

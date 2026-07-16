@@ -476,8 +476,12 @@ class Database:
         """Update rows in a table."""
         return self.dml_executor.update(table, set_clause, where_clause)
     
-    def delete(self, table: str, where_clause: str):
-        """Delete rows from a table."""
+    def delete(
+        self,
+        table: str,
+        where_clause: Optional[str] = None,
+    ) -> DeleteResult:
+        """Delete matching rows, or every row when no filter is provided."""
         return self.dml_executor.delete(table, where_clause)
     
     def drop_table(self, table: str, _=None) -> DropTableResult:
