@@ -15,6 +15,8 @@ from typing import Dict, List, Optional, Any
 
 from coredb.query_objects import (Query, SelectQuery, InsertQuery, UpdateQuery, DeleteQuery)
 from coredb.query_plan import (QueryPlan, SelectPlan, InsertPlan, UpdatePlan, DeletePlan, JoinPlan)
+from coredb.sql_ast import PlaceholderExpression
+from coredb.sql_predicate_parser import SQLPredicateParser
 from coredb.where_clause import WhereClauseEvaluator
 
 logger = logging.getLogger(__name__)
@@ -95,7 +97,10 @@ class QueryPlanner:
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, schema_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            where_ast = evaluator._get_or_parse_ast(query.where_clause)
+            where_ast = SQLPredicateParser().parse(
+                query.where_clause,
+                allow_placeholders=True,
+            )
             like_patterns = evaluator.pre_compile_like_patterns(where_ast)
         
         # Choose access method
@@ -200,7 +205,14 @@ class QueryPlanner:
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, schema_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            where_ast = evaluator._get_or_parse_ast(query.where_clause)
+            where_ast = SQLPredicateParser().parse(
+                query.where_clause,
+                allow_placeholders=True,
+                placeholder_offset=sum(
+                    isinstance(expression, PlaceholderExpression)
+                    for expression in query.set_clause.values()
+                ),
+            )
             like_patterns = evaluator.pre_compile_like_patterns(where_ast)
         
         # Pre-fetch column metadata
@@ -252,7 +264,10 @@ class QueryPlanner:
                 get_column_metadata_fn=lambda tbl, col: self.type_system.get_column_metadata(tbl, col, schema_state),
                 cast_value_fn=self.type_system.cast_value
             )
-            where_ast = evaluator._get_or_parse_ast(query.where_clause)
+            where_ast = SQLPredicateParser().parse(
+                query.where_clause,
+                allow_placeholders=True,
+            )
             like_patterns = evaluator.pre_compile_like_patterns(where_ast)
         
         # Identify all indexes on this table

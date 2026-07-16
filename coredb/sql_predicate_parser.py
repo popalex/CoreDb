@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from coredb.exceptions import InvalidSQLStatementError, WhereClauseError
+from coredb.sql_ast import PlaceholderExpression
 from coredb.sql_token_parser import SQLTokenCursor
 from coredb.sql_tokenizer import SQLTokenKind, tokenize
 
@@ -14,9 +15,17 @@ class SQLPredicateParser:
 
     _SYMBOL_OPERATORS = frozenset({"=", "!=", "<>", "<", ">", "<=", ">="})
 
-    def parse(self, expression: str) -> dict[str, Any]:
+    def parse(
+        self,
+        expression: str,
+        *,
+        allow_placeholders: bool = False,
+        placeholder_offset: int = 0,
+    ) -> dict[str, Any]:
         try:
             self._cursor = SQLTokenCursor(tokenize(expression))
+            self._allow_placeholders = allow_placeholders
+            self._placeholder_index = placeholder_offset
             result = self._parse_or()
             self._cursor.finish_statement()
             return result
@@ -141,6 +150,14 @@ class SQLPredicateParser:
             return token.value
 
         if token.kind is SQLTokenKind.PLACEHOLDER:
+            if self._allow_placeholders:
+                self._cursor.advance()
+                placeholder = PlaceholderExpression(
+                    self._placeholder_index,
+                    token.position,
+                )
+                self._placeholder_index += 1
+                return placeholder
             raise InvalidSQLStatementError(
                 "WHERE placeholders are not supported until structural binding"
             )

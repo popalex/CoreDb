@@ -6,7 +6,7 @@ Supports query plan execution for optimized performance.
 """
 
 import logging
-from typing import Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from ..config import DEFAULT_DML_MAX_BATCH_SIZE
 from ..exceptions import InvalidSQLStatementError
@@ -202,13 +202,15 @@ class DMLExecutor(BaseExecutor):
             self.save_if_not_in_transaction()
     
     def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None,
-              plan: Optional['UpdatePlan'] = None) -> UpdateResult:
+              plan: Optional['UpdatePlan'] = None,
+              where_ast: Optional[dict[str, Any]] = None) -> UpdateResult:
         """Update rows atomically."""
         with self.transactions.statement_transaction():
-            return self._update(table, set_clause, where_clause, plan)
+            return self._update(table, set_clause, where_clause, plan, where_ast)
 
     def _update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None,
-                plan: Optional['UpdatePlan'] = None) -> UpdateResult:
+                plan: Optional['UpdatePlan'] = None,
+                where_ast: Optional[dict[str, Any]] = None) -> UpdateResult:
         """
         Updates rows in the specified table with proper type casting and constraint validation.
 
@@ -250,7 +252,13 @@ class DMLExecutor(BaseExecutor):
                 cast_value_fn=self.type_system.cast_value
             )
             # Use pre-parsed AST and compiled patterns from plan if available
-            if plan and plan.where_ast:
+            if where_ast is not None:
+                target_rows = evaluator.evaluate(
+                    where_clause,
+                    rows,
+                    pre_parsed_ast=where_ast,
+                )
+            elif plan and plan.where_ast:
                 target_rows = evaluator.evaluate(
                     where_clause, rows,
                     pre_parsed_ast=plan.where_ast,
@@ -348,13 +356,15 @@ class DMLExecutor(BaseExecutor):
         return UpdateResult(rows_affected=rows_actually_changed, rows_matched=len(target_rows))
     
     def delete(self, table: str, where_clause: str, 
-              plan: Optional['DeletePlan'] = None) -> DeleteResult:
+              plan: Optional['DeletePlan'] = None,
+              where_ast: Optional[dict[str, Any]] = None) -> DeleteResult:
         """Delete rows atomically."""
         with self.transactions.statement_transaction():
-            return self._delete(table, where_clause, plan)
+            return self._delete(table, where_clause, plan, where_ast)
 
     def _delete(self, table: str, where_clause: str,
-                plan: Optional['DeletePlan'] = None) -> DeleteResult:
+                plan: Optional['DeletePlan'] = None,
+                where_ast: Optional[dict[str, Any]] = None) -> DeleteResult:
         """
         Deletes rows from the specified table.
 
@@ -384,7 +394,13 @@ class DMLExecutor(BaseExecutor):
                 cast_value_fn=self.type_system.cast_value
             )
             # Use pre-parsed AST and compiled patterns from plan if available
-            if plan and plan.where_ast:
+            if where_ast is not None:
+                rows_to_delete = evaluator.evaluate(
+                    where_clause,
+                    rows,
+                    pre_parsed_ast=where_ast,
+                )
+            elif plan and plan.where_ast:
                 rows_to_delete = evaluator.evaluate(
                     where_clause, rows,
                     pre_parsed_ast=plan.where_ast,
