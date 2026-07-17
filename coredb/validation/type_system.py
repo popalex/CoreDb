@@ -6,7 +6,7 @@ Handles type casting, conversion, and validation across the database.
 
 import logging
 import math
-from typing import Any, Dict
+from typing import Any
 
 from ..exceptions import InvalidSQLStatementError
 from ..sql_ast import BoundParameterExpression

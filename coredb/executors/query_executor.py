@@ -654,15 +654,11 @@ class QueryExecutor(BaseExecutor):
             build_col = left_col
             probe_rows = join_rows
             probe_col = right_col
-            build_table_name = main_table
-            probe_table_name = join_table
         else:
             build_rows = join_rows
             build_col = right_col
             probe_rows = main_rows
             probe_col = left_col
-            build_table_name = join_table
-            probe_table_name = main_table
         
         # Build phase: Create hash table
         hash_table = {}
@@ -896,8 +892,6 @@ class QueryExecutor(BaseExecutor):
             outer_rows = main_rows
             outer_col = left_col
             inner_rows = join_rows
-            outer_table_name = main_table
-            inner_table_name = join_table
             matched_outer = set()
             matched_inner_indices = set()
             

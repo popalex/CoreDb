@@ -10,7 +10,7 @@ import time
 import weakref
 from collections.abc import Sequence
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Union
 
 from coredb.config import (
     CoreDbConfig,
@@ -21,7 +21,7 @@ from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.query_cache import QueryPlanCache
 from coredb.query_planner import QueryPlanner
-from coredb.result import (QueryResult, InsertResult, UpdateResult, DeleteResult,
+from coredb.result import (QueryResult, DeleteResult,
                           CreateTableResult, DropTableResult, CreateIndexResult, DropIndexResult,
                           TransactionResult, ExecutionResult, ExplainResult)
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery,
@@ -825,7 +825,7 @@ class Database:
         lines = []
         
         lines.append(f"╔{'═' * width}")
-        lines.append(f"║ QUERY PLAN")
+        lines.append("║ QUERY PLAN")
         lines.append(f"╠{'═' * width}")
         
         # SQL
@@ -867,7 +867,7 @@ class Database:
             if plan.get('join'):
                 j = plan['join']
                 lines.append(f"╠{'─' * width}")
-                lines.append(f"║ JOIN")
+                lines.append("║ JOIN")
                 lines.append(f"║   Type: {j.get('type', '?').upper()}")
                 lines.append(f"║   Table: {j.get('table', '?')}")
                 lines.append(f"║   Strategy: {j.get('strategy', '?')}")
@@ -878,7 +878,7 @@ class Database:
                 if j.get('strategy') == 'index_nested_loop':
                     lines.append(f"║   Index: {j.get('index_name', '?')} (on {j.get('index_side', '?')} table)")
                 if j.get('strategy') == 'sort_merge_join':
-                    lines.append(f"║   Algorithm: Sort both sides, then linear merge")
+                    lines.append("║   Algorithm: Sort both sides, then linear merge")
                 if j.get('estimated_rows') is not None:
                     lines.append(f"║   Estimated Rows: {j['estimated_rows']}")
             

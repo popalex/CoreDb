@@ -6,7 +6,6 @@ allowing for plan reuse and caching.
 """
 
 from typing import Dict, List, Optional, Any
-import re
 
 
 class QueryPlan:

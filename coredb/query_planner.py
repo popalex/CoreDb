@@ -11,7 +11,7 @@ This module generates optimized execution plans for SQL queries by:
 
 import logging
 import re
-from typing import Dict, List, Optional, Any
+from typing import Dict, Optional
 
 from coredb.query_objects import (Query, SelectQuery, InsertQuery, UpdateQuery, DeleteQuery)
 from coredb.query_plan import (QueryPlan, SelectPlan, InsertPlan, UpdatePlan, DeletePlan, JoinPlan)
@@ -436,10 +436,10 @@ class QueryPlanner:
                            f"build={build_side})")
             else:
                 estimated_rows = left_size * right_size
-                logger.debug(f"Chose nested loop join (tables too small for optimized joins)")
+                logger.debug("Chose nested loop join (tables too small for optimized joins)")
         else:
             # Non-equi-join or CROSS JOIN - must use nested loop
-            logger.debug(f"Chose nested loop join (non-equi or cross join)")
+            logger.debug("Chose nested loop join (non-equi or cross join)")
         
         return JoinPlan(
             join_type=join_type,
