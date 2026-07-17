@@ -630,6 +630,11 @@ coverage report
 coverage html
 ```
 
+Coverage is scoped to the `coredb` package in `pyproject.toml`. CI runs the
+complete suite under Coverage.py on Linux/Python 3.12 and fails below 89% line
+coverage. The current measured result is 89.03% (4,342 of 4,877 statements);
+raise the floor when new tests increase that baseline.
+
 # License
 
 This project is licensed under the MIT License.

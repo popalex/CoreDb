@@ -1,5 +1,6 @@
 import ast
 import re
+import tomllib
 import warnings
 from pathlib import Path
 
@@ -97,3 +98,38 @@ def test_supported_windows_runtime_runs_the_complete_suite() -> None:
     assert 'python-version: "3.12"' in windows_job
     assert "python -W error::SyntaxWarning -m pytest" in windows_job
     assert "--junit-xml=test-results.xml" in windows_job
+
+
+def test_core_package_line_coverage_floor_is_a_ci_gate() -> None:
+    project = tomllib.loads(
+        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    coverage = project["tool"]["coverage"]
+
+    assert coverage["run"]["source"] == ["coredb"]
+    assert coverage["report"] == {
+        "fail_under": 89,
+        "precision": 2,
+        "show_missing": True,
+    }
+
+    requirements = (
+        REPOSITORY_ROOT / "requirements.txt"
+    ).read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("coverage==") for line in requirements)
+
+    workflow_path = WORKFLOW_ROOT / "build-and-run-tests.yml"
+    source = workflow_path.read_text(encoding="utf-8")
+    jobs = {
+        match.group("name"): match.group("body")
+        for match in JOB_BLOCK.finditer(source)
+    }
+
+    assert "coverage" in jobs
+    coverage_job = jobs["coverage"]
+    assert "runs-on: ubuntu-latest" in coverage_job
+    assert 'python-version: "3.12"' in coverage_job
+    assert "python -m pip install -r requirements.txt" in coverage_job
+    assert "python -m coverage run -m pytest" in coverage_job
+    assert "python -m coverage report" in coverage_job
+    assert "continue-on-error" not in coverage_job
