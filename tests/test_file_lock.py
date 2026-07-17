@@ -7,8 +7,6 @@ import sys
 import tempfile
 import threading
 import time
-from pathlib import Path
-from unittest.mock import patch, MagicMock
 
 import pytest
 
@@ -381,7 +379,6 @@ class TestFileLockPlatformSpecific:
     @pytest.mark.skipif(IS_WINDOWS, reason="Unix-specific test")
     def test_unix_lock_uses_fcntl(self, tmp_path):
         """Test that Unix locking uses fcntl."""
-        import fcntl
         
         test_file = tmp_path / "test.db"
         test_file.write_bytes(b"test")
@@ -398,7 +395,6 @@ class TestFileLockPlatformSpecific:
     @pytest.mark.skipif(not IS_WINDOWS, reason="Windows-specific test")
     def test_windows_lock_uses_msvcrt(self, tmp_path):
         """Test that Windows locking uses msvcrt."""
-        import msvcrt
         
         test_file = tmp_path / "test.db"
         test_file.write_bytes(b"test")
@@ -473,7 +469,6 @@ class TestAtomicWrite:
     
     def test_atomic_write_no_temp_files_left(self, temp_db_file, tmp_path):
         """Test that no temp files are left after save."""
-        import glob
         
         engine = StorageEngine(temp_db_file, use_locking=True)
         engine.tables = {'test': _table([('id', 'int')])}

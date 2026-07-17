@@ -4,8 +4,7 @@ import pytest
 
 from coredb.database import Database
 from coredb.exceptions import (IntegrityError, InvalidSQLStatementError,
-                               ParameterBindingError, SQLParserError,
-                               UnsupportedSQLOperationError)
+                               ParameterBindingError, UnsupportedSQLOperationError)
 from coredb.query_objects import (BeginTransactionQuery, CommitTransactionQuery, CreateIndexQuery, CreateTableQuery,
                                   DeleteQuery, DropIndexQuery, DropTableQuery, InsertQuery, RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)

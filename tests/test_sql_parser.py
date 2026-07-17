@@ -6,7 +6,7 @@ from coredb.query_objects import (BeginTransactionQuery,
                                   CommitTransactionQuery, CreateIndexQuery,
                                   CreateTableQuery, DeleteQuery,
                                   DropIndexQuery, DropTableQuery, InsertQuery,
-                                  Query, RollbackTransactionQuery, SelectQuery,
+                                  RollbackTransactionQuery, SelectQuery,
                                   UpdateQuery)
 from coredb.sql_ast import LiteralExpression, PlaceholderExpression
 from coredb.sql_parser import SQLParser

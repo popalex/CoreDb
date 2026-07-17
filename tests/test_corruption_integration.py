@@ -10,7 +10,6 @@ import tempfile
 import pytest
 from coredb.database import Database
 from coredb.exceptions import CorruptionError
-from coredb.storage import CHECKSUM_HEADER
 
 
 class TestCorruptionDetectionIntegration:
@@ -28,11 +27,11 @@ class TestCorruptionDetectionIntegration:
             if os.path.isfile(filepath):
                 try:
                     os.remove(filepath)
-                except:
+                except OSError:
                     pass
         try:
             os.rmdir(self.temp_dir)
-        except:
+        except OSError:
             pass
     
     def _corrupt_database_file(self, db_file: str):
@@ -277,7 +276,8 @@ class TestCorruptionDetectionIntegration:
         self._corrupt_database_file(self.db_file)
         
         # Recovery should save corrupted file
-        db2 = Database(self.db_file)
+        recovered_db = Database(self.db_file)
+        recovered_db.close()
         
         # Check for .corrupted file
         corrupted_files = [

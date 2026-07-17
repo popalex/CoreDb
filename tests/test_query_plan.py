@@ -5,9 +5,8 @@ Tests for Query Plan and Query Plan Caching functionality.
 import pytest
 import os
 from coredb.database import Database
-from coredb.query_planner import QueryPlanner
 from coredb.query_plan import SelectPlan, InsertPlan, UpdatePlan, DeletePlan, JoinPlan
-from coredb.query_objects import SelectQuery, InsertQuery, UpdateQuery,DeleteQuery
+from coredb.query_objects import SelectQuery
 from coredb.sql_parser import SQLParser
 from coredb.where_clause import WhereClauseEvaluator
 
@@ -134,7 +133,7 @@ def test_insert_plan(populated_db):
     assert isinstance(plan, InsertPlan)
     assert plan.table == 'users'
     assert len(plan.column_metadata) > 0
-    assert plan.has_primary_key == False  # No PK on this table
+    assert plan.has_primary_key is False  # No PK on this table
 
 
 def test_update_plan(populated_db):
@@ -223,10 +222,10 @@ def test_cache_miss_for_different_sql(populated_db):
     sql1 = "SELECT * FROM users WHERE id = 1"
     sql2 = "SELECT * FROM users WHERE id = 2"
     
-    result1 = populated_db.execute(sql1)
+    populated_db.execute(sql1)
     misses_after_first = populated_db.query_cache.stats()['misses']
     
-    result2 = populated_db.execute(sql2)
+    populated_db.execute(sql2)
     misses_after_second = populated_db.query_cache.stats()['misses']
     
     assert misses_after_second == misses_after_first + 1
@@ -291,7 +290,6 @@ def test_cache_invalidation_on_create_table(populated_db):
     sql = "SELECT * FROM users WHERE id = 1"
     populated_db.execute(sql)
     
-    cache_size_before = populated_db.query_cache.stats()['size']
     schema_version_before = populated_db.query_cache.schema_version
     
     # CREATE TABLE should invalidate cache
@@ -326,8 +324,6 @@ def test_cache_invalidation_on_create_index(populated_db):
     sql = "SELECT * FROM users WHERE age > 25"
     populated_db.execute(sql)
     
-    cache_size_before = populated_db.query_cache.stats()['size']
-    
     # CREATE INDEX should invalidate cache (affects access methods)
     populated_db.execute("CREATE INDEX users_age_idx ON users (age)")
     
@@ -339,8 +335,6 @@ def test_cache_invalidation_on_drop_index(populated_db):
     """Test cache invalidates on DROP INDEX."""
     sql = "SELECT * FROM users WHERE id = 1"
     populated_db.execute(sql)
-    
-    cache_size_before = populated_db.query_cache.stats()['size']
     
     # DROP INDEX should invalidate cache
     populated_db.execute("DROP INDEX users_id_idx ON users")
@@ -668,10 +662,8 @@ def test_performance_repeated_query_is_faster_with_cache(populated_db):
     params = (25, "A%")
     
     # First execution (cache miss)
-    start = time.time()
     for _ in range(100):
         populated_db.execute(sql, params)
-    time_first = time.time() - start
     
     # Second batch (cache hits)
     start = time.time()
@@ -913,7 +905,7 @@ def test_explain_delete_does_not_modify(populated_db):
 def test_explain_parser_level():
     """Test that the parser correctly parses EXPLAIN statements."""
     parser = SQLParser()
-    from coredb.query_objects import ExplainQuery, SelectQuery
+    from coredb.query_objects import ExplainQuery
     
     result = parser.parse("EXPLAIN SELECT * FROM users")
     assert isinstance(result, ExplainQuery)
