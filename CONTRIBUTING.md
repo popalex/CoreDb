@@ -56,6 +56,11 @@ python -m pytest
 
 CI enforces Ruff's `E4`, `E7`, `E9`, and `F` rules for Python 3.11 and later.
 
+Each test runs in its own temporary working directory. Keep database files,
+backups, and locks there or under `tmp_path`. Locate repository files relative
+to `__file__` when a test needs them. Tests must not delete files from the
+checkout during cleanup.
+
 Changes to packaging should also build and inspect release artifacts:
 
 ```sh

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import warnings
+from pathlib import Path
 
 import pytest
 
@@ -90,6 +91,7 @@ def test_abandoned_transaction_warns_and_discards_uncommitted_state(tmp_path) ->
         capture_output=True,
         text=True,
         check=False,
+        cwd=Path(__file__).resolve().parents[1],
     )
 
     assert completed.returncode == 0, completed.stderr
