@@ -65,6 +65,15 @@ Use batch inserts or a committed transaction to seed fixtures when individual
 commits are not the behavior under test. The Windows CI job reports the 20
 slowest test phases to help identify expensive setup.
 
+Windows CI runs the complete suite in two worker processes. To run the same
+parallel test configuration locally:
+
+```sh
+python -W error::SyntaxWarning -m pytest --numprocesses=2 --durations=20
+```
+
+The Linux test and coverage jobs run serially.
+
 Changes to packaging should also build and inspect release artifacts:
 
 ```sh

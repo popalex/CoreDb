@@ -19,8 +19,9 @@ def db():
     if os.path.exists(DB_NAME):
         os.remove(DB_NAME)
     db = Database(DB_NAME, enable_backups=False)
-    db.execute("CREATE TABLE users (id int, name str, email str)")
-    db.execute("CREATE TABLE users_not_null (id int not null, name str not null, email str not null)")
+    with db.transaction():
+        db.execute("CREATE TABLE users (id int, name str, email str)")
+        db.execute("CREATE TABLE users_not_null (id int not null, name str not null, email str not null)")
     return db
 
 def test_create_table(db):

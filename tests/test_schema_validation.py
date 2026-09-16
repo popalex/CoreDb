@@ -21,16 +21,17 @@ def db():
     try:
         test_db = Database(db_path, enable_backups=False)
         
-        # Create test tables
-        test_db.execute("CREATE TABLE users (id int, name str, email str)")
-        test_db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
-        test_db.execute("CREATE TABLE products (id int, name str, price float, in_stock bool)")
-        
-        # Insert some test data
-        test_db.execute("INSERT INTO users VALUES (1, 'John', 'john@example.com')")
-        test_db.execute("INSERT INTO orders VALUES (1, 1, 100.50)")
-        test_db.execute("INSERT INTO products VALUES (1, 'Widget', 25.99, true)")
-        
+        with test_db.transaction():
+            # Create test tables
+            test_db.execute("CREATE TABLE users (id int, name str, email str)")
+            test_db.execute("CREATE TABLE orders (id int, user_id int, amount float)")
+            test_db.execute("CREATE TABLE products (id int, name str, price float, in_stock bool)")
+
+            # Insert some test data
+            test_db.execute("INSERT INTO users VALUES (1, 'John', 'john@example.com')")
+            test_db.execute("INSERT INTO orders VALUES (1, 1, 100.50)")
+            test_db.execute("INSERT INTO products VALUES (1, 'Widget', 25.99, true)")
+
         yield test_db
     finally:
         # Clean up the temporary file
