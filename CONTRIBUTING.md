@@ -38,12 +38,50 @@ formatting, generated files, and documentation changes in a single commit.
 Atomic does not mean one line per commit; tests and documentation that directly
 belong to the same behavior should normally travel with that behavior.
 
-Pull requests should explain:
+## Commit messages
 
-- the problem and user-visible behavior;
-- data-integrity, compatibility, and migration effects;
-- tests run and any intentionally untested conditions;
-- whether the public API or on-disk format changes.
+Every commit must have a clear subject, a blank line, and a short body explaining
+the problem or motivation and the resulting behavior. Subject-only messages are
+not acceptable. Usually two to four body sentences are enough. Use concrete
+language; avoid vague subjects such as "fix issues" or file-by-file inventories.
+
+Use this style:
+
+```text
+Distinguish failed commits from uncertain outcomes
+
+Keep transactions retryable when saving fails before file replacement.
+If directory sync fails afterward, report an uncertain outcome and
+disable the handle to prevent unsafe retries.
+```
+
+Include design reasoning, compatibility effects, or issue references when they
+help explain the change. Scale detail to the change rather than filling a fixed
+checklist. Squash and merge commit messages must follow the same rule; replace
+generated messages that only repeat a PR title, number, or list of commits.
+
+## Pull-request descriptions
+
+Every PR must have a clear title and a concise description that explains the
+problem, the resulting behavior, and validation. Use the
+[PR template](.github/pull_request_template.md), including for CLI and API
+submissions. Write for a reviewer who has not read the conversation.
+
+- Start with the failing behavior or motivation, then explain what changes and
+  why. A small fix may need only one or two paragraphs.
+- Report relevant tests and their results. Distinguish local checks from CI;
+  report only checks actually performed and state relevant untested conditions.
+- Include compatibility, data-integrity, and migration effects when relevant.
+  For persistence or public API changes, explicitly state whether the API or
+  on-disk format changes and describe any platform limitations.
+- Add a reproducer or design reasoning when the change needs it. Avoid
+  file-by-file inventories, generic checklists, and repeated test results.
+- Link related issues. Keep the title and description current as scope and
+  validation change; describe the final implementation without recounting the
+  conversation or abandoned approaches unless they explain a tradeoff.
+
+These message requirements are mandatory. Review commit messages and the PR
+description before submitting or merging.
 
 ## Testing expectations
 
