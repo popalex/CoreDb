@@ -97,9 +97,10 @@ and this status does not imply that the project is production-ready.
 | Enforced Python lint checks from section 16 | ✅ Done | `885d06c`, `f4fc192`, `d82283c`, `a0aa4b2`, `85d5e50` | A Linux/Python 3.12 CI job runs Ruff on `coredb` and `tests` with Python 3.11 as the target and the `E4`, `E7`, `E9`, and `F` rules enabled; existing findings are resolved, intentional equality checks retain narrow suppressions, and a repository test checks the configuration and CI job |
 | Test artifact isolation from section 15 | ✅ Done | `d76c418` | Each test runs in a separate temporary working directory; checkout-wide wildcard cleanup is removed, a subprocess regression covers repeated filenames and preserves a pre-existing checkout file, and two simultaneous full-suite runs pass |
 | Directory-sync commit outcomes from section 13 and ACID Phase 3 | Done | `4484690` | Fault injection before and after replacement covers retryable unpublished state, typed uncertain outcomes, disabled handles, explicit/nested/autocommit and DDL paths, direct storage, descriptor cleanup, reopen state, and migration backup preservation |
+| Written-candidate verification from ACID Phase 3 | Done | `4444221` | Reject short writes and read back exact serialized bytes before replacement; damaged, oversized, unreadable, and valid-but-wrong-generation candidates preserve existing data and retryable transactions, including migrations |
 
-Latest post-remediation verification: **1265 tests passed, 1 platform-specific
-test skipped, with 89.43% line coverage across 4,889 statements, 4,372 covered**.
+Latest post-remediation verification: **1288 tests passed, 1 platform-specific
+test skipped, with 89.43% line coverage across 4,892 statements, 4,375 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
 the installed-wheel persistence smoke test pass. The
 auto-recovery integration tests now run. The quote-aware
@@ -601,7 +602,7 @@ substitute for any ACID property.
 | Atomicity | Modifying statements build candidate state; outer commits persist before publishing; failures before replacement remain rollbackable; uncertain saves disable the handle | Route every DDL/DML path through one unit of work, define nested/savepoint semantics, and prove failure behavior at every mutation and persistence boundary |
 | Consistency | Types, primary keys, UNIQUE/NOT NULL constraints, and rebuilt indexes are validated in several execution paths | Centralize whole-candidate validation, strictly validate/version loaded state, make migrations transactional, and eliminate direct mutable-state escape hatches |
 | Isolation | File revisions reject stale writers instead of silently losing data | Declare an isolation level and enforce one lock/snapshot lifetime from transaction start through commit/rollback; add history-based multiprocess anomaly tests |
-| Durability | Commit fsyncs a same-directory temporary file and atomically replaces the database; POSIX directory-sync failure raises a typed uncertain outcome and disables the handle | Add transaction IDs, exact temporary-file validation, crash/power-loss testing, and filesystem/OS durability guarantees; Windows still lacks directory sync |
+| Durability | Commit fsyncs a same-directory temporary file and atomically replaces the database; POSIX directory-sync failure raises a typed uncertain outcome and disables the handle | Add transaction IDs, crash/power-loss testing, and filesystem/OS durability guarantees; Windows still lacks directory sync |
 
 ### Phase 0 — specify transaction semantics
 
@@ -673,8 +674,10 @@ create preventable deadlock paths.
 Directory-sync outcome handling is implemented in `4484690`, with the public
 contract in [COMPATIBILITY.md](COMPATIBILITY.md#commit-outcomes). It uses the
 previous and attempted revisions without changing the payload format. This
-completes the directory-sync error handling portion only; transaction IDs,
-crash/power-loss tests, and the rest of this phase remain open.
+completes the directory-sync error handling portion. Written-candidate
+verification is implemented in `4444221`: short writes fail and a bounded
+read-back must match the validated serialization before replacement. Transaction
+IDs, crash/power-loss tests, and the rest of this phase remain open.
 
 Retain full-snapshot/shadow-file commits for the first implementation; this
 matches the existing architecture and is easier to verify than adding a WAL
