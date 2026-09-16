@@ -30,11 +30,13 @@ def db(db_path):
 @pytest.fixture
 def populated_db(db):
     """Database with sample data for testing."""
-    db.execute("CREATE TABLE users (id int, name str, age int, email str)")
-    db.execute("INSERT INTO users VALUES (1, 'Alice', 30, 'alice@test.com')")
-    db.execute("INSERT INTO users VALUES (2, 'Bob', 25, 'bob@test.com')")
-    db.execute("INSERT INTO users VALUES (3, 'Charlie', 35, 'charlie@test.com')")
-    db.execute("CREATE INDEX users_id_idx ON users (id)")
+    with db.transaction():
+        db.execute("CREATE TABLE users (id int, name str, age int, email str)")
+        db.execute("INSERT INTO users VALUES (1, 'Alice', 30, 'alice@test.com')")
+        db.execute("INSERT INTO users VALUES (2, 'Bob', 25, 'bob@test.com')")
+        db.execute("INSERT INTO users VALUES (3, 'Charlie', 35, 'charlie@test.com')")
+        db.execute("CREATE INDEX users_id_idx ON users (id)")
+
     return db
 
 
@@ -615,9 +617,10 @@ def test_hash_join_large_tables(db):
     db.execute("CREATE TABLE right_table (id int, val str)")
     
     # Insert many rows (>100 to exceed HASH_JOIN_THRESHOLD)
-    for i in range(150):
-        db.execute(f"INSERT INTO left_table VALUES ({i}, 'left_{i}')")
-        db.execute(f"INSERT INTO right_table VALUES ({i}, 'right_{i}')")
+    left_values = ", ".join(f"({i}, 'left_{i}')" for i in range(150))
+    right_values = ", ".join(f"({i}, 'right_{i}')" for i in range(150))
+    db.execute(f"INSERT INTO left_table VALUES {left_values}")
+    db.execute(f"INSERT INTO right_table VALUES {right_values}")
     
     # Execute join - should use hash join
     sql = "SELECT * FROM left_table INNER JOIN right_table ON left_table.id = right_table.id"

@@ -40,10 +40,12 @@ def small_tables_db(db):
     db.execute("CREATE TABLE users (id int, name str)")
     db.execute("CREATE TABLE orders (id int, user_id int, amount int)")
     
-    for i in range(1, 11):
-        db.execute(f"INSERT INTO users VALUES ({i}, 'User{i}')")
-    for i in range(1, 16):
-        db.execute(f"INSERT INTO orders VALUES ({i}, {(i % 10) + 1}, {i * 100})")
+    user_values = ", ".join(f"({i}, 'User{i}')" for i in range(1, 11))
+    order_values = ", ".join(
+        f"({i}, {(i % 10) + 1}, {i * 100})" for i in range(1, 16)
+    )
+    db.execute(f"INSERT INTO users VALUES {user_values}")
+    db.execute(f"INSERT INTO orders VALUES {order_values}")
     
     return db
 
@@ -56,10 +58,12 @@ def indexed_db(db):
     db.execute("CREATE INDEX idx_users_id ON users (id)")
     db.execute("CREATE INDEX idx_orders_user_id ON orders (user_id)")
     
-    for i in range(1, 11):
-        db.execute(f"INSERT INTO users VALUES ({i}, 'User{i}')")
-    for i in range(1, 16):
-        db.execute(f"INSERT INTO orders VALUES ({i}, {(i % 10) + 1}, {i * 100})")
+    user_values = ", ".join(f"({i}, 'User{i}')" for i in range(1, 11))
+    order_values = ", ".join(
+        f"({i}, {(i % 10) + 1}, {i * 100})" for i in range(1, 16)
+    )
+    db.execute(f"INSERT INTO users VALUES {user_values}")
+    db.execute(f"INSERT INTO orders VALUES {order_values}")
     
     return db
 
@@ -190,10 +194,12 @@ def test_index_trumps_sort_merge_for_large_tables(db):
     db.execute("CREATE TABLE orders (id int, user_id int, amount int)")
     db.execute("CREATE INDEX idx_orders_uid ON orders (user_id)")
     
-    for i in range(1, 601):
-        db.execute(f"INSERT INTO users VALUES ({i}, 'User{i}')")
-    for i in range(1, 701):
-        db.execute(f"INSERT INTO orders VALUES ({i}, {(i % 600) + 1}, {i * 10})")
+    user_values = ", ".join(f"({i}, 'User{i}')" for i in range(1, 601))
+    order_values = ", ".join(
+        f"({i}, {(i % 600) + 1}, {i * 10})" for i in range(1, 701)
+    )
+    db.execute(f"INSERT INTO users VALUES {user_values}")
+    db.execute(f"INSERT INTO orders VALUES {order_values}")
     
     parser = SQLParser()
     query = parser.parse("SELECT * FROM users INNER JOIN orders ON users.id = orders.user_id")
