@@ -27,8 +27,9 @@ There is currently no long-term-support release line.
 |---|---|
 | CPython 3.11, 3.12, and 3.13 | Tested in CI |
 | CPython 3.14 and alternative interpreters | Unsupported until added to CI |
-| Linux | Tested in CI |
-| macOS and Windows | Best effort; locking and durability require platform CI |
+| Linux | Tested in CI on Python 3.11 through 3.13 |
+| Windows | Tested in CI on Python 3.12; directory sync is not provided |
+| macOS | Best effort; not tested in CI |
 | `msgpack` 1.2.x | Supported runtime dependency |
 
 Support means that the test suite is expected to pass. It does not make CoreDb
@@ -54,8 +55,10 @@ implementation details.
 
 Explicit transaction scopes should use `Database.transaction()`. Normal exit
 commits, body failure rolls back that nested scope, and nested contexts have
-unnamed-savepoint semantics. A final persistence failure leaves the unpublished
-outer transaction active for explicit retry or rollback.
+unnamed-savepoint semantics. A persistence failure before file replacement
+leaves the unpublished outer transaction active for explicit retry or rollback.
+An uncertain outcome after replacement ends that transaction and disables the
+handle as described below.
 
 When backups are enabled, successful pre-write backup creation is mandatory.
 A backup failure aborts the candidate write; retention cleanup failure may be
@@ -66,6 +69,35 @@ and `max_total_rows` (1,000,000 by default). The same limits apply to live
 files, saves, migrations, and recovery candidates. A policy rejection raises
 `DatabaseResourceLimitError`; it is not classified as corruption and does not
 authorize automatic replacement of the live file.
+
+## Commit outcomes
+
+Saving writes and flushes a temporary file, requires successful file `fsync`,
+and replaces the live database file. On POSIX, saving also requires successful
+directory open, `fsync`, and close. Failure before successful replacement leaves
+the live file unchanged. Explicit transactions remain available for retry or
+rollback; autocommit discards its unpublished statement changes.
+
+If replacement succeeds but the remaining save steps fail, CoreDb raises
+`IndeterminateCommitError`. The new generation may already be visible, so the
+operation must not be retried automatically. The exception exposes `filename`,
+`previous_revision`, and `attempted_revision`; its initial cause preserves the
+underlying failure. Revisions identify generations, not unique transactions or
+idempotency keys.
+
+An uncertain outer commit ends the transaction. The affected handle rejects
+queries, mutations, new transactions, and storage reloads. `close()` and
+transaction-depth inspection remain available, but closing does not make the
+handle reusable. Open a new `Database` instance and inspect persisted state
+before deciding whether further action is needed. Reopening shows the current
+file contents; it does not prove survival across a future power failure.
+
+Windows uses file `fsync` and replacement without directory sync. No Windows
+directory-durability or power-loss guarantee is made. POSIX filesystems must
+support directory sync for saves to report success. Fault-injection and reopen
+tests cover these error paths, but crash and power-loss testing remain open.
+This contract does not change the file format or establish crash durability
+for backup and recovery operations.
 
 ## SQL compatibility
 
@@ -101,8 +133,10 @@ disposable v3 candidate.
 Under an exclusive lock, CoreDb creates and verifies an original-generation
 backup, publishes v3 through the normal fsync/replace protocol, and
 reopens/validates the exact expected state. Post-publication validation failure
-restores the verified original. Successful publication appends a validated
-manifest record containing a unique migration ID, source/target versions and
+restores the verified original. If saving raises `IndeterminateCommitError`,
+opening fails without restoring over the published generation; the verified
+backup remains available for explicit recovery. Successful publication appends
+a validated manifest record containing a unique migration ID, source/target versions and
 revisions, UTC timestamp, rollback backup basename, and exact backup SHA-256.
 Backup retention remains separately configurable, so the audit record can
 outlive the physical rollback copy. Therefore:

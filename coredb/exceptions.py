@@ -127,6 +127,22 @@ class ConcurrentWriteError(Exception):
         )
 
 
+class IndeterminateCommitError(RuntimeError):
+    """Raised when file replacement completed but commit completion failed."""
+
+    def __init__(self, filename: str, previous_revision: int, attempted_revision: int):
+        self.filename = filename
+        self.previous_revision = previous_revision
+        self.attempted_revision = attempted_revision
+        super().__init__(
+            "Commit outcome is uncertain after database file replacement. "
+            f"Previous revision {previous_revision}, attempted revision "
+            f"{attempted_revision}, file: {filename}. "
+            "Do not retry this operation automatically. Discard this handle "
+            "and open a new Database instance to inspect persisted state."
+        )
+
+
 class DatabaseOwnershipError(RuntimeError):
     """Raised when a database instance is used outside its owning context."""
 
