@@ -77,7 +77,7 @@ class TestCreateTableResult:
         """Verify CreateTableResult is not equal to None (backward compatibility)."""
         result = db.execute("CREATE TABLE users (id int, name str)")
         assert result != None  # noqa: E711 - exercise the result equality contract
-        assert not (result == None)  # noqa: E711 - exercise reflected equality
+        assert not (result == None)  # noqa: E711 - exercise equality with None
     
     def test_create_table_result_is_truthy(self, db):
         """Verify CreateTableResult is truthy."""
@@ -128,7 +128,7 @@ class TestDropTableResult:
         db.execute("CREATE TABLE users (id int, name str)")
         result = db.execute("DROP TABLE users")
         assert result != None  # noqa: E711 - exercise the result equality contract
-        assert not (result == None)  # noqa: E711 - exercise reflected equality
+        assert not (result == None)  # noqa: E711 - exercise equality with None
     
     def test_drop_table_result_is_truthy(self, db):
         """Verify DropTableResult is truthy."""
@@ -193,7 +193,7 @@ class TestCreateIndexResult:
         db.execute("CREATE TABLE users (id int, name str)")
         result = db.execute("CREATE INDEX idx_name ON users (name)")
         assert result != None  # noqa: E711 - exercise the result equality contract
-        assert not (result == None)  # noqa: E711 - exercise reflected equality
+        assert not (result == None)  # noqa: E711 - exercise equality with None
     
     def test_create_index_result_is_truthy(self, db):
         """Verify CreateIndexResult is truthy."""
@@ -263,7 +263,7 @@ class TestDropIndexResult:
         db.execute("CREATE INDEX idx_name ON users (name)")
         result = db.execute("DROP INDEX idx_name ON users")
         assert result != None  # noqa: E711 - exercise the result equality contract
-        assert not (result == None)  # noqa: E711 - exercise reflected equality
+        assert not (result == None)  # noqa: E711 - exercise equality with None
     
     def test_drop_index_result_is_truthy(self, db):
         """Verify DropIndexResult is truthy."""

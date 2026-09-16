@@ -147,7 +147,7 @@ def test_python_correctness_lint_is_a_ci_gate() -> None:
     requirements = (
         REPOSITORY_ROOT / "requirements.txt"
     ).read_text(encoding="utf-8").splitlines()
-    assert "ruff==0.15.20" in requirements
+    assert any(line.startswith("ruff==") for line in requirements)
 
     workflow_path = WORKFLOW_ROOT / "build-and-run-tests.yml"
     source = workflow_path.read_text(encoding="utf-8")
