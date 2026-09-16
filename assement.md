@@ -94,9 +94,12 @@ and this status does not imply that the project is production-ready.
 | Table DDL existence guards from section 6 | ✅ Done | `08aef9a`, `9297a4f`, `c76788b`, `879423f` | Tokenized `CREATE TABLE IF NOT EXISTS` and `DROP TABLE IF EXISTS` expose explicit created/dropped flags; guarded no-ops preserve files, revisions, transaction depth, and plan caches, while success, strict defaults, direct APIs, rollback, commit, and reopen are covered |
 | Index DDL existence guards from section 6 | ✅ Done | `5e93145`, `07401de`, `ba9ec10`, `ae5a7cc` | Tokenized `CREATE INDEX IF NOT EXISTS` and `DROP INDEX IF EXISTS` expose explicit created/dropped flags with exact-identity semantics; no-ops preserve files, revisions, transaction depth, and plan caches, while conflicts, wrong-table qualifiers, strict defaults, direct APIs, rollback, commit, and reopen are covered |
 | Enforced line-coverage CI floor from sections 15/16 | ✅ Done | `d95b768`, `e9153a9` | A dedicated Linux/Python 3.12 job measures the complete suite against only the `coredb` package and fails below the measured 89% floor; repository contracts pin the source scope, threshold, precision, runtime, dependency, commands, and required-gate behavior |
+| Enforced Python lint checks from section 16 | ✅ Done | `885d06c`, `f4fc192`, `d82283c`, `a0aa4b2`, `85d5e50` | A Linux/Python 3.12 CI job runs Ruff on `coredb` and `tests` with Python 3.11 as the target and the `E4`, `E7`, `E9`, and `F` rules enabled; existing findings are resolved, intentional equality checks retain narrow suppressions, and a repository test checks the configuration and CI job |
 
-Latest post-remediation verification: **1240 tests passed, 1 platform-specific
-test skipped, with 89.03% line coverage (4,342/4,877 statements)**. The
+Latest post-remediation verification: **1241 tests passed, 1 platform-specific
+test skipped, with 89.01% line coverage across 4,866 statements, 4,331 covered**.
+Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
+the installed-wheel persistence smoke test pass. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
