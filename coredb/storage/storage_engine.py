@@ -400,9 +400,17 @@ class StorageEngine:
         replaced = False
         try:
             with os.fdopen(fd, 'wb') as file:
-                file.write(file_content)
+                if file.write(file_content) != len(file_content):
+                    raise OSError("Incomplete database candidate write")
                 file.flush()
                 os.fsync(file.fileno())
+
+            # The payload is already validated. Require its exact serialized bytes.
+            if read_bounded_file(temp_path, self.max_database_size_bytes) != file_content:
+                raise CorruptionError(
+                    "Written database candidate differs from the validated state",
+                    file_path=self.filename,
+                )
 
             os.replace(temp_path, self.filename)
             replaced = True

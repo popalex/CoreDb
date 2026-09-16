@@ -72,9 +72,17 @@ authorize automatic replacement of the live file.
 
 ## Commit outcomes
 
-Saving writes and flushes a temporary file, requires successful file `fsync`,
-and replaces the live database file. On POSIX, saving also requires successful
-directory open, `fsync`, and close. Failure before successful replacement leaves
+Saving writes and flushes a temporary file and requires successful file `fsync`.
+Before replacing the live database, it reads back the temporary file within the
+configured size limit and compares every byte with the serialized, validated
+candidate. This check also runs when checksums are disabled. A mismatch raises
+`CorruptionError`; a short write or read failure raises an I/O error, and an
+oversized temporary file raises `DatabaseResourceLimitError`. These failures
+remove the temporary file without publishing its contents. Read-back adds one
+bounded file read per save and does not prove that hardware persisted the data.
+
+On POSIX, saving also requires successful directory open, `fsync`, and close.
+Failure before successful replacement leaves
 the live file unchanged. Explicit transactions remain available for retry or
 rollback; autocommit discards its unpublished statement changes.
 
