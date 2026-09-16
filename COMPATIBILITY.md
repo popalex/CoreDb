@@ -103,9 +103,16 @@ file contents; it does not prove survival across a future power failure.
 Windows uses file `fsync` and replacement without directory sync. No Windows
 directory-durability or power-loss guarantee is made. POSIX filesystems must
 support directory sync for saves to report success. Fault-injection and reopen
-tests cover these error paths, but crash and power-loss testing remain open.
-This contract does not change the file format or establish crash durability
-for backup and recovery operations.
+tests cover these error paths. Subprocess tests also exit without Python cleanup
+after temporary-file creation, file sync, candidate read-back, replacement,
+directory-sync return, and commit acknowledgement. Fresh processes verify the
+complete expected generation and can acquire the lock for another write.
+
+These tests cover process exit on the CI hosts, not loss of OS caches or power.
+Temporary files left by an interrupted writer are neither promoted nor removed
+automatically; reopening uses the live database file. Power-loss testing and
+crash testing of backup, recovery, and migration remain open. This contract does
+not change the file format or establish crash durability for those operations.
 
 ## SQL compatibility
 
