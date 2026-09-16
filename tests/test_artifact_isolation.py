@@ -30,12 +30,24 @@ def test_relative_files(run):
         path = Path(name)
         assert not path.exists(), f"Another test left {name} behind"
         path.write_text(str(run))
+
+class TestWorkingDirectoryCleanup:
+    def setup_method(self):
+        self.directory = Path.cwd() / "nested"
+        self.directory.mkdir()
+
+    def test_change_directory(self, monkeypatch):
+        monkeypatch.chdir(self.directory)
+
+    def teardown_method(self):
+        assert Path.cwd() != self.directory
+        self.directory.rmdir()
 ''',
         encoding="utf-8",
     )
 
     result = pytester.runpytest_subprocess("-q", str(suite))
 
-    result.assert_outcomes(passed=2)
+    result.assert_outcomes(passed=3)
     assert sentinel.read_bytes() == b"pre-existing checkout data"
     assert list(pytester.path.glob("test_shared.db*")) == []

@@ -227,12 +227,12 @@ class TestCorruptionDetectionIntegration:
         db = Database(self.db_file)
         db.execute("CREATE TABLE numbers (id int, value int)")
         
-        # Insert 1000 rows
-        for i in range(1000):
-            db.execute(f"INSERT INTO numbers VALUES ({i}, {i * 10})")
+        values = ", ".join(f"({i}, {i * 10})" for i in range(1000))
+        db.execute(f"INSERT INTO numbers VALUES {values}")
         
         # Verify checksum still valid
         db2 = Database(self.db_file)
+        assert db2.execute("SELECT * FROM numbers").row_count == 1000
         result = db2.execute("SELECT * FROM numbers WHERE id < 5")
         assert result.row_count == 5
     

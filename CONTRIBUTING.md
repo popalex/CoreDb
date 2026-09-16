@@ -61,6 +61,10 @@ backups, and locks there or under `tmp_path`. Locate repository files relative
 to `__file__` when a test needs them. Tests must not delete files from the
 checkout during cleanup.
 
+Use batch inserts or a committed transaction to seed fixtures when individual
+commits are not the behavior under test. The Windows CI job reports the 20
+slowest test phases to help identify expensive setup.
+
 Changes to packaging should also build and inspect release artifacts:
 
 ```sh

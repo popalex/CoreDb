@@ -29,23 +29,24 @@ def db(tmp_path):
     """Create a database with multiple tables for isolation testing."""
     db = Database(str(tmp_path / "test_cow.db"), enable_backups=False)
     
-    # Table A: users
-    db.execute("CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE)")
-    db.execute("INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@test.com')")
-    db.execute("INSERT INTO users (id, name, email) VALUES (2, 'Bob', 'bob@test.com')")
-    db.execute("INSERT INTO users (id, name, email) VALUES (3, 'Charlie', 'charlie@test.com')")
-    
-    # Table B: orders  
-    db.execute("CREATE TABLE orders (id INT PRIMARY KEY, user_id INT NOT NULL, amount FLOAT)")
-    db.execute("INSERT INTO orders (id, user_id, amount) VALUES (100, 1, 49.99)")
-    db.execute("INSERT INTO orders (id, user_id, amount) VALUES (101, 2, 99.50)")
-    db.execute("INSERT INTO orders (id, user_id, amount) VALUES (102, 1, 25.00)")
-    
-    # Table C: products (no primary key, no index)
-    db.execute("CREATE TABLE products (name TEXT, price FLOAT)")
-    db.execute("INSERT INTO products (name, price) VALUES ('Widget', 9.99)")
-    db.execute("INSERT INTO products (name, price) VALUES ('Gadget', 19.99)")
-    
+    with db.transaction():
+        # Table A: users
+        db.execute("CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE)")
+        db.execute("INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@test.com')")
+        db.execute("INSERT INTO users (id, name, email) VALUES (2, 'Bob', 'bob@test.com')")
+        db.execute("INSERT INTO users (id, name, email) VALUES (3, 'Charlie', 'charlie@test.com')")
+
+        # Table B: orders
+        db.execute("CREATE TABLE orders (id INT PRIMARY KEY, user_id INT NOT NULL, amount FLOAT)")
+        db.execute("INSERT INTO orders (id, user_id, amount) VALUES (100, 1, 49.99)")
+        db.execute("INSERT INTO orders (id, user_id, amount) VALUES (101, 2, 99.50)")
+        db.execute("INSERT INTO orders (id, user_id, amount) VALUES (102, 1, 25.00)")
+
+        # Table C: products (no primary key, no index)
+        db.execute("CREATE TABLE products (name TEXT, price FLOAT)")
+        db.execute("INSERT INTO products (name, price) VALUES ('Widget', 9.99)")
+        db.execute("INSERT INTO products (name, price) VALUES ('Gadget', 19.99)")
+
     return db
 
 
