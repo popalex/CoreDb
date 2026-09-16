@@ -97,7 +97,13 @@ def test_supported_windows_runtime_runs_the_complete_suite() -> None:
     assert "timeout-minutes: 20" in windows_job
     assert 'python-version: "3.12"' in windows_job
     assert "python -W error::SyntaxWarning -m pytest" in windows_job
+    assert "--numprocesses=2" in windows_job
     assert "--junit-xml=test-results.xml" in windows_job
+    assert "--durations=20" in windows_job
+    requirements = (
+        REPOSITORY_ROOT / "requirements.txt"
+    ).read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("pytest-xdist==") for line in requirements)
 
 
 def test_core_package_line_coverage_floor_is_a_ci_gate() -> None:

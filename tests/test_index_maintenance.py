@@ -329,10 +329,11 @@ class TestIncrementalIndexUpdates:
         db.execute("CREATE TABLE logs (id int, level str, message str)")
         db.execute("CREATE INDEX idx_level ON logs(level)")
         
-        # Insert many rows
+        values = []
         for i in range(100):
             level = 'INFO' if i % 2 == 0 else 'ERROR'
-            db.execute(f"INSERT INTO logs VALUES ({i}, '{level}', 'msg{i}')")
+            values.append(f"({i}, '{level}', 'msg{i}')")
+        db.execute("INSERT INTO logs VALUES " + ", ".join(values))
         
         # Delete a single row
         level_index_before = db.storage.get_state()['indexes']['logs']['level']

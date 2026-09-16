@@ -34,6 +34,7 @@ dependencies = [
 test = [
     "coverage>=7.15,<8",
     "pytest>=9.1,<10",
+    "pytest-xdist>=3.8,<4",
     "ruff>=0.15.20,<0.16",
 ]
 
