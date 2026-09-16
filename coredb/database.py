@@ -261,7 +261,7 @@ class Database:
         Raises:
             InvalidSQLStatementError: If query is invalid or unsupported
         """
-        self.transactions.assert_owner()
+        self.transactions.assert_usable()
         start_time = time.perf_counter()
         parsed = None
         
@@ -451,8 +451,9 @@ class Database:
         """Verify that this handle has no transaction pending.
 
         CoreDb does not keep a persistent connection or file handle open, so a
-        successfully closed handle remains reusable. This method is a
-        lifecycle safety check and never commits or rolls back implicitly.
+        successfully closed handle remains reusable unless a commit outcome
+        is uncertain. This method is a lifecycle safety check and never commits
+        or rolls back implicitly.
         """
         self.transactions.assert_owner()
         transaction_depth = self.transactions.transaction_depth()
@@ -485,9 +486,10 @@ class Database:
     def transaction(self) -> Iterator["Database"]:
         """Commit on normal exit and roll back this scope on body failure.
 
-        A failed outer commit deliberately leaves the transaction active so
-        callers can correct the persistence problem and retry or explicitly
-        roll back. Nested scopes use the existing unnamed-savepoint semantics.
+        Failure before file replacement leaves the outer transaction active
+        for retry or rollback. An uncertain outcome after replacement ends the
+        transaction and requires a new handle to inspect persisted state.
+        Nested scopes use the existing unnamed-savepoint semantics.
         """
         self.transactions.assert_owner()
         starting_depth = self.transactions.transaction_depth()

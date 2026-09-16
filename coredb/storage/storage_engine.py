@@ -41,6 +41,7 @@ from ..exceptions import (
     CorruptionError,
     DatabaseOwnershipError,
     DatabaseResourceLimitError,
+    IndeterminateCommitError,
     RecoveryError,
 )
 
@@ -98,6 +99,7 @@ class StorageEngine:
         )
         self._owner_pid = os.getpid()
         self._owner_thread_id = threading.get_ident()
+        self._indeterminate_commit: Optional[tuple[int, int]] = None
         
         # Initialize state
         self.tables = {}
@@ -132,6 +134,15 @@ class StorageEngine:
                 current_thread_id=current_thread_id,
             )
     
+    def assert_usable(self) -> None:
+        """Require a new handle after an uncertain publication."""
+        self.assert_owner()
+        if self._indeterminate_commit is not None:
+            previous_revision, attempted_revision = self._indeterminate_commit
+            raise IndeterminateCommitError(
+                self.filename, previous_revision, attempted_revision
+            )
+
     def load(self):
         """
         Load database state from MessagePack file with corruption detection.
@@ -145,7 +156,7 @@ class StorageEngine:
             FileLockError: If locking fails for other reasons
             CorruptionError: If corruption detected and recovery fails
         """
-        self.assert_owner()
+        self.assert_usable()
         try:
             self._load_once()
         except FileNotFoundError:
@@ -291,7 +302,7 @@ class StorageEngine:
             FileLockTimeoutError: If lock cannot be acquired within timeout
             FileLockError: If locking fails for other reasons
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.use_locking:
             with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
                 self._save_to_file()
@@ -300,7 +311,7 @@ class StorageEngine:
 
     def save_state(self, state: dict) -> None:
         """Durably persist a candidate state without publishing it in memory."""
-        self.assert_owner()
+        self.assert_usable()
         if self.use_locking:
             with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
                 self._save_to_file(state)
@@ -326,7 +337,8 @@ class StorageEngine:
                 expected_revision=self.revision,
                 actual_revision=persisted_revision,
             )
-        next_revision = self.revision + 1
+        previous_revision = self.revision
+        next_revision = previous_revision + 1
 
         # Create backup before save if enabled
         if create_backup and self.enable_backups and os.path.exists(self.filename):
@@ -385,6 +397,7 @@ class StorageEngine:
         
         # Write to temporary file first (atomic write)
         fd, temp_path = tempfile.mkstemp(dir=dir_path, suffix='.tmp')
+        replaced = False
         try:
             with os.fdopen(fd, 'wb') as file:
                 file.write(file_content)
@@ -392,18 +405,19 @@ class StorageEngine:
                 os.fsync(file.fileno())
 
             os.replace(temp_path, self.filename)
+            replaced = True
 
-            # The rename is atomic, but fsync the containing directory on
-            # platforms that support it so the new directory entry survives a
-            # sudden power loss.  A failure here is logged because replace has
-            # already published the file and reporting a failed commit would
-            # leave the caller with an ambiguous outcome.
             self._fsync_directory(dir_path)
             self.revision = next_revision
             self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
 
             logger.debug(f"Database saved to {self.filename}")
-        except Exception:
+        except BaseException as exc:
+            if replaced:
+                self._indeterminate_commit = (previous_revision, next_revision)
+                raise IndeterminateCommitError(
+                    self.filename, previous_revision, next_revision
+                ) from exc
             # Clean up temp file on error
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
@@ -472,6 +486,9 @@ class StorageEngine:
                         file_path=self.filename,
                     )
                 self.migration_history = migration_history
+            except IndeterminateCommitError:
+                # The new generation may be committed. Preserve it and its backup.
+                raise
             except Exception as migration_error:
                 try:
                     self.recovery_manager.restore_from_backup(
@@ -505,20 +522,15 @@ class StorageEngine:
 
     @staticmethod
     def _fsync_directory(dir_path: str) -> None:
-        """Best-effort durability for an already completed atomic replace."""
+        """Require directory sync on POSIX; Windows has no equivalent here."""
+        if os.name == 'nt':
+            return
         flags = os.O_RDONLY
         if hasattr(os, 'O_DIRECTORY'):
             flags |= os.O_DIRECTORY
-        try:
-            directory_fd = os.open(dir_path, flags)
-        except OSError as exc:
-            logger.warning("Unable to open database directory for fsync: %s", exc)
-            return
-
+        directory_fd = os.open(dir_path, flags)
         try:
             os.fsync(directory_fd)
-        except OSError as exc:
-            logger.warning("Unable to fsync database directory: %s", exc)
         finally:
             os.close(directory_fd)
 
@@ -529,7 +541,7 @@ class StorageEngine:
         Returns:
             Dictionary containing tables, indexes, index_names, and primary_keys
         """
-        self.assert_owner()
+        self.assert_usable()
         return {
             'tables': self.tables,
             'indexes': self.indexes,
@@ -547,7 +559,7 @@ class StorageEngine:
         Args:
             state: Dictionary containing tables, indexes, index_names, and primary_keys
         """
-        self.assert_owner()
+        self.assert_usable()
         self.tables = state.get('tables', {})
         self.indexes = state.get('indexes', {})
         self.index_names = state.get('index_names', {})

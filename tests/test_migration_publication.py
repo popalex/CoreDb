@@ -6,7 +6,7 @@ from pathlib import Path
 import msgpack
 import pytest
 
-from coredb import Database
+from coredb import Database, IndeterminateCommitError
 from coredb.exceptions import BackupError, CorruptionError
 from coredb.storage.backup_manager import BackupManager
 from coredb.storage.checksum_manager import ChecksumManager
@@ -231,6 +231,39 @@ def test_post_reopen_failure_restores_verified_original_generation(
         Database(str(path), enable_backups=False)
 
     assert path.read_bytes() == original
+
+
+def test_uncertain_migration_preserves_published_generation_and_backup(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "uncertain_migration.db"
+    original = _write_legacy(path)
+
+    def fail_sync(_directory):
+        raise OSError("migration directory sync failed")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(StorageEngine, "_fsync_directory", staticmethod(fail_sync))
+        with pytest.raises(IndeterminateCommitError) as caught:
+            Database(str(path), enable_backups=False)
+
+    assert caught.value.previous_revision == 5
+    assert caught.value.attempted_revision == 6
+    assert isinstance(caught.value.__cause__, OSError)
+    published = path.read_bytes()
+    migrated = _decode(path)
+    assert migrated["payload_version"] == CURRENT_PAYLOAD_VERSION
+    assert migrated["revision"] == 6
+    assert len(migrated["migration_history"]) == 1
+    backups = BackupManager().list_backups(str(path))
+    assert len(backups) == 1
+    assert Path(backups[0]).read_bytes() == original
+
+    reopened = Database(str(path), enable_backups=False, lock_timeout=0)
+    assert reopened.execute("SELECT * FROM records") == [(1,)]
+    assert reopened.storage.revision == 6
+    assert path.read_bytes() == published
+    assert len(reopened.storage.migration_history) == 1
 
 
 def test_concurrent_openers_coalesce_one_legacy_migration(

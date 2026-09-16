@@ -15,7 +15,8 @@ from contextlib import contextmanager
 from typing import Iterator
 from typing import Optional
 
-from ..exceptions import DatabaseOwnershipError, InvalidSQLStatementError
+from ..exceptions import (DatabaseOwnershipError, IndeterminateCommitError,
+                          InvalidSQLStatementError)
 from ..result import TransactionResult
 from .lazy_state import LazyTablesDict, LazyIndexesDict
 
@@ -62,6 +63,11 @@ class TransactionManager:
                 current_thread_id=current_thread_id,
             )
     
+    def assert_usable(self) -> None:
+        """Check ownership and reject an uncertain storage generation."""
+        self.assert_owner()
+        self.storage.assert_usable()
+
     def begin_transaction(self) -> TransactionResult:
         """
         Start a new transaction with True Lazy Copy-On-Write.
@@ -70,7 +76,7 @@ class TransactionManager:
         Returns:
             TransactionResult with action='begin', success=True, and current depth
         """
-        self.assert_owner()
+        self.assert_usable()
         logger.debug("Starting a new transaction (true lazy copy-on-write)")
         
         # Create a transaction layer — nothing is copied here
@@ -98,7 +104,7 @@ class TransactionManager:
         Raises:
             InvalidSQLStatementError: If no transaction is in progress
         """
-        self.assert_owner()
+        self.assert_usable()
         if not self.transaction_stack:
             raise InvalidSQLStatementError("No transaction in progress")
 
@@ -108,7 +114,12 @@ class TransactionManager:
             # Outermost transaction — persist a candidate state before
             # publishing it or removing the transaction layer.
             candidate_state = self._build_candidate_storage_state(current_state)
-            self.storage.save_state(candidate_state)
+            try:
+                self.storage.save_state(candidate_state)
+            except IndeterminateCommitError:
+                # This layer cannot safely be retried or reported as rolled back.
+                self.transaction_stack.clear()
+                raise
             self._apply_modifications_to_storage(current_state)
             self.transaction_stack.pop()
             logger.debug("Outermost transaction committed and saved to disk")
@@ -273,7 +284,7 @@ class TransactionManager:
     @contextmanager
     def statement_transaction(self) -> Iterator[None]:
         """Provide statement atomicity using an internal transaction layer."""
-        self.assert_owner()
+        self.assert_usable()
         starting_depth = len(self.transaction_stack)
         self.begin_transaction()
         try:
@@ -285,9 +296,9 @@ class TransactionManager:
         try:
             self.commit_transaction()
         except BaseException:
-            # A failed outer persistence attempt deliberately leaves its layer
-            # active so an explicit COMMIT can be retried. For an implicit
-            # statement transaction, discard that unpublished layer instead.
+            # Prepublication failure leaves the explicit transaction retryable.
+            # Discard an implicit statement's unpublished layer instead.
+            # An uncertain commit has already cleared its transaction layers.
             if len(self.transaction_stack) > starting_depth:
                 self.rollback_transaction()
             raise
@@ -308,7 +319,7 @@ class TransactionManager:
         Returns:
             Dictionary containing current tables, indexes, index_names, and primary_keys
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.transaction_stack:
             return self._create_lazy_state_proxy()
         else:
@@ -374,7 +385,7 @@ class TransactionManager:
         Raises:
             InvalidSQLStatementError: If table doesn't exist
         """
-        self.assert_owner()
+        self.assert_usable()
         if not self.transaction_stack:
             # Not in transaction — return storage table directly
             if table_name not in self.storage.tables:
@@ -413,7 +424,7 @@ class TransactionManager:
         Returns:
             Deep-copied indexes dict for this table (safe to mutate), or empty dict
         """
-        self.assert_owner()
+        self.assert_usable()
         if not self.transaction_stack:
             if table_name not in self.storage.indexes:
                 self.storage.indexes[table_name] = {}
@@ -510,7 +521,7 @@ class TransactionManager:
             table_name: Name of the table
             table_schema: Table schema dictionary
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_tables'][table_name] = table_schema
@@ -524,7 +535,7 @@ class TransactionManager:
         Args:
             table_name: Name of the table
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_tables'][table_name] = {'__deleted__': True}
@@ -541,7 +552,7 @@ class TransactionManager:
             column_name: Name of the column
             index_data: Index data dictionary
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             if table_name not in current_txn['modified_indexes']:
@@ -567,7 +578,7 @@ class TransactionManager:
             table_name: Name of the table
             column_name: Name of the column
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_index_names'][index_name] = (table_name, column_name)
@@ -582,7 +593,7 @@ class TransactionManager:
             table_name: Name of the table
             column_name: Name of the primary key column
         """
-        self.assert_owner()
+        self.assert_usable()
         if self.transaction_stack:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_primary_keys'][table_name] = column_name
