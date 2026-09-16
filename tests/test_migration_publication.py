@@ -9,6 +9,7 @@ import pytest
 from coredb import Database, IndeterminateCommitError
 from coredb.exceptions import BackupError, CorruptionError
 from coredb.storage.backup_manager import BackupManager
+from coredb.storage import storage_engine
 from coredb.storage.checksum_manager import ChecksumManager
 from coredb.storage.payload_format import (CURRENT_PAYLOAD_VERSION,
                                            CURRENT_SCHEMA_VERSION)
@@ -119,6 +120,33 @@ def test_open_durably_publishes_v1_migration_with_audit_record(tmp_path) -> None
     assert audit[0]["target_version"] == CURRENT_PAYLOAD_VERSION
     assert audit[0]["rollback_backup"] == Path(backups[0]).name
     assert audit[0]["rollback_sha256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_damaged_migration_candidate_preserves_original_and_backup(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "damaged-migration.db"
+    original = _write_legacy(path)
+    read = storage_engine.read_bounded_file
+
+    def damage_candidate(filename, max_bytes):
+        if filename.endswith(".tmp"):
+            Path(filename).write_bytes(b"damaged")
+        return read(filename, max_bytes)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(storage_engine, "read_bounded_file", damage_candidate)
+        with pytest.raises(CorruptionError, match="candidate"):
+            Database(str(path), enable_backups=False)
+
+    assert path.read_bytes() == original
+    backups = BackupManager().list_backups(str(path))
+    assert backups
+    assert all(Path(backup).read_bytes() == original for backup in backups)
+    assert list(tmp_path.glob("*.tmp")) == []
+    reopened = Database(str(path), enable_backups=False)
+    assert reopened.execute("SELECT * FROM records") == [(1,)]
+    assert reopened.storage.revision == 6
 
 
 def test_open_durably_publishes_v2_schema_migration(tmp_path) -> None:
