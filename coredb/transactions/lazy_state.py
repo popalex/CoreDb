@@ -7,9 +7,7 @@ for write access. This avoids the overhead of copying all tables when
 only one is being modified, and avoids copying at all for read-only operations.
 """
 
-import copy
 import logging
-from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -122,8 +120,6 @@ class LazyTablesDict(dict):
     
     def _all_table_names(self) -> set:
         """Get all visible table names (merging all layers)."""
-        txn = self._txn_manager.transaction_stack[self._txn_index]
-        
         # Start with storage tables
         names = set(self._txn_manager.storage.tables.keys())
         

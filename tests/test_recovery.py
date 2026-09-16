@@ -146,8 +146,8 @@ class TestRecoveryManager:
         """Test finding latest among multiple valid backups."""
         db_file = self._create_valid_file(b"Data")
         
-        backup1 = self.backup_manager.create_backup(db_file)
-        backup2 = self.backup_manager.create_backup(db_file)
+        self.backup_manager.create_backup(db_file)
+        self.backup_manager.create_backup(db_file)
         backup3 = self.backup_manager.create_backup(db_file)
         
         valid_backup = self.manager.find_latest_valid_backup(db_file)
@@ -207,7 +207,7 @@ class TestRecoveryManager:
     def test_auto_recover_success(self):
         """Test successful auto-recovery."""
         db_file = self._create_valid_file(b"Original data")
-        backup = self.backup_manager.create_backup(db_file)
+        self.backup_manager.create_backup(db_file)
         
         # Corrupt database
         self._corrupt_file(db_file)
@@ -240,7 +240,7 @@ class TestRecoveryManager:
         """Test auto-recovery when some backups are corrupted."""
         db_file = self._create_valid_file(b"Original")
         
-        backup1 = self.backup_manager.create_backup(db_file)
+        self.backup_manager.create_backup(db_file)
         backup2 = self.backup_manager.create_backup(db_file)
         
         # Corrupt newer backup
@@ -396,7 +396,7 @@ class TestRecoveryManager:
     def test_multiple_recovery_attempts(self):
         """Test multiple recovery attempts don't cause issues."""
         db_file = self._create_valid_file(b"Data")
-        backup = self.backup_manager.create_backup(db_file)
+        self.backup_manager.create_backup(db_file)
         
         self._corrupt_file(db_file)
         

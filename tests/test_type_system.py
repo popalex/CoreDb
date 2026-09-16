@@ -328,12 +328,12 @@ class TestInternalMethods:
         
         metadata = db.type_system.get_column_metadata('test', 'id', current_state)
         assert metadata['type'] == 'int'
-        assert metadata['primary_key'] == True
+        assert metadata['primary_key'] is True
         
         metadata = db.type_system.get_column_metadata('test', 'email', current_state)
         assert metadata['type'] == 'str'
-        assert metadata['unique'] == True
-        assert metadata['not_null'] == True
+        assert metadata['unique'] is True
+        assert metadata['not_null'] is True
     
     def test_get_column_metadata_invalid_table(self, db):
         """Test get_column_metadata raises error for invalid table."""
@@ -355,16 +355,16 @@ class TestInternalMethods:
         # True values
         for val in ['true', 'True', 'TRUE', 't', 'T', 'yes', 'Yes', 'y', 'Y', '1', 1, True]:
             result = db.type_system.cast_value(val, 'bool')
-            assert result == True, f"Failed for {val}"
+            assert result is True, f"Failed for {val}"
         
         # False values
         for val in ['false', 'False', 'FALSE', 'f', 'F', 'no', 'No', 'n', 'N', '0', 0, False, '']:
             result = db.type_system.cast_value(val, 'bool')
-            assert result == False, f"Failed for {val}"
+            assert result is False, f"Failed for {val}"
     
     def test_cast_value_preserves_types(self, db):
         """Test cast_value preserves correct Python types."""
-        assert type(db.type_system.cast_value('42', 'int')) == int
-        assert type(db.type_system.cast_value('3.14', 'float')) == float
-        assert type(db.type_system.cast_value(42, 'str')) == str
-        assert type(db.type_system.cast_value('true', 'bool')) == bool
+        assert type(db.type_system.cast_value('42', 'int')) is int
+        assert type(db.type_system.cast_value('3.14', 'float')) is float
+        assert type(db.type_system.cast_value(42, 'str')) is str
+        assert type(db.type_system.cast_value('true', 'bool')) is bool

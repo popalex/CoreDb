@@ -15,8 +15,7 @@ from .backup_manager import BackupManager
 from .file_lock import FileLock
 from .payload_format import prepare_payload
 from .resource_limits import read_bounded_file, validate_positive_limit
-from ..exceptions import (CorruptionError, DatabaseResourceLimitError,
-                          RecoveryError)
+from ..exceptions import (DatabaseResourceLimitError)
 
 logger = logging.getLogger(__name__)
 

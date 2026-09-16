@@ -27,8 +27,7 @@ from ..config import (
     DEFAULT_MAX_TOTAL_ROWS,
     DEFAULT_USE_LOCKING,
 )
-from .file_lock import (FileLock, FileLockError, FileLockTimeoutError,
-                        PathInput, canonical_database_path)
+from .file_lock import (FileLock, PathInput, canonical_database_path)
 from .checksum_manager import ChecksumManager
 from .backup_manager import BackupManager
 from .recovery_manager import RecoveryManager

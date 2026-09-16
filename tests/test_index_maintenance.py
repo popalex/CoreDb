@@ -10,7 +10,6 @@ Critical - Code Quality Issues:
 import os
 import pytest
 from coredb.database import Database
-from coredb.exceptions import InvalidSQLStatementError
 
 
 DB_NAME = 'test_index_maintenance.db'

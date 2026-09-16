@@ -1,7 +1,7 @@
 import logging
 import re
 from collections import OrderedDict
-from typing import List, Optional, Tuple, Union
+from typing import Union
 
 from coredb.cache_policy import query_contains_values
 from coredb.exceptions import (InvalidSQLStatementError, UnsupportedSQLOperationError)

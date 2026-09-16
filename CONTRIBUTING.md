@@ -47,11 +47,14 @@ Pull requests should explain:
 
 ## Testing expectations
 
-Run the full suite before requesting review:
+Run the lint checks and full suite before requesting review:
 
 ```sh
+python -m ruff check coredb tests
 python -m pytest
 ```
+
+CI enforces Ruff's `E4`, `E7`, `E9`, and `F` rules for Python 3.11 and later.
 
 Changes to packaging should also build and inspect release artifacts:
 

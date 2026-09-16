@@ -80,8 +80,8 @@ class TestBeginTransactionResult:
     def test_begin_result_not_equal_to_none(self, db):
         """Verify TransactionResult is not equal to None (backward compatibility)."""
         result = db.execute("BEGIN TRANSACTION")
-        assert result != None
-        assert not (result == None)
+        assert result != None  # noqa: E711 - exercise the result equality contract
+        assert not (result == None)  # noqa: E711 - exercise equality with None
         db.execute("ROLLBACK")
     
     def test_begin_result_is_truthy(self, db):

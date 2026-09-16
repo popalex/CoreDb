@@ -5,7 +5,7 @@ Handles validation of NOT NULL, UNIQUE, and PRIMARY KEY constraints.
 """
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from ..exceptions import IntegrityError, InvalidSQLStatementError
 

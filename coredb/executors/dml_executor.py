@@ -278,7 +278,7 @@ class DMLExecutor(BaseExecutor):
         target_rows = list(target_rows)
 
         if not target_rows:
-            logger.debug(f"No rows matched WHERE clause for update")
+            logger.debug("No rows matched WHERE clause for update")
             return UpdateResult(rows_affected=0, rows_matched=0)
 
         # Process and validate new values

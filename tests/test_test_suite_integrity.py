@@ -133,3 +133,33 @@ def test_core_package_line_coverage_floor_is_a_ci_gate() -> None:
     assert "python -m coverage run -m pytest" in coverage_job
     assert "python -m coverage report" in coverage_job
     assert "continue-on-error" not in coverage_job
+
+
+def test_python_correctness_lint_is_a_ci_gate() -> None:
+    project = tomllib.loads(
+        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    ruff = project["tool"]["ruff"]
+
+    assert ruff["target-version"] == "py311"
+    assert ruff["lint"]["select"] == ["E4", "E7", "E9", "F"]
+
+    requirements = (
+        REPOSITORY_ROOT / "requirements.txt"
+    ).read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("ruff==") for line in requirements)
+
+    workflow_path = WORKFLOW_ROOT / "build-and-run-tests.yml"
+    source = workflow_path.read_text(encoding="utf-8")
+    jobs = {
+        match.group("name"): match.group("body")
+        for match in JOB_BLOCK.finditer(source)
+    }
+
+    assert "lint" in jobs
+    lint_job = jobs["lint"]
+    assert "runs-on: ubuntu-latest" in lint_job
+    assert 'python-version: "3.12"' in lint_job
+    assert "python -m pip install -r requirements.txt" in lint_job
+    assert "python -m ruff check coredb tests" in lint_job
+    assert "continue-on-error" not in lint_job

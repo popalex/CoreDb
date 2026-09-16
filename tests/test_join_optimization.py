@@ -13,9 +13,7 @@ import pytest
 import os
 from coredb.database import Database
 from coredb.exceptions import InvalidSQLStatementError
-from coredb.query_planner import QueryPlanner
-from coredb.query_plan import SelectPlan, JoinPlan
-from coredb.query_objects import SelectQuery
+from coredb.query_plan import JoinPlan
 from coredb.sql_parser import SQLParser
 
 

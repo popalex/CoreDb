@@ -6,7 +6,6 @@ and catch errors early.
 """
 
 import logging
-from typing import Dict, List, Optional, Set
 
 from ..exceptions import InvalidSQLStatementError
 from ..query_objects import (DeleteQuery, InsertQuery, SelectQuery, UpdateQuery)
