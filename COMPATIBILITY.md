@@ -110,9 +110,15 @@ complete expected generation and can acquire the lock for another write.
 
 These tests cover process exit on the CI hosts, not loss of OS caches or power.
 Temporary files left by an interrupted writer are neither promoted nor removed
-automatically; reopening uses the live database file. Power-loss testing and
-crash testing of backup, recovery, and migration remain open. This contract does
-not change the file format or establish crash durability for those operations.
+automatically; reopening uses the live database file.
+
+Migration subprocess tests cover payload versions 0, 1, and 2 at 15 publication
+and rollback boundaries, including backup verification and validation after
+replacement. Reopening preserves a published migration or migrates the intact
+original, without duplicating its audit record. The tests verify rollback-backup
+bytes, audit references, and a subsequent write from a fresh process. They do
+not cover interruption during backup copying, general recovery, or power loss.
+This contract does not change the file format or establish power-loss durability.
 
 ## SQL compatibility
 
