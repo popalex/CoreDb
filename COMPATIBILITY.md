@@ -149,7 +149,10 @@ payload independently stores `payload_version`; current CoreDb writes version
 with `UnsupportedDatabaseVersionError` without automatic recovery or overwrite.
 Payload v3 also stores independent logical `schema_version=1`; newer logical
 schemas raise `UnsupportedDatabaseSchemaVersionError` under the same no-recovery,
-no-overwrite rule. Legacy v0, v1, and v2 payloads are migrated in order to a
+no-overwrite rule. Direct `RecoveryManager` corruption checks, diagnostic reports,
+and automatic recovery also propagate these version errors. An unsupported live
+file is not corruption and must not be replaced with an older supported backup.
+Legacy v0, v1, and v2 payloads are migrated in order to a
 disposable v3 candidate.
 Under an exclusive lock, CoreDb creates and verifies an original-generation
 backup, publishes v3 through the normal fsync/replace protocol, and

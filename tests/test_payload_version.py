@@ -129,6 +129,34 @@ def _current_state(**extra) -> dict:
     return state
 
 
+@pytest.mark.parametrize("field,unsupported", [
+    ("payload_version", UnsupportedDatabaseVersionError),
+    ("schema_version", UnsupportedDatabaseSchemaVersionError),
+])
+@pytest.mark.parametrize("operation", [
+    "auto_recover", "detect_corruption", "corruption_report", "manual_recovery_info",
+])
+@pytest.mark.parametrize("checksummed", [False, True])
+def test_recovery_does_not_classify_future_live_versions_as_corruption(
+    tmp_path, field, unsupported, operation, checksummed
+) -> None:
+    path = tmp_path / "future-recovery.db"
+    _write(path, _current_state(), checksummed=checksummed)
+    backup = BackupManager().create_backup(str(path))
+    backup_bytes = Path(backup).read_bytes()
+    original = _write(path, _current_state(**{field: 999}), checksummed=checksummed)
+
+    with pytest.raises(unsupported) as caught:
+        getattr(RecoveryManager(), operation)(str(path))
+
+    assert caught.value.found_version == 999
+    assert path.read_bytes() == original
+    assert Path(backup).read_bytes() == backup_bytes
+    assert BackupManager().list_backups(str(path)) == [backup]
+    assert list(tmp_path.glob("*.corrupted.*")) == []
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
 def test_future_schema_is_not_auto_recovered_or_modified(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,

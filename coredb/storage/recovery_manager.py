@@ -15,7 +15,9 @@ from .backup_manager import BackupManager
 from .file_lock import FileLock
 from .payload_format import prepare_payload
 from .resource_limits import read_bounded_file, validate_positive_limit
-from ..exceptions import (DatabaseResourceLimitError)
+from ..exceptions import (DatabaseResourceLimitError,
+                          UnsupportedDatabaseSchemaVersionError,
+                          UnsupportedDatabaseVersionError)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,11 @@ class RecoveryManager:
             
         Returns:
             True if corrupted, False if valid
+
+        Raises:
+            DatabaseResourceLimitError: If validation exceeds a configured limit
+            UnsupportedDatabaseVersionError: If the payload version is newer
+            UnsupportedDatabaseSchemaVersionError: If the schema version is newer
         """
         if not os.path.exists(file_path):
             return False
@@ -65,7 +72,8 @@ class RecoveryManager:
             self.validate_database_file(file_path)
             return False
             
-        except DatabaseResourceLimitError:
+        except (DatabaseResourceLimitError, UnsupportedDatabaseVersionError,
+                UnsupportedDatabaseSchemaVersionError):
             raise
         except Exception as e:
             logger.error(f"Error detecting corruption: {e}")
