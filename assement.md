@@ -99,8 +99,9 @@ and this status does not imply that the project is production-ready.
 | Directory-sync commit outcomes from section 13 and ACID Phase 3 | Done | `4484690` | Fault injection before and after replacement covers retryable unpublished state, typed uncertain outcomes, disabled handles, explicit/nested/autocommit and DDL paths, direct storage, descriptor cleanup, reopen state, and migration backup preservation |
 | Written-candidate verification from ACID Phase 3 | Done | `4444221` | Reject short writes and read back exact serialized bytes before replacement; damaged, oversized, unreadable, and valid-but-wrong-generation candidates preserve existing data and retryable transactions, including migrations |
 | Writer process exit from ACID Phase 5 | Done for ordinary commits | `db3ec72` | Abrupt exits at six commit boundaries cover explicit multi-operation and autocommit writes; fresh processes verify complete rows, schema, indexed results, and revision, then persist another write to prove lock release |
+| Migration process exit from ACID Phases 4/5 | Done for publication and rollback | `40bbd4e` | All three legacy payload versions exit at 15 boundaries; fresh-process checks preserve complete generations, exact backups, audit references, idempotent reopening, and another successful write |
 
-Latest post-remediation verification: **1300 tests passed, 1 platform-specific
+Latest post-remediation verification: **1345 tests passed, 1 platform-specific
 test skipped, with 89.43% line coverage across 4,892 statements, 4,375 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
 the installed-wheel persistence smoke test pass. The
@@ -680,7 +681,9 @@ verification is implemented in `4444221`: short writes fail and a bounded
 read-back must match the validated serialization before replacement. Transaction
 IDs, power-loss tests, and the rest of this phase remain open. Process-exit
 tests in `db3ec72` cover six ordinary-commit boundaries for explicit and
-autocommit writes; backup, recovery, and migration crash paths remain open.
+autocommit writes. Migration publication and rollback process-exit tests in
+`40bbd4e` cover all three legacy payload versions at 15 boundaries. Interruption
+during backup copying, general recovery, and power-loss tests remain open.
 
 Retain full-snapshot/shadow-file commits for the first implementation; this
 matches the existing architecture and is easier to verify than adding a WAL
