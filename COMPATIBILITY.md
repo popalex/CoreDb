@@ -35,6 +35,20 @@ There is currently no long-term-support release line.
 Support means that the test suite is expected to pass. It does not make CoreDb
 suitable for production or critical data.
 
+## Recovery read failures
+
+Corruption detection, automatic recovery's live-file check, backup selection,
+and diagnostic reads propagate `OSError`, including permission and I/O failures.
+Only `FileNotFoundError` during the initial metadata probe counts as a missing
+path. A failure opening or reading an existing file is not evidence of corruption
+and does not authorize restoring an older backup.
+
+An unreadable newest backup stops selection rather than falling back to an older
+generation. Failure revalidating the chosen backup also propagates before the
+restore begins. These failures preserve live and backup contents; callers can
+resolve the I/O problem and retry. Recovery still skips candidates with confirmed
+corruption, and explicit recovery of a missing database remains supported.
+
 ## Public Python API
 
 The names exported by `coredb.__all__` are the intended public Python API.

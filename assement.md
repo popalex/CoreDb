@@ -101,9 +101,10 @@ and this status does not imply that the project is production-ready.
 | Writer process exit from ACID Phase 5 | Done for ordinary commits | `db3ec72` | Abrupt exits at six commit boundaries cover explicit multi-operation and autocommit writes; fresh processes verify complete rows, schema, indexed results, and revision, then persist another write to prove lock release |
 | Migration process exit from ACID Phases 4/5 | Done for publication and rollback | `40bbd4e` | All three legacy payload versions exit at 15 boundaries; fresh-process checks preserve complete generations, exact backups, audit references, idempotent reopening, and another successful write |
 | Unsupported live versions in direct recovery from H6 and ACID Phase 4 | Done | `4ddadec` | Direct automatic recovery, corruption detection, and diagnostic helpers propagate payload/schema version errors; checksummed and raw files retain exact live and backup bytes without creating recovery artifacts |
+| Recovery read-error classification from H6 and section 13 | Done | `cced14c` | Open/read and metadata failures propagate without restoring older data; backup selection/revalidation and diagnostic failures preserve original exceptions, exact file bytes, released locks, and subsequent recovery of confirmed corruption |
 
-Latest post-remediation verification: **1361 tests passed, 1 platform-specific
-test skipped, with 89.45% line coverage across 4,892 statements, 4,376 covered**.
+Latest post-remediation verification: **1395 tests passed, 1 platform-specific
+test skipped, with 89.48% line coverage across 4,905 statements, 4,389 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
 the installed-wheel persistence smoke test pass. The
 auto-recovery integration tests now run. The quote-aware
