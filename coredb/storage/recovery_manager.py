@@ -50,6 +50,15 @@ class RecoveryManager:
             max_total_rows, "max_total_rows"
         )
     
+    @staticmethod
+    def _file_exists(file_path: str) -> bool:
+        """Distinguish a missing path from a failed filesystem query."""
+        try:
+            os.stat(file_path)
+        except FileNotFoundError:
+            return False
+        return True
+
     def detect_corruption(self, file_path: str) -> bool:
         """
         Check if database file is corrupted.
@@ -61,23 +70,24 @@ class RecoveryManager:
             True if corrupted, False if valid
 
         Raises:
+            OSError: If metadata or file contents cannot be read
             DatabaseResourceLimitError: If validation exceeds a configured limit
             UnsupportedDatabaseVersionError: If the payload version is newer
             UnsupportedDatabaseSchemaVersionError: If the schema version is newer
         """
-        if not os.path.exists(file_path):
+        if not self._file_exists(file_path):
             return False
         
         try:
             self.validate_database_file(file_path)
             return False
             
-        except (DatabaseResourceLimitError, UnsupportedDatabaseVersionError,
+        except (OSError, DatabaseResourceLimitError, UnsupportedDatabaseVersionError,
                 UnsupportedDatabaseSchemaVersionError):
             raise
         except Exception as e:
             logger.error(f"Error detecting corruption: {e}")
-            return True  # Treat read errors as corruption
+            return True
     
     def find_latest_valid_backup(self, db_file: str) -> Optional[str]:
         """
@@ -96,7 +106,10 @@ class RecoveryManager:
                 self.validate_database_file(backup_file)
                 logger.info(f"Found valid backup: {backup_file}")
                 return backup_file
-                    
+
+            except OSError:
+                # An unreadable newer backup must not authorize an older restore.
+                raise
             except Exception as e:
                 logger.warning(f"Error checking backup {backup_file}: {e}")
                 continue
@@ -159,7 +172,7 @@ class RecoveryManager:
         """Recover while the caller owns the exclusive database lock."""
         # A competing recovery may have completed while this caller waited.
         # Treat the now-healthy file as success instead of restoring stale data.
-        if os.path.exists(db_file) and not self.detect_corruption(db_file):
+        if self._file_exists(db_file) and not self.detect_corruption(db_file):
             logger.info("Database is already healthy; recovery is unnecessary")
             return True
 
@@ -180,6 +193,8 @@ class RecoveryManager:
             logger.info(f"Auto-recovery successful from {valid_backup}")
             return True
             
+        except OSError:
+            raise
         except Exception as e:
             logger.error(f"Auto-recovery failed during restore: {e}")
             return False
@@ -214,7 +229,7 @@ class RecoveryManager:
         """
         report = {
             'file': db_file,
-            'exists': os.path.exists(db_file),
+            'exists': self._file_exists(db_file),
             'is_corrupt': False,
             'has_checksum': False,
             'backups': [],
@@ -234,6 +249,8 @@ class RecoveryManager:
                 db_file, self.max_database_size_bytes
             )
             report['has_checksum'] = self.checksum_manager.has_checksum_header(file_content)
+        except OSError:
+            raise
         except Exception as e:
             logger.error(f"Error reading file for report: {e}")
         
