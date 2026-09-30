@@ -1,5 +1,5 @@
 coverage==7.16.1
 pytest==9.1.1
 pytest-xdist==3.8.0
-ruff==0.16.8
+ruff==0.16.9
 msgpack==1.2.2
