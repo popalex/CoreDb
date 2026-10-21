@@ -18,12 +18,13 @@ from coredb.storage.payload_format import CURRENT_PAYLOAD_VERSION
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _WRITER = r'''
 import os
+from pathlib import Path
 import stat
 import sys
 
 from coredb import Database
 from coredb.exceptions import CorruptionError
-from coredb.storage import storage_engine
+from coredb.storage import backup_manager, storage_engine
 from coredb.storage.backup_manager import BackupManager
 from coredb.storage.recovery_manager import RecoveryManager
 
@@ -33,6 +34,18 @@ rolling_back = False
 def stop(name):
     if boundary == name:
         os._exit(73)
+
+copy = backup_manager.shutil.copy2
+def copy_backup(source, destination, *args, **kwargs):
+    stop("backup_reserved")
+    if boundary == "backup_partial_copy":
+        content = Path(source).read_bytes()
+        with open(destination, "wb") as output:
+            output.write(content[:len(content) // 2])
+            output.flush()
+            stop("backup_partial_copy")
+    return copy(source, destination, *args, **kwargs)
+backup_manager.shutil.copy2 = copy_backup
 
 backup = BackupManager.create_backup
 def create_backup(self, filename):
@@ -185,7 +198,8 @@ def _decode(content):
 
 @pytest.mark.parametrize("version", [0, 1, 2])
 @pytest.mark.parametrize("boundary", [
-    "backup_created", "backup_verified", "temp_created", "file_synced",
+    "backup_reserved", "backup_partial_copy", "backup_created", "backup_verified",
+    "temp_created", "file_synced",
     "candidate_read", "replaced", "directory_sync_returned",
     "reopened_validated", "acknowledged", "rollback_temp_created",
     "rollback_file_synced", "rollback_verified", "rollback_replaced",
@@ -215,7 +229,11 @@ def test_migration_exit_preserves_generation_backup_and_single_audit(
         assert after_exit == original
     backups = BackupManager().list_backups(str(path))
     assert len(backups) == 1
-    assert Path(backups[0]).read_bytes() == original
+    interrupted_copy = boundary in {"backup_reserved", "backup_partial_copy"}
+    backup_bytes = (b"" if boundary == "backup_reserved" else
+                    original[:len(original) // 2] if interrupted_copy else original)
+    interrupted_backup = Path(backups[0])
+    assert interrupted_backup.read_bytes() == backup_bytes
 
     reader = _run_worker(_READER, path)
     assert reader.returncode == 0, reader.stdout + reader.stderr
@@ -236,4 +254,6 @@ def test_migration_exit_preserves_generation_backup_and_single_audit(
         assert snapshot["history"] == migrated["migration_history"]
     backups = BackupManager().list_backups(str(path))
     assert len(backups) == (1 if remains_migrated else 2)
-    assert all(Path(backup).read_bytes() == original for backup in backups)
+    assert interrupted_backup.read_bytes() == backup_bytes
+    assert all(Path(backup).read_bytes() == original for backup in backups
+               if not interrupted_copy or Path(backup) != interrupted_backup)
