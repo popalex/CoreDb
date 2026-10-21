@@ -140,7 +140,20 @@ original, without duplicating its audit record. The tests verify rollback-backup
 bytes, audit references, and a subsequent write from a fresh process. Exits
 after backup reservation and partial copying preserve the original payload;
 reopening creates a complete rollback backup before publishing its migration.
-These tests do not cover general recovery or power loss.
+
+Recovery subprocess tests cover automatic and manual restoration of corrupt or
+missing files, plus automatic recovery during database open. Exits interrupt
+corrupt-file preservation, recovery-file creation and copying, file sync,
+candidate validation, replacement, directory-sync return, and acknowledgement.
+Before replacement the live path remains corrupt or missing; afterward it
+contains the exact selected backup. A fresh process skips a newer truncated
+backup and completes or repeats recovery without changing the restored revision.
+It verifies rows, schema, indexed queries, backup bytes, repeated recovery, and
+a subsequent durable write. Interrupted recovery files and saved corrupt-file
+copies remain untouched; they are not promoted as backup candidates.
+
+Backup and recovery process-exit tests do not simulate power loss or prove that
+OS caches have reached persistent storage.
 This contract does not change the file format or establish power-loss durability.
 
 ## SQL compatibility
