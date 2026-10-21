@@ -74,6 +74,11 @@ leaves the unpublished outer transaction active for explicit retry or rollback.
 An uncertain outcome after replacement ends that transaction and disables the
 handle as described below.
 
+The [transaction contract](TRANSACTIONS.md) specifies autocommit, nested
+savepoints, transactional DDL, read-only limitations, commit outcomes, ownership,
+and the current isolation boundary. Serializable isolation remains a future
+target.
+
 When backups are enabled, successful pre-write backup creation is mandatory.
 A backup failure aborts the candidate write; retention cleanup failure may be
 logged after a valid new backup exists.
