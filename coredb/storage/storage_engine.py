@@ -7,12 +7,13 @@ Includes checksum verification and automatic backup/recovery.
 """
 
 from datetime import datetime, timezone
+from contextlib import contextmanager
 import hashlib
 import logging
 import os
 import tempfile
 import threading
-from typing import Optional
+from typing import Iterator, Optional
 import uuid
 
 import msgpack
@@ -100,6 +101,12 @@ class StorageEngine:
         self._owner_pid = os.getpid()
         self._owner_thread_id = threading.get_ident()
         self._indeterminate_commit: Optional[tuple[int, int]] = None
+        self._file_lock = None
+        self._file_lock_depth = 0
+        self._lease_publication = None
+        self._refresh_required = False
+        self._loaded_fingerprint = None
+        self._observed_fingerprint = None
         
         # Initialize state
         self.tables = {}
@@ -143,6 +150,71 @@ class StorageEngine:
                 self.filename, previous_revision, attempted_revision
             )
 
+    def _acquire_file_lock(self, mode: str = "exclusive") -> None:
+        """Reuse an owned exclusive lock across nested storage operations."""
+        self.assert_owner()
+        if not self.use_locking:
+            return
+        if self._file_lock is not None:
+            if self._file_lock.mode == "shared" and mode == "exclusive":
+                raise RuntimeError("Cannot upgrade an active shared database lock")
+            self._file_lock_depth += 1
+            return
+        lock = FileLock(self.filename, mode=mode, timeout=self.lock_timeout)
+        try:
+            lock.acquire()
+            self._file_lock_depth = 1
+            self._file_lock = lock
+            self._lease_publication = None
+        except BaseException:
+            self._file_lock = None
+            self._file_lock_depth = 0
+            lock.release()
+            raise
+
+    def _release_file_lock(self) -> None:
+        """Release the final lease, including during handle finalization."""
+        if self._file_lock is None:
+            return
+        self._file_lock_depth -= 1
+        if self._file_lock_depth == 0:
+            lock = self._file_lock
+            self._file_lock = None
+            publication = self._lease_publication
+            self._lease_publication = None
+            try:
+                lock.release()
+            except BaseException as exc:
+                if publication is not None:
+                    self._indeterminate_commit = publication
+                    raise IndeterminateCommitError(self.filename, *publication) from exc
+                raise
+
+    @contextmanager
+    def _locked(self, mode: str = "exclusive") -> Iterator[None]:
+        self._acquire_file_lock(mode)
+        try:
+            yield
+        finally:
+            self._release_file_lock()
+
+    def refresh(self) -> bool:
+        """Refresh a changed revision while the caller owns the exclusive lease."""
+        self.assert_usable()
+        if not self.use_locking:
+            return False
+        if self._file_lock is None or self._file_lock.mode != "exclusive":
+            raise RuntimeError("Refreshing requires an exclusive database lock")
+        try:
+            changed = self._read_persisted_revision() != self.revision
+            changed = changed or self._observed_fingerprint != self._loaded_fingerprint
+        except CorruptionError:
+            changed = True
+        if changed or self._refresh_required:
+            self.load()
+            return True
+        return False
+
     def load(self):
         """
         Load database state from MessagePack file with corruption detection.
@@ -157,6 +229,7 @@ class StorageEngine:
             CorruptionError: If corruption detected and recovery fails
         """
         self.assert_usable()
+        self._refresh_required = True
         try:
             self._load_once()
         except FileNotFoundError:
@@ -166,13 +239,13 @@ class StorageEngine:
             if not self.auto_recover:
                 raise
 
-            # The shared load lock has been released before recovery attempts
-            # to acquire the exclusive restore lock.
+            # Standalone loads release their shared lock before recovery.
+            # An existing exclusive lease also covers restoration.
             logger.info("Attempting automatic recovery for %s", self.filename)
             recovered = self.recovery_manager.auto_recover(
                 self.filename,
                 lock_timeout=self.lock_timeout,
-                use_locking=self.use_locking,
+                use_locking=self.use_locking and self._file_lock is None,
             )
             if not recovered:
                 backups = self.backup_manager.list_backups(self.filename)
@@ -186,13 +259,11 @@ class StorageEngine:
             self._load_once()
 
         self._publish_pending_migration()
+        self._refresh_required = False
 
     def _load_once(self) -> None:
         """Load once while holding the configured shared lock."""
-        if self.use_locking:
-            with FileLock(self.filename, mode='shared', timeout=self.lock_timeout):
-                self._load_from_file()
-        else:
+        with self._locked("shared"):
             self._load_from_file()
     
     def _initialize_empty_state(self):
@@ -205,6 +276,7 @@ class StorageEngine:
         self.schema_version = CURRENT_SCHEMA_VERSION
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
+        self._loaded_fingerprint = None
     
     def _load_from_file(self):
         """
@@ -277,6 +349,7 @@ class StorageEngine:
             self.revision = self._validate_revision(state.get('revision', 0))
             self.indexes = self._rebuild_indexes(state.get('indexes', {}))
             self._loaded_payload_version = loaded_version
+            self._loaded_fingerprint = hashlib.sha256(file_content).digest()
             logger.debug(f"Database loaded from {self.filename}")
             
         except (ValueError, TypeError, msgpack.exceptions.ExtraData) as e:
@@ -303,19 +376,13 @@ class StorageEngine:
             FileLockError: If locking fails for other reasons
         """
         self.assert_usable()
-        if self.use_locking:
-            with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
-                self._save_to_file()
-        else:
+        with self._locked():
             self._save_to_file()
 
     def save_state(self, state: dict) -> None:
         """Durably persist a candidate state without publishing it in memory."""
         self.assert_usable()
-        if self.use_locking:
-            with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
-                self._save_to_file(state)
-        else:
+        with self._locked():
             self._save_to_file(state)
 
     def _save_to_file(
@@ -414,10 +481,13 @@ class StorageEngine:
 
             os.replace(temp_path, self.filename)
             replaced = True
+            if self._file_lock is not None:
+                self._lease_publication = (previous_revision, next_revision)
 
             self._fsync_directory(dir_path)
             self.revision = next_revision
             self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
+            self._loaded_fingerprint = hashlib.sha256(file_content).digest()
 
             logger.debug(f"Database saved to {self.filename}")
         except BaseException as exc:
@@ -515,10 +585,7 @@ class StorageEngine:
                     ) from migration_error
                 raise
 
-        if self.use_locking:
-            with FileLock(self.filename, mode='exclusive', timeout=self.lock_timeout):
-                publish()
-        else:
+        with self._locked():
             publish()
 
     def _read_persisted_payload_version(self) -> int:
@@ -594,11 +661,13 @@ class StorageEngine:
     def _read_persisted_state_metadata(self) -> Optional[dict]:
         """Decode persisted metadata while the caller owns the write lock."""
         if not os.path.exists(self.filename):
+            self._observed_fingerprint = None
             return None
 
         file_content = read_bounded_file(
             self.filename, self.max_database_size_bytes
         )
+        self._observed_fingerprint = hashlib.sha256(file_content).digest()
 
         # An empty path created by tempfile is equivalent to a not-yet-created
         # database for a fresh StorageEngine. A previously loaded engine has a

@@ -15,11 +15,27 @@ import logging
 import os
 import sys
 import time
+import weakref
 from typing import Literal, Optional, Union
 
 from coredb.exceptions import DatabaseLockError, DatabaseLockTimeoutError
 
 logger = logging.getLogger(__name__)
+
+_ACTIVE_LOCKS = weakref.WeakSet()
+
+
+def _close_inherited_locks() -> None:
+    """Close child descriptors without unlocking the parent's open description."""
+    for lock in list(_ACTIVE_LOCKS):
+        try:
+            lock.release()
+        except OSError:
+            pass
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_close_inherited_locks)
 
 # Platform detection
 IS_WINDOWS = sys.platform == 'win32'
@@ -94,6 +110,8 @@ class FileLock:
         self.retry_interval = retry_interval
         self._lock_file_handle = None
         self._is_locked = False
+        self._owner_pid = os.getpid()
+        _ACTIVE_LOCKS.add(self)
     
     def acquire(self) -> bool:
         """
@@ -109,6 +127,9 @@ class FileLock:
         if self._is_locked:
             logger.debug(f"Lock already acquired for {self.filename}")
             return True
+
+        self._owner_pid = os.getpid()
+        _ACTIVE_LOCKS.add(self)
         
         start_time = time.monotonic()
         
@@ -124,6 +145,7 @@ class FileLock:
                 try:
                     if self._try_lock():
                         self._is_locked = True
+                        _ACTIVE_LOCKS.add(self)
                         logger.debug(f"Acquired {self.mode} lock on {self.filename}")
                         return True
                         
@@ -146,11 +168,13 @@ class FileLock:
                 # Wait before retry
                 time.sleep(self.retry_interval)
                 
-        except Exception:
+        except BaseException:
             # Clean up file handle on any error
             if self._lock_file_handle:
                 self._lock_file_handle.close()
                 self._lock_file_handle = None
+            self._is_locked = False
+            _ACTIVE_LOCKS.discard(self)
             raise
     
     def release(self):
@@ -160,17 +184,22 @@ class FileLock:
         The lock file is kept in place to allow other waiting processes to acquire
         the lock. Lock files are small and reused across lock operations.
         """
-        if not self._is_locked or not self._lock_file_handle:
+        if not self._lock_file_handle:
+            return
+        if not self._is_locked and self._owner_pid == os.getpid():
             return
         
         try:
-            self._unlock()
-            logger.debug(f"Released {self.mode} lock on {self.filename}")
+            if self._owner_pid == os.getpid():
+                self._unlock()
+                logger.debug(f"Released {self.mode} lock on {self.filename}")
         finally:
             self._is_locked = False
+            _ACTIVE_LOCKS.discard(self)
             if self._lock_file_handle:
-                self._lock_file_handle.close()
+                handle = self._lock_file_handle
                 self._lock_file_handle = None
+                handle.close()
     
     def _ensure_lock_file_exists(self):
         """Create lock file if it doesn't exist."""
