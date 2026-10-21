@@ -104,9 +104,10 @@ and this status does not imply that the project is production-ready.
 | Recovery read-error classification from H6 and section 13 | Done | `cced14c` | Open/read and metadata failures propagate without restoring older data; backup selection/revalidation and diagnostic failures preserve original exceptions, exact file bytes, released locks, and subsequent recovery of confirmed corruption |
 | Interrupted backup copying from ACID Phases 3/5 | Done for process exit | `2c6dd4c` | Explicit/autocommit writes exit after backup reservation, partial/complete copying, and backup return; migration versions 0/1/2 also exit during backup creation, with complete live generations, unchanged prior backups, validated recovery selection, audit links, and subsequent writes checked in fresh processes |
 | General recovery process exit from ACID Phases 3/5 | Done for process exit | `d92c999` | Automatic/manual restore of missing or corrupt files and open-time recovery exit during corrupt-file preservation, temporary-file creation/copy/sync/validation, replacement, directory-sync return, and acknowledgement; fresh processes verify complete generations, skipped truncated backups, retained artifacts, idempotent recovery, and subsequent writes |
+| Executable transaction specification from ACID Phase 0 | Done for the current contract | `75568fc` | A standalone transaction contract and 46 public API cases cover mixed data/schema commits, unnamed savepoints, statement failures, read-only logical state, primary-key promotion, I/O retry/rollback, uncertain outcomes, and real lock contention without inspecting internal state |
 
-Latest post-remediation verification: **1450 tests passed, 1 platform-specific
-test skipped, with 89.48% line coverage across 4,905 statements, 4,389 covered**.
+Latest post-remediation verification: **1496 tests passed, 1 platform-specific
+test skipped, with 89.50% line coverage across 4,905 statements, 4,390 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
 the installed-wheel persistence smoke test pass. The
 auto-recovery integration tests now run. The quote-aware
@@ -628,6 +629,13 @@ Before changing storage code, write an executable transaction specification:
 
 Deliverable: a transaction-semantics document plus black-box tests that express
 each guarantee without depending on internal dictionaries.
+
+The current contract is now specified in [TRANSACTIONS.md](TRANSACTIONS.md)
+with 46 public API cases in `tests/test_transaction_semantics.py`, committed in
+`75568fc`. The tests verify logical results and reopen behavior without requiring
+stale reads, read-only revision increments, or internal state layouts. The
+document identifies coarse serializable isolation as the next target; current
+load/save locks and optimistic revisions do not implement that target.
 
 ### Phase 1 — one atomic unit-of-work path
 
