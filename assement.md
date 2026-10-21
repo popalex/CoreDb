@@ -102,8 +102,10 @@ and this status does not imply that the project is production-ready.
 | Migration process exit from ACID Phases 4/5 | Done for publication and rollback | `40bbd4e` | All three legacy payload versions exit at 15 boundaries; fresh-process checks preserve complete generations, exact backups, audit references, idempotent reopening, and another successful write |
 | Unsupported live versions in direct recovery from H6 and ACID Phase 4 | Done | `4ddadec` | Direct automatic recovery, corruption detection, and diagnostic helpers propagate payload/schema version errors; checksummed and raw files retain exact live and backup bytes without creating recovery artifacts |
 | Recovery read-error classification from H6 and section 13 | Done | `cced14c` | Open/read and metadata failures propagate without restoring older data; backup selection/revalidation and diagnostic failures preserve original exceptions, exact file bytes, released locks, and subsequent recovery of confirmed corruption |
+| Interrupted backup copying from ACID Phases 3/5 | Done for process exit | `2c6dd4c` | Explicit/autocommit writes exit after backup reservation, partial/complete copying, and backup return; migration versions 0/1/2 also exit during backup creation, with complete live generations, unchanged prior backups, validated recovery selection, audit links, and subsequent writes checked in fresh processes |
+| General recovery process exit from ACID Phases 3/5 | Done for process exit | `d92c999` | Automatic/manual restore of missing or corrupt files and open-time recovery exit during corrupt-file preservation, temporary-file creation/copy/sync/validation, replacement, directory-sync return, and acknowledgement; fresh processes verify complete generations, skipped truncated backups, retained artifacts, idempotent recovery, and subsequent writes |
 
-Latest post-remediation verification: **1395 tests passed, 1 platform-specific
+Latest post-remediation verification: **1450 tests passed, 1 platform-specific
 test skipped, with 89.48% line coverage across 4,905 statements, 4,389 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
 the installed-wheel persistence smoke test pass. The
@@ -685,7 +687,13 @@ IDs, power-loss tests, and the rest of this phase remain open. Process-exit
 tests in `db3ec72` cover six ordinary-commit boundaries for explicit and
 autocommit writes. Migration publication and rollback process-exit tests in
 `40bbd4e` cover all three legacy payload versions at 15 boundaries. Interruption
-during backup copying, general recovery, and power-loss tests remain open.
+during backup copying is now covered by `2c6dd4c`, extending migration coverage
+to 17 boundaries and adding four backup-copy boundaries for explicit and
+autocommit writes. General recovery process-exit tests in `d92c999` cover
+automatic/manual restoration and recovery during database open. They verify
+recovery before and after replacement, unchanged backup bytes, retained partial
+artifacts, repeated recovery, and subsequent commits from fresh processes.
+Power-loss testing remains open; abrupt process exit does not discard OS caches.
 
 Retain full-snapshot/shadow-file commits for the first implementation; this
 matches the existing architecture and is easier to verify than adding a WAL
