@@ -219,6 +219,9 @@ exception, including `BaseException` subclasses. If the final outer commit
 itself fails, the unpublished transaction stays active so the caller can retry
 `commit_transaction()` or explicitly call `rollback_transaction()`.
 
+See the [transaction contract](TRANSACTIONS.md) for nested savepoints, DDL,
+commit outcomes, read-only limitations, and the current isolation boundary.
+
 Call `Database.close()` at a handle lifecycle boundary to verify that no
 explicit transaction was left pending. It raises `ActiveTransactionError` with
 the active nesting depth instead of committing or rolling back implicitly. A

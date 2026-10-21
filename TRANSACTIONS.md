@@ -1,0 +1,186 @@
+# Transaction semantics
+
+This document specifies CoreDb's current transaction behavior and the next
+isolation milestone. CoreDb remains experimental and does not claim full ACID
+compliance or serializable isolation.
+
+The guarantees below cover SQL through `Database.execute()` and ordinary public
+mutation methods using their default persistence behavior. They assume
+`use_locking=True` and a supported local filesystem. Direct component/state
+mutation and low-level staging such as `insert_row(..., save=False)` are outside
+this contract. See [supported environments](COMPATIBILITY.md#supported-environments)
+and [commit outcomes](COMPATIBILITY.md#commit-outcomes) for durability limits.
+
+## Transaction controls
+
+Without an explicit transaction, each modifying statement is an autocommit
+unit. A successful statement publishes its complete result before returning.
+Reads do not implicitly begin an explicit transaction.
+
+Use `Database.transaction()` for an exception-safe scope:
+
+```python
+from coredb import Database
+
+db = Database("notes.db")
+db.execute("CREATE TABLE IF NOT EXISTS notes (id int PRIMARY KEY, text str)")
+with db.transaction() as active:
+    active.execute("INSERT INTO notes VALUES (?, ?)", (1, "first"))
+    active.execute("INSERT INTO notes VALUES (?, ?)", (2, "second"))
+db.close()
+```
+
+Normal scope exit commits. An exception escaping the body, including a
+`BaseException` subclass, rolls back that scope and propagates. An exception
+from the final commit follows the commit-outcome rules below; it does not
+necessarily roll back the transaction.
+
+Manual controls are equivalent through SQL and the direct methods:
+
+| SQL | Method | Successful result |
+|---|---|---|
+| `BEGIN TRANSACTION` | `begin_transaction()` | Adds one layer |
+| `COMMIT` | `commit_transaction()` | Completes the innermost layer |
+| `ROLLBACK` | `rollback_transaction()` | Discards the innermost layer |
+
+Each returns a `TransactionResult` whose `action` is `begin`, `commit`, or
+`rollback`, whose `success` is true, and whose `transaction_depth` is the
+remaining depth after the operation. A failure raises an exception rather than
+returning `success=False`. Committing or rolling back without an active layer
+raises `InvalidSQLStatementError`.
+
+Choose managed scopes or balanced manual controls for a transaction. Do not
+issue manual `BEGIN`, `COMMIT`, or `ROLLBACK` inside `Database.transaction()`.
+The context manager does not identify which layer a manual operation removed;
+mixing the controls can complete a parent or leave work pending. Nest another
+`with db.transaction():` block when using managed scopes.
+
+## Atomicity and visibility
+
+A failed modifying statement leaves no partial row, schema, index, or constraint
+changes. Inside an explicit transaction, a statement failure preserves earlier
+successful work. Catching that failure allows later statements to run in the
+same transaction. Letting it escape a managed scope rolls back the scope.
+
+The owning handle reads its staged changes. Other handles opened before the
+outer commit cannot see those unpublished changes. A fresh handle opened after
+a successful outer commit sees the complete committed data and schema. An
+already-open handle does not automatically refresh after another handle commits.
+
+`CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX`, and public
+primary-key creation participate in the surrounding transaction. They do not
+implicitly commit it. Rollback restores the previous data and schema together.
+
+## Nested transactions
+
+Nested transactions are unnamed savepoints. Inner commit merges that layer into
+its parent; it does not persist an independent commit. Outer rollback discards
+work from already committed inner layers. Inner rollback discards only that
+layer, leaving its parent usable. Only the outer commit publishes to disk.
+
+The same rules apply to nested managed scopes. If an inner body exception is
+caught outside that inner scope, the parent can continue. If it escapes the
+outer scope too, the outer scope rolls back. Named SQL savepoints and independent
+nested durable transactions are not supported.
+
+## Read-only work
+
+`SELECT` outside an explicit transaction reads the handle's loaded view without
+persisting a write. A transaction containing only reads preserves logical data,
+but there is no enforced read-only transaction mode.
+
+Currently an outer commit persists even an empty or read-only transaction. It
+can create a backup, advance the stored revision, wait for a write lock, or fail
+because another handle committed. These side effects are implementation limits,
+not a requirement for future read-only transactions. Use ordinary reads when a
+transaction scope is unnecessary; do not assume that read-only commit avoids I/O.
+
+## Commit outcomes
+
+These names describe outcomes, not additional result classes:
+
+| Outcome | Meaning | Handle and transaction state |
+|---|---|---|
+| `committed` | An autocommit statement or outer commit returned successfully | Complete changes are published; no explicit layer remains |
+| `not_committed` | Validation or persistence failed before file replacement | Live file stays unchanged; explicit work remains available for retry or rollback, while autocommit discards the failed statement |
+| `indeterminate` | Replacement completed but a later save step failed | `IndeterminateCommitError` ends the outer transaction and disables the handle |
+
+An inner `TransactionResult(success=True)` only confirms completion of that
+savepoint. It says nothing about a durable outer commit.
+
+After a transient prepublication I/O failure, fix the cause before retrying an
+explicit commit, or call `rollback_transaction()` to discard it. A managed
+scope whose final commit failed also leaves that outer transaction active.
+Handle the exception outside the scope before choosing retry or rollback.
+
+`ConcurrentWriteError` means the loaded revision is stale. Retrying the same
+commit cannot resolve that conflict. Roll back the explicit transaction, open a
+new handle, and re-evaluate the entire application operation against current
+data. Do not reload internal storage underneath a pending transaction or
+blindly retry a non-idempotent operation.
+
+After `IndeterminateCommitError`, do not retry on the affected handle. Queries,
+mutations, and new transactions are rejected. `close()` remains available.
+Open a new handle and inspect persisted state before deciding what to do next.
+The exception's `previous_revision` and `attempted_revision` identify generations,
+not unique transaction IDs. Reopening cannot prove survival across power loss.
+
+## Ownership, locking, and lifecycle
+
+A handle belongs to the thread and process that created it. Cross-thread or
+inherited post-fork use raises `DatabaseOwnershipError`. Create a separate
+handle in each thread or process that needs database access.
+
+File locks currently protect load, save, and recovery operations. `BEGIN`
+does not acquire a transaction-lifetime lock or reload current data, and
+`SELECT` does not refresh the loaded view. A whole-file revision check rejects
+stale writes, including writes to unrelated tables. This prevents silent stale
+overwrites but does not establish serializable transaction isolation.
+
+`lock_timeout` is a finite non-negative number of seconds, defaulting to 30.
+Zero requests an immediate attempt, whose failure raises `DatabaseLockError`.
+An expired positive timeout raises its `DatabaseLockTimeoutError` subclass.
+Lock-acquisition failure before publication leaves the file unchanged. Disabling
+locking removes the supported concurrent-access protection.
+
+`close()` never implicitly commits or rolls back. It raises
+`ActiveTransactionError` with the active depth if work remains pending, leaving
+that work intact. Successful close is currently a lifecycle check, and an idle
+handle remains reusable. An uncertain handle stays disabled even after close.
+Abandoning active work emits a `ResourceWarning` and discards unpublished state.
+
+## Durability scope
+
+Saving verifies the exact temporary-file bytes before replacing the live file.
+It requires file sync and, on POSIX, successful directory sync. Windows does
+not provide directory sync. Backups and checksums support validation/recovery;
+neither is a substitute for transaction isolation or proof of power-loss safety.
+
+The tested scope is the Linux and Windows local-file behavior described in the
+[compatibility policy](COMPATIBILITY.md#commit-outcomes). Process-exit tests do
+not simulate loss of OS caches or hardware power. Network filesystems and live
+file copies are outside the durability guarantee.
+
+## Executable contract and next isolation milestone
+
+[test_transaction_semantics.py](tests/test_transaction_semantics.py) exercises
+the contract through SQL, public methods, result objects, public exceptions,
+and reopened handles. It exercises real lock contention and injects filesystem
+failures through `os.replace` and POSIX directory `os.fsync`; assertions do not
+inspect internal transaction state.
+[Ownership](tests/test_ownership.py), [lock](tests/test_file_lock.py),
+[conflict](tests/test_concurrent_writes.py), and
+[process-exit](tests/test_commit_process_exit.py) tests cover the related
+platform and concurrency boundaries. The contract tests preserve logical
+read-only behavior without requiring revision increments or stale reads.
+
+The next isolation target is serializable execution using coarse locking.
+The outer `BEGIN` should acquire the transaction lock and reload the latest
+committed state, then hold that lock through outer commit or rollback.
+Autocommit should use the same lock across reload, validation, mutation, and
+publication. Nested savepoints should share the outer lock. Outer completion,
+abandonment, and process exit must release it safely; a retryable failure or
+rejected `close()` must preserve the active scope. Revisions should remain as
+stale-state guards. This target is not implemented by this document;
+the [ACID implementation plan](assement.md#acid-compliance-implementation-plan)
+also requires multiprocess history tests before claiming serializable isolation.
