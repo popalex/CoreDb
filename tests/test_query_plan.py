@@ -392,14 +392,14 @@ def test_no_invalidation_on_delete(populated_db):
     assert schema_version_after == schema_version_before
 
 
-def test_no_invalidation_on_transaction_commands(populated_db):
-    """Test cache NOT invalidated on transaction commands."""
+def test_transaction_commands_do_not_advance_schema_generation(populated_db):
+    """Transaction controls retain the current schema generation."""
     sql = "SELECT * FROM users WHERE id = 1"
     populated_db.execute(sql)
     
     schema_version_before = populated_db.query_cache.schema_version
     
-    # Transaction commands should NOT invalidate cache
+    # Transaction controls do not change the schema generation.
     populated_db.execute("BEGIN TRANSACTION")
     populated_db.execute("COMMIT")
     populated_db.execute("BEGIN TRANSACTION")

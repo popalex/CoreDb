@@ -105,11 +105,12 @@ and this status does not imply that the project is production-ready.
 | Interrupted backup copying from ACID Phases 3/5 | Done for process exit | `2c6dd4c` | Explicit/autocommit writes exit after backup reservation, partial/complete copying, and backup return; migration versions 0/1/2 also exit during backup creation, with complete live generations, unchanged prior backups, validated recovery selection, audit links, and subsequent writes checked in fresh processes |
 | General recovery process exit from ACID Phases 3/5 | Done for process exit | `d92c999` | Automatic/manual restore of missing or corrupt files and open-time recovery exit during corrupt-file preservation, temporary-file creation/copy/sync/validation, replacement, directory-sync return, and acknowledgement; fresh processes verify complete generations, skipped truncated backups, retained artifacts, idempotent recovery, and subsequent writes |
 | Executable transaction specification from ACID Phase 0 | Done for the current contract | `75568fc` | A standalone transaction contract and 46 public API cases cover mixed data/schema commits, unnamed savepoints, statement failures, read-only logical state, primary-key promotion, I/O retry/rollback, uncertain outcomes, and real lock contention without inspecting internal state |
+| Coarse serializable isolation from ACID Phase 2 | Implemented for the public API with locking enabled | `ef337e5`, `806ad82` | One exclusive lease covers refresh, validation, execution, and publication; outer transactions retain it through completion, nested savepoints reuse it, generation fingerprints detect restored revision reuse, and 36 new isolation/lifecycle cases cover concurrent histories, cancellation, fork, failure, and abandonment |
 
-Latest post-remediation verification: **1496 tests passed, 1 platform-specific
-test skipped, with 89.50% line coverage across 4,905 statements, 4,390 covered**.
+Latest post-remediation verification: **1532 tests passed, 1 platform-specific
+test skipped, with 89.74% line coverage across 5,070 statements, 4,550 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
-the installed-wheel persistence smoke test pass. The
+the installed-wheel persistence/isolation smoke test pass. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -608,7 +609,7 @@ substitute for any ACID property.
 |---|---|---|
 | Atomicity | Modifying statements build candidate state; outer commits persist before publishing; failures before replacement remain rollbackable; uncertain saves disable the handle | Route every DDL/DML path through one unit of work, define nested/savepoint semantics, and prove failure behavior at every mutation and persistence boundary |
 | Consistency | Types, primary keys, UNIQUE/NOT NULL constraints, and rebuilt indexes are validated in several execution paths | Centralize whole-candidate validation, strictly validate/version loaded state, make migrations transactional, and eliminate direct mutable-state escape hatches |
-| Isolation | File revisions reject stale writers instead of silently losing data | Declare an isolation level and enforce one lock/snapshot lifetime from transaction start through commit/rollback; add history-based multiprocess anomaly tests |
+| Isolation | Public operations refresh under an exclusive lease; outer transactions retain it through completion; nested scopes reuse it; modeled multiprocess histories cover lost updates, write skew, uniqueness races, and predicate stability | Extend OS/filesystem stress and history coverage before the full ACID release claim; direct mutable internals and unlocked access remain outside this guarantee |
 | Durability | Commit fsyncs a same-directory temporary file and atomically replaces the database; POSIX directory-sync failure raises a typed uncertain outcome and disables the handle | Add transaction IDs, broader crash and power-loss testing, and filesystem/OS durability guarantees; Windows still lacks directory sync |
 
 ### Phase 0 — specify transaction semantics
@@ -634,8 +635,8 @@ The current contract is now specified in [TRANSACTIONS.md](TRANSACTIONS.md)
 with 46 public API cases in `tests/test_transaction_semantics.py`, committed in
 `75568fc`. The tests verify logical results and reopen behavior without requiring
 stale reads, read-only revision increments, or internal state layouts. The
-document identifies coarse serializable isolation as the next target; current
-load/save locks and optimistic revisions do not implement that target.
+document now describes the coarse serializable implementation below, including
+its changed read/timeout behavior and the unsupported low-level access paths.
 
 ### Phase 1 — one atomic unit-of-work path
 
@@ -682,6 +683,16 @@ Use a deliberately simple locking model for the first ACID release:
 Only introduce shared read locks or MVCC after the coarse serializable model
 passes the full correctness suite. Lock upgrades should be avoided because they
 create preventable deadlock paths.
+
+Implemented for public SQL and ordinary `Database` operations in `ef337e5`
+and `806ad82`, with the contract and compatibility effects documented in
+[TRANSACTIONS.md](TRANSACTIONS.md). Sixteen spawned-process cases exercise
+serialized histories and exclusion, thirteen transaction lifecycle cases cover
+failure/abandonment boundaries, and seven low-level lease cases cover nested
+reuse, cancellation, and inherited descriptors. The installed-wheel smoke also
+checks refresh and transaction exclusion. This completes the coarse locking
+implementation for the stated scope; it does not close the remaining durability,
+private-state, and release-validation gaps.
 
 ### Phase 3 — make the commit protocol crash-durable
 

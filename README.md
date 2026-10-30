@@ -80,7 +80,7 @@ result classes can be imported directly from `coredb` for type narrowing.
 ### Completed ✓
 - [X] Indexing: Implement indexing to improve the performance of SELECT queries.
 - [X] Primary Keys: Implement support Primary Keys
-- [X] Transactions: Basic explicit/nested transactions and atomic write statements. Full multi-user isolation is not yet supported.
+- [X] Transactions: Explicit/nested scopes, atomic write statements, and coarse serializable isolation on supported local filesystems with locking enabled.
 - [X] Joins: Support SQL joins (INNER JOIN, LEFT JOIN, etc.) to allow querying across multiple tables.
 - [X] Constraints: NOT NULL and UNIQUE constraints
 - [X] **Order By**: Implement the ORDER BY clause to allow sorting of query results (ASC/DESC).
@@ -416,29 +416,34 @@ When checksums are enabled, database files use this format:
 
 **Backward Compatibility**: Databases without checksums (old format) continue to load normally. They are automatically upgraded to the new format on the next save operation when `enable_checksums=True`.
 
-### Concurrent writers
+### Concurrent access
 
-Each `Database` instance holds an in-memory snapshot. File locks serialize the
-physical replacement, while a persisted revision prevents a stale instance
-from silently overwriting a newer commit. A stale write raises
-`ConcurrentWriteError`; CoreDb does not merge the two snapshots automatically.
+Public database operations acquire an exclusive file lock and refresh the latest
+committed generation before validation and execution. An outer transaction holds
+that lock through commit or rollback; nested savepoints reuse it. Existing
+handles refresh automatically after another handle commits. Concurrent writers
+serialize, and competing reads or schema operations wait or time out too.
 
 ```python
-from coredb import ConcurrentWriteError, Database
+from coredb import Database
 
-db = Database("mydata.db")
-try:
-    db.execute("INSERT INTO users VALUES (1, 'Alice')")
-except ConcurrentWriteError:
-    # Discard the stale instance, reopen current state, then re-evaluate the
-    # operation. Do not blindly retry a non-idempotent write.
-    db = Database("mydata.db")
+db = Database("mydata.db", lock_timeout=5.0)
+with db.transaction():
+    db.execute("UPDATE users SET name=? WHERE id=?", ("Alice", 1))
 ```
 
-An explicit transaction remains active after a revision conflict so it can be
-inspected and rolled back. A `Database` and its storage/transaction components
-are bound to their creator process and thread. Cross-thread or post-`fork()` use
-raises `DatabaseOwnershipError`; create a separate instance in each owner.
+A failed explicit commit before publication retains its work and lock for retry
+or rollback. Resolve it promptly, because other handles remain excluded.
+`close()` rejects pending work without releasing its lock. Avoid opening or
+using another handle for the same file from the thread holding the transaction.
+
+A handle and its storage/transaction components belong to their creator process
+and thread. Cross-thread or post-fork use raises `DatabaseOwnershipError`.
+Create a separate instance in each owner. Disabling locking or mutating internal
+state bypasses the supported isolation model. See the
+[transaction contract](TRANSACTIONS.md) and
+[upgrade notes](COMPATIBILITY.md#unreleased-transaction-isolation-change) for the
+changed read behavior, timeout handling, and snapshot refresh cost.
 
 ### Backup Management
 

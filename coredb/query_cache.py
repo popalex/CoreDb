@@ -150,16 +150,17 @@ class QueryPlanCache:
             'schema_version': self._schema_version
         }
     
-    def clear(self) -> None:
+    def clear(self, *, reset_stats: bool = True) -> None:
         """
-        Clear the cache and reset statistics.
+        Clear plans, optionally preserving hit and miss statistics.
         
         Does NOT increment schema version (unlike invalidate_all).
         Used primarily for testing.
         """
         self._cache.clear()
-        self._hits = 0
-        self._misses = 0
+        if reset_stats:
+            self._hits = 0
+            self._misses = 0
         logger.debug("Query plan cache cleared")
     
     def _normalize_sql(self, sql: str) -> str:
