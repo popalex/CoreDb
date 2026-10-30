@@ -1,14 +1,17 @@
 # Transaction semantics
 
-This document specifies CoreDb's current transaction behavior and the next
-isolation milestone. CoreDb remains experimental and does not claim full ACID
-compliance or serializable isolation.
+This document specifies CoreDb's transaction behavior. Public database
+operations use coarse serializable isolation through an exclusive file lock
+when locking is enabled. CoreDb remains experimental and does not claim full
+ACID compliance or power-loss durability.
 
 The guarantees below cover SQL through `Database.execute()` and ordinary public
 mutation methods using their default persistence behavior. They assume
 `use_locking=True` and a supported local filesystem. Direct component/state
 mutation and low-level staging such as `insert_row(..., save=False)` are outside
-this contract. See [supported environments](COMPATIBILITY.md#supported-environments)
+this contract. Staged changes outside a transaction can be discarded when
+refresh loads another handle's committed generation; use ordinary writes or an
+explicit transaction instead. See [supported environments](COMPATIBILITY.md#supported-environments)
 and [commit outcomes](COMPATIBILITY.md#commit-outcomes) for durability limits.
 
 ## Transaction controls
@@ -62,10 +65,11 @@ changes. Inside an explicit transaction, a statement failure preserves earlier
 successful work. Catching that failure allows later statements to run in the
 same transaction. Letting it escape a managed scope rolls back the scope.
 
-The owning handle reads its staged changes. Other handles opened before the
-outer commit cannot see those unpublished changes. A fresh handle opened after
-a successful outer commit sees the complete committed data and schema. An
-already-open handle does not automatically refresh after another handle commits.
+The owning handle reads its staged changes. Competing operations wait for the
+outer transaction to finish, or fail at their configured lock timeout. After a
+successful outer commit, existing and fresh handles see the complete committed
+data and schema at their next operation. Rollback discards unpublished changes
+before another operation can acquire the lock.
 
 `CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX`, and public
 primary-key creation participate in the surrounding transaction. They do not
@@ -85,9 +89,11 @@ nested durable transactions are not supported.
 
 ## Read-only work
 
-`SELECT` outside an explicit transaction reads the handle's loaded view without
-persisting a write. A transaction containing only reads preserves logical data,
-but there is no enforced read-only transaction mode.
+`SELECT` outside an explicit transaction acquires the exclusive lock and
+refreshes committed state without persisting a write. A transaction containing
+only reads holds the same exclusive lock until completion. It preserves logical
+data, but there is no enforced read-only transaction mode or concurrent shared
+reader mode.
 
 Currently an outer commit persists even an empty or read-only transaction. It
 can create a backup, advance the stored revision, wait for a write lock, or fail
@@ -102,7 +108,7 @@ These names describe outcomes, not additional result classes:
 | Outcome | Meaning | Handle and transaction state |
 |---|---|---|
 | `committed` | An autocommit statement or outer commit returned successfully | Complete changes are published; no explicit layer remains |
-| `not_committed` | Validation or persistence failed before file replacement | Live file stays unchanged; explicit work remains available for retry or rollback, while autocommit discards the failed statement |
+| `not_committed` | Validation or persistence failed before file replacement | Live file stays unchanged; explicit work and its lock remain available for retry or rollback, while autocommit discards the failed statement and releases its lock |
 | `indeterminate` | Replacement completed but a later save step failed | `IndeterminateCommitError` ends the outer transaction and disables the handle |
 
 An inner `TransactionResult(success=True)` only confirms completion of that
@@ -112,30 +118,52 @@ After a transient prepublication I/O failure, fix the cause before retrying an
 explicit commit, or call `rollback_transaction()` to discard it. A managed
 scope whose final commit failed also leaves that outer transaction active.
 Handle the exception outside the scope before choosing retry or rollback.
+Resolve it promptly, because competing operations remain excluded.
 
-`ConcurrentWriteError` means the loaded revision is stale. Retrying the same
-commit cannot resolve that conflict. Roll back the explicit transaction, open a
-new handle, and re-evaluate the entire application operation against current
+Persisted revision guards remain in place for low-level storage and unlocked
+access. If `ConcurrentWriteError` reports a stale revision, retrying the same
+commit cannot resolve that conflict. Roll back the explicit transaction, open
+a new handle, and re-evaluate the entire application operation against current
 data. Do not reload internal storage underneath a pending transaction or
-blindly retry a non-idempotent operation.
+blindly retry a non-idempotent operation. Cooperating public operations with
+locking enabled normally serialize instead of producing revision conflicts.
 
 After `IndeterminateCommitError`, do not retry on the affected handle. Queries,
 mutations, and new transactions are rejected. `close()` remains available.
 Open a new handle and inspect persisted state before deciding what to do next.
 The exception's `previous_revision` and `attempted_revision` identify generations,
 not unique transaction IDs. Reopening cannot prove survival across power loss.
+Failure publishing committed state to memory or releasing a lease after file
+publication also reports an uncertain outcome and disables the affected handle.
 
 ## Ownership, locking, and lifecycle
 
 A handle belongs to the thread and process that created it. Cross-thread or
 inherited post-fork use raises `DatabaseOwnershipError`. Create a separate
-handle in each thread or process that needs database access.
+handle in each thread or process that needs database access. Forked children
+close inherited lock descriptors without unlocking the parent's transaction,
+so a surviving child cannot keep a dead parent's lease alive.
 
-File locks currently protect load, save, and recovery operations. `BEGIN`
-does not acquire a transaction-lifetime lock or reload current data, and
-`SELECT` does not refresh the loaded view. A whole-file revision check rejects
-stale writes, including writes to unrelated tables. This prevents silent stale
-overwrites but does not establish serializable transaction isolation.
+The outer `BEGIN` acquires the exclusive file lock and refreshes committed
+state before exposing a transaction view. It retains that lock through outer
+commit or rollback. Nested savepoints and persistence/recovery helpers reuse
+the owned lease. A rejected `close()` or retryable commit failure retains it;
+successful completion, uncertain publication, abandonment, and process exit
+release it.
+
+Standalone public reads, schema inspection, query planning, and autocommit
+writes hold the same exclusive lock across refresh, validation, execution, and
+publication. Schema and query-plan caches are invalidated when a different
+generation is loaded. Refresh compares both revision and a content fingerprint
+so restoring a backup and reusing a revision cannot leave an old view cached.
+An unchanged generation retains its in-memory state and indexes. Each refresh
+reads and hashes the bounded snapshot, so even indexed reads incur file-reading
+work proportional to the snapshot size.
+
+This coarse model serializes operations across the entire database, including
+unrelated tables and read-only work. Opening a second handle while a transaction
+is active also waits. Avoid using another handle for the same file from the
+thread holding the active transaction; complete that transaction first.
 
 `lock_timeout` is a finite non-negative number of seconds, defaulting to 30.
 Zero requests an immediate attempt, whose failure raises `DatabaseLockError`.
@@ -161,7 +189,7 @@ The tested scope is the Linux and Windows local-file behavior described in the
 not simulate loss of OS caches or hardware power. Network filesystems and live
 file copies are outside the durability guarantee.
 
-## Executable contract and next isolation milestone
+## Executable contract and validation scope
 
 [test_transaction_semantics.py](tests/test_transaction_semantics.py) exercises
 the contract through SQL, public methods, result objects, public exceptions,
@@ -174,13 +202,11 @@ inspect internal transaction state.
 platform and concurrency boundaries. The contract tests preserve logical
 read-only behavior without requiring revision increments or stale reads.
 
-The next isolation target is serializable execution using coarse locking.
-The outer `BEGIN` should acquire the transaction lock and reload the latest
-committed state, then hold that lock through outer commit or rollback.
-Autocommit should use the same lock across reload, validation, mutation, and
-publication. Nested savepoints should share the outer lock. Outer completion,
-abandonment, and process exit must release it safely; a retryable failure or
-rejected `close()` must preserve the active scope. Revisions should remain as
-stale-state guards. This target is not implemented by this document;
-the [ACID implementation plan](assement.md#acid-compliance-implementation-plan)
-also requires multiprocess history tests before claiming serializable isolation.
+[Multiprocess isolation tests](tests/test_serializable_isolation.py) cover
+read-modify-write histories, write skew, uniqueness races, nested exclusion,
+stable predicate reads, schema refresh, revision reuse after backup restore,
+and process death. [Lifecycle tests](tests/test_serializable_lifecycle.py) cover
+failed refresh, uncertain publication, and abandonment. These checks cover the
+coarse locking model on supported CI systems. They do not complete the broader
+power-loss and release gates in the
+[ACID implementation plan](assement.md#acid-compliance-implementation-plan).

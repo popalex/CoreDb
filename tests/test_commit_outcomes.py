@@ -72,7 +72,11 @@ def test_prepublication_failure_preserves_retryable_state(
         [(1,), (2,)] if explicit else [(1,)]
     )
     assert list(tmp_path.glob("*.tmp")) == []
-    assert Database(str(path)).execute("SELECT * FROM records") == [(1,)]
+    if explicit:
+        with pytest.raises(coredb.DatabaseLockError):
+            Database(str(path), lock_timeout=0)
+    else:
+        assert Database(str(path)).execute("SELECT * FROM records") == [(1,)]
 
     if explicit:
         db.commit_transaction()

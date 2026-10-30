@@ -10,6 +10,7 @@ import time
 import weakref
 from collections.abc import Sequence
 from contextlib import contextmanager
+from functools import wraps
 from typing import Any, Dict, Iterator, List, Optional, Union
 
 from coredb.config import (
@@ -40,6 +41,17 @@ from coredb.validation import ConstraintValidator, TypeSystem, SchemaValidator
 from coredb.where_clause import WhereClauseEvaluator
 
 logger = logging.getLogger(__name__)
+
+
+def _database_operation(method):
+    """Run a public operation against one exclusively locked generation."""
+    @wraps(method)
+    def serialized(self, *args, **kwargs):
+        with self.transactions.operation() as refreshed:
+            if refreshed:
+                self.query_cache.invalidate_all()
+            return method(self, *args, **kwargs)
+    return serialized
 
 
 class Database:
@@ -220,21 +232,25 @@ class Database:
     
     # Public API - Property accessors
     
+    @_database_operation
     def tables(self) -> List[str]:
         """Get list of all table names."""
         current_state = self.transactions.get_current_state()
         return list(current_state['tables'].keys())
     
+    @_database_operation
     def indexes(self, table_name: str) -> List[str]:
         """Get list of indexes for a specific table."""
         current_state = self.transactions.get_current_state()
         return list(current_state.get('indexes', {}).get(table_name, {}).keys())
     
+    @_database_operation
     def index_names(self) -> List[str]:
         """Get list of all index names."""
         current_state = self.transactions.get_current_state()
         return list(current_state.get('index_names', {}).keys())
     
+    @_database_operation
     def primary_key(self, table_name: str) -> Optional[str]:
         """Get primary key column for a specific table."""
         current_state = self.transactions.get_current_state()
@@ -242,6 +258,7 @@ class Database:
     
     # Main execution interface
     
+    @_database_operation
     def execute(
         self,
         query: str,
@@ -366,7 +383,7 @@ class Database:
                 result = self.transactions.commit_transaction()
             
             elif isinstance(parsed, RollbackTransactionQuery):
-                result = self.transactions.rollback_transaction()
+                result = self.rollback_transaction()
             
             elif isinstance(parsed, ExplainQuery):
                 result = self._explain_query(parsed)
@@ -435,6 +452,7 @@ class Database:
     
     # Direct API methods for backward compatibility and convenience
     
+    @_database_operation
     def begin_transaction(self) -> TransactionResult:
         """Start a new transaction."""
         return self.transactions.begin_transaction()
@@ -445,7 +463,9 @@ class Database:
     
     def rollback_transaction(self) -> TransactionResult:
         """Rollback the current transaction."""
-        return self.transactions.rollback_transaction()
+        result = self.transactions.rollback_transaction()
+        self.query_cache.clear(reset_stats=False)
+        return result
 
     def close(self) -> None:
         """Verify that this handle has no transaction pending.
@@ -481,6 +501,8 @@ class Database:
             # Finalizers must remain safe during partial initialization and
             # interpreter shutdown, including warning filters set to errors.
             pass
+        finally:
+            transactions.abandon()
 
     @contextmanager
     def transaction(self) -> Iterator["Database"]:
@@ -503,6 +525,7 @@ class Database:
         else:
             self.commit_transaction()
     
+    @_database_operation
     def create_table(
         self,
         table: str,
@@ -519,6 +542,7 @@ class Database:
             self.query_cache.invalidate_all()
         return result
     
+    @_database_operation
     def create_primary_key(self, table_name: str, column_name: str):
         """Create a primary key on a table column."""
         with self.transactions.statement_transaction():
@@ -526,6 +550,7 @@ class Database:
             self.index_manager.create_primary_key(table_name, column_name, current_state)
         self.query_cache.invalidate_all()
     
+    @_database_operation
     def create_index(
         self,
         table_name: str,
@@ -559,10 +584,12 @@ class Database:
         self.query_cache.invalidate_all()
         return result
     
+    @_database_operation
     def insert(self, table: str, columns: List, values: List):
         """Insert rows into a table."""
         return self.dml_executor.insert(table, columns, values)
     
+    @_database_operation
     def insert_row(
         self,
         table: str,
@@ -573,6 +600,7 @@ class Database:
         """Insert a single row into a table."""
         return self.dml_executor.insert_row(table, columns, values, save)
     
+    @_database_operation
     def select(self, table: str, columns: List, join_type: Optional[str] = None,
               join_table: Optional[str] = None, join_condition: Optional[str] = None,
               where: Optional[str] = None, order_by: Optional[str] = None,
@@ -584,10 +612,12 @@ class Database:
             where, order_by, order_direction, limit, offset
         )
     
+    @_database_operation
     def update(self, table: str, set_clause: Dict, where_clause: Optional[str] = None):
         """Update rows in a table."""
         return self.dml_executor.update(table, set_clause, where_clause)
     
+    @_database_operation
     def delete(
         self,
         table: str,
@@ -596,6 +626,7 @@ class Database:
         """Delete matching rows, or every row when no filter is provided."""
         return self.dml_executor.delete(table, where_clause)
     
+    @_database_operation
     def drop_table(
         self,
         table: str,
@@ -611,6 +642,7 @@ class Database:
             self.query_cache.invalidate_all()
         return result
     
+    @_database_operation
     def drop_index(
         self,
         index_name: str,
@@ -647,6 +679,7 @@ class Database:
     
     # Query Plan and Explain support
     
+    @_database_operation
     def explain(self, sql: str) -> ExplainResult:
         """
         Generate and return the execution plan for a SQL query without executing it.

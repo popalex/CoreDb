@@ -21,6 +21,29 @@ CoreDb uses semantic version numbers beginning with `0.1.0`.
 
 There is currently no long-term-support release line.
 
+## Unreleased transaction isolation change
+
+Public `Database` operations now serialize through an exclusive file lock when
+`use_locking=True`. An outer transaction refreshes at `BEGIN` and holds the lock
+through commit or rollback; standalone operations refresh under the same lock.
+Nested savepoints reuse it. This changes read and concurrency semantics without
+changing the public signatures or payload format; existing files need no new
+migration.
+
+Existing handles now observe other committed generations at their next public
+operation. Ordinary concurrent writers serialize rather than requiring a stale
+snapshot retry. Competing reads, writes, schema inspection, and handle opens can
+wait or raise a lock timeout, including operations on unrelated tables. A failed
+explicit commit before publication retains its work and exclusion until retry
+or rollback. Resolve pending work before opening another handle on the same file
+from the owning thread.
+
+Refresh validates the live generation's version even for reads. A newer
+unsupported payload or schema therefore raises its version error instead of
+serving the old loaded view. Low-level staging with `save=False`, direct state
+mutation, and locking-disabled access remain outside the isolation guarantee.
+See the [transaction contract](TRANSACTIONS.md) for the full scope and costs.
+
 ## Supported environments
 
 | Component | Support level |
@@ -76,8 +99,8 @@ handle as described below.
 
 The [transaction contract](TRANSACTIONS.md) specifies autocommit, nested
 savepoints, transactional DDL, read-only limitations, commit outcomes, ownership,
-and the current isolation boundary. Serializable isolation remains a future
-target.
+and coarse serializable isolation when locking is enabled on a supported local
+filesystem.
 
 When backups are enabled, successful pre-write backup creation is mandatory.
 A backup failure aborts the candidate write; retention cleanup failure may be

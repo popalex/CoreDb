@@ -1,10 +1,10 @@
-"""Optimistic-concurrency tests for file-backed database instances."""
+"""Refresh and serialization tests for file-backed database instances."""
 
 import multiprocessing
 
 import pytest
 
-from coredb import ConcurrentWriteError, Database
+from coredb import ConcurrentWriteError, Database, DatabaseLockError
 
 
 def _concurrent_insert(db_path: str, row_id: int, ready, start, results) -> None:
@@ -28,61 +28,52 @@ def _seed_database(tmp_path):
     return db_path
 
 
-def test_stale_instance_cannot_overwrite_committed_rows(tmp_path):
+def test_existing_instance_refreshes_before_reading_and_writing(tmp_path):
     db_path = _seed_database(tmp_path)
     first = Database(str(db_path), enable_backups=False)
     stale = Database(str(db_path), enable_backups=False)
 
     first.execute("INSERT INTO items VALUES (1)")
 
-    with pytest.raises(ConcurrentWriteError) as exc_info:
-        stale.execute("INSERT INTO items VALUES (2)")
-
-    assert exc_info.value.expected_revision + 1 == exc_info.value.actual_revision
-    assert not stale.transactions.is_in_transaction()
-    assert stale.execute("SELECT * FROM items") == []
-    assert Database(str(db_path), enable_backups=False).execute(
-        "SELECT * FROM items"
-    ) == [(1,)]
-
-    stale.storage.load()
+    assert stale.execute("SELECT * FROM items") == [(1,)]
     stale.execute("INSERT INTO items VALUES (2)")
+    assert first.execute("SELECT * FROM items ORDER BY id") == [(1,), (2,)]
     assert Database(str(db_path), enable_backups=False).execute(
         "SELECT * FROM items ORDER BY id"
     ) == [(1,), (2,)]
 
 
-def test_conflicted_explicit_transaction_remains_rollbackable(tmp_path):
+def test_explicit_transaction_excludes_other_writers_until_rollback(tmp_path):
     db_path = _seed_database(tmp_path)
-    first = Database(str(db_path), enable_backups=False)
+    first = Database(str(db_path), enable_backups=False, lock_timeout=0)
     stale = Database(str(db_path), enable_backups=False)
 
     stale.execute("BEGIN TRANSACTION")
     stale.execute("INSERT INTO items VALUES (2)")
-    first.execute("INSERT INTO items VALUES (1)")
-
-    with pytest.raises(ConcurrentWriteError):
-        stale.execute("COMMIT")
+    with pytest.raises(DatabaseLockError):
+        first.execute("INSERT INTO items VALUES (1)")
 
     assert stale.transactions.is_in_transaction()
     assert stale.execute("SELECT * FROM items") == [(2,)]
     stale.execute("ROLLBACK")
+    first.execute("INSERT INTO items VALUES (1)")
     assert Database(str(db_path), enable_backups=False).execute(
         "SELECT * FROM items"
     ) == [(1,)]
 
 
-def test_conflicted_schema_statement_is_not_published_locally(tmp_path):
+def test_schema_statement_refreshes_before_applying_its_change(tmp_path):
     db_path = tmp_path / "schema_conflict.db"
     first = Database(str(db_path), enable_backups=False)
     stale = Database(str(db_path), enable_backups=False)
 
     first.execute("CREATE TABLE first_table (id int)")
-    with pytest.raises(ConcurrentWriteError):
-        stale.execute("CREATE TABLE stale_table (id int)")
+    stale.execute("CREATE TABLE stale_table (id int)")
 
-    assert stale.tables() == []
-    assert Database(str(db_path), enable_backups=False).tables() == ["first_table"]
+    assert sorted(stale.tables()) == ["first_table", "stale_table"]
+    assert sorted(Database(str(db_path), enable_backups=False).tables()) == [
+        "first_table", "stale_table",
+    ]
 
 
 def test_two_processes_cannot_silently_lose_a_write(tmp_path):
@@ -103,12 +94,12 @@ def test_two_processes_cannot_silently_lose_a_write(tmp_path):
         process.start()
     assert {ready.get(timeout=10), ready.get(timeout=10)} == {1, 2}
     start.set()
-    outcomes = {results.get(timeout=10), results.get(timeout=10)}
+    outcomes = [results.get(timeout=10), results.get(timeout=10)]
     for process in processes:
         process.join(timeout=10)
         assert process.exitcode == 0
 
-    assert outcomes == {"committed", "conflict"}
+    assert outcomes == ["committed", "committed"]
     assert Database(str(db_path), enable_backups=False).execute(
         "SELECT * FROM items"
-    ).row_count == 1
+    ).fetchall() == [(1,), (2,)]

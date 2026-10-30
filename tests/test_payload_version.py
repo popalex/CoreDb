@@ -106,7 +106,8 @@ def test_future_payload_cannot_be_overwritten_by_loaded_instance(tmp_path) -> No
     with pytest.raises(UnsupportedDatabaseVersionError):
         db.execute("INSERT INTO records VALUES (?)", (1,))
 
-    assert db.execute("SELECT * FROM records") == []
+    with pytest.raises(UnsupportedDatabaseVersionError):
+        db.execute("SELECT * FROM records")
     assert path.read_bytes() == future_bytes
 
 
@@ -191,7 +192,8 @@ def test_future_schema_cannot_be_overwritten_by_loaded_instance(tmp_path) -> Non
     with pytest.raises(UnsupportedDatabaseSchemaVersionError):
         db.execute("INSERT INTO records VALUES (1)")
 
-    assert db.execute("SELECT * FROM records") == []
+    with pytest.raises(UnsupportedDatabaseSchemaVersionError):
+        db.execute("SELECT * FROM records")
     assert path.read_bytes() == future_bytes
 
 

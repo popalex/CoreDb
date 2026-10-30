@@ -49,6 +49,8 @@ class TransactionManager:
         self.transaction_stack = []  # Stack for nested transactions
         self._owner_pid = os.getpid()
         self._owner_thread_id = threading.get_ident()
+        self._operation_depth = 0
+        self._has_outer_lease = False
 
     def assert_owner(self) -> None:
         """Reject use from a thread or process that did not create this manager."""
@@ -68,6 +70,31 @@ class TransactionManager:
         self.assert_owner()
         self.storage.assert_usable()
 
+    @contextmanager
+    def operation(self) -> Iterator[bool]:
+        """Keep refresh, validation, execution, and publication under one lease."""
+        self.assert_usable()
+        if self.transaction_stack or self._operation_depth:
+            yield False
+            return
+        with self.storage._locked():
+            refreshed = self.storage.refresh()
+            self._operation_depth += 1
+            try:
+                yield refreshed
+            finally:
+                self._operation_depth -= 1
+
+    def _release_outer_lease(self) -> None:
+        if self._has_outer_lease:
+            self._has_outer_lease = False
+            self.storage._release_file_lock()
+
+    def abandon(self) -> None:
+        """Discard unpublished layers and release their lease during finalization."""
+        self.transaction_stack.clear()
+        self._release_outer_lease()
+
     def begin_transaction(self) -> TransactionResult:
         """
         Start a new transaction with True Lazy Copy-On-Write.
@@ -78,20 +105,29 @@ class TransactionManager:
         """
         self.assert_usable()
         logger.debug("Starting a new transaction (true lazy copy-on-write)")
-        
-        # Create a transaction layer — nothing is copied here
-        transaction_state = {
-            'modified_tables': {},       # Tables deep-copied on first write
-            'modified_indexes': {},      # Indexes deep-copied on first write
-            'modified_index_names': {},  # Index names modified in this transaction
-            'modified_primary_keys': {}, # Primary keys modified in this transaction
-        }
-        
-        self.transaction_stack.append(transaction_state)
-        depth = len(self.transaction_stack)
-        logger.debug(f"Transaction stack depth: {depth}")
-        
-        return TransactionResult(action='begin', success=True, transaction_depth=depth)
+        starting_depth = len(self.transaction_stack)
+        if not starting_depth:
+            self.storage._acquire_file_lock()
+            self._has_outer_lease = True
+        try:
+            if not starting_depth:
+                if not self._operation_depth:
+                    self.storage.refresh()
+            transaction_state = {
+                'modified_tables': {},
+                'modified_indexes': {},
+                'modified_index_names': {},
+                'modified_primary_keys': {},
+            }
+            self.transaction_stack.append(transaction_state)
+            depth = len(self.transaction_stack)
+            logger.debug(f"Transaction stack depth: {depth}")
+            return TransactionResult(action='begin', success=True, transaction_depth=depth)
+        except BaseException:
+            del self.transaction_stack[starting_depth:]
+            if not starting_depth:
+                self._release_outer_lease()
+            raise
     
     def commit_transaction(self) -> TransactionResult:
         """
@@ -114,14 +150,30 @@ class TransactionManager:
             # Outermost transaction — persist a candidate state before
             # publishing it or removing the transaction layer.
             candidate_state = self._build_candidate_storage_state(current_state)
+            previous_revision = self.storage.revision
+            published = False
             try:
                 self.storage.save_state(candidate_state)
+                published = True
+                self._apply_modifications_to_storage(current_state)
             except IndeterminateCommitError:
                 # This layer cannot safely be retried or reported as rolled back.
                 self.transaction_stack.clear()
+                self._release_outer_lease()
                 raise
-            self._apply_modifications_to_storage(current_state)
+            except BaseException as exc:
+                if published:
+                    self.storage._indeterminate_commit = (
+                        previous_revision, self.storage.revision
+                    )
+                    self.transaction_stack.clear()
+                    self._release_outer_lease()
+                    raise IndeterminateCommitError(
+                        self.storage.filename, previous_revision, self.storage.revision
+                    ) from exc
+                raise
             self.transaction_stack.pop()
+            self._release_outer_lease()
             logger.debug("Outermost transaction committed and saved to disk")
         else:
             # Nested transaction — merge modifications into parent
@@ -277,6 +329,8 @@ class TransactionManager:
         # Simply discard the topmost transaction state (and all its modifications)
         self.transaction_stack.pop()
         depth = len(self.transaction_stack)
+        if not depth:
+            self._release_outer_lease()
         logger.debug(f"Transaction rolled back, stack depth: {depth}")
         
         return TransactionResult(action='rollback', success=True, transaction_depth=depth)

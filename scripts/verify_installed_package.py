@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import coredb
-from coredb import Database
+from coredb import Database, DatabaseLockError
 
 
 def main() -> None:
@@ -41,7 +41,7 @@ def main() -> None:
 
     with TemporaryDirectory() as directory:
         database_path = Path(directory) / "installed-wheel.db"
-        database = Database(str(database_path), enable_backups=False)
+        database = Database(str(database_path), enable_backups=False, lock_timeout=0)
         database.execute(
             "CREATE TABLE records (id int PRIMARY KEY, value str)"
         )
@@ -50,11 +50,27 @@ def main() -> None:
             (1, "installed wheel"),
         )
 
-        reopened = Database(str(database_path), enable_backups=False)
+        reopened = Database(str(database_path), enable_backups=False, lock_timeout=0)
         if reopened.execute("SELECT * FROM records") != [
             (1, "installed wheel")
         ]:
             raise RuntimeError("Installed-wheel persistence smoke test failed")
+
+        database.execute("INSERT INTO records VALUES (?, ?)", (2, "refreshed"))
+        if reopened.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,)]:
+            raise RuntimeError("Installed-wheel snapshot refresh failed")
+        with database.transaction():
+            database.execute("INSERT INTO records VALUES (?, ?)", (3, "isolated"))
+            try:
+                reopened.execute("SELECT * FROM records")
+            except DatabaseLockError:
+                pass
+            else:
+                raise RuntimeError("Installed-wheel transaction did not exclude reads")
+        if reopened.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,), (3,)]:
+            raise RuntimeError("Installed-wheel transaction publication failed")
+        database.close()
+        reopened.close()
 
 
 if __name__ == "__main__":

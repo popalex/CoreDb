@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from coredb import Database
+from coredb import Database, DatabaseLockError
 from coredb.exceptions import CorruptionError, DatabaseResourceLimitError
 from coredb.storage import storage_engine
 
@@ -62,7 +62,11 @@ def test_damaged_candidate_preserves_live_file_and_retry(
     assert db.execute("SELECT * FROM records") == (
         [(1,), (2,)] if explicit else [(1,)]
     )
-    assert Database(str(path)).execute("SELECT * FROM records") == [(1,)]
+    if explicit:
+        with pytest.raises(DatabaseLockError):
+            Database(str(path), lock_timeout=0)
+    else:
+        assert Database(str(path)).execute("SELECT * FROM records") == [(1,)]
     assert list(tmp_path.glob("*.tmp")) == []
 
     if explicit:
