@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import coredb
-from coredb import Database, DatabaseLockError
+from coredb import Database, DatabaseLockError, TransactionScopeError
 
 
 def main() -> None:
@@ -61,6 +61,13 @@ def main() -> None:
             raise RuntimeError("Installed-wheel snapshot refresh failed")
         with database.transaction():
             database.execute("INSERT INTO records VALUES (?, ?)", (3, "isolated"))
+            try:
+                database.execute("COMMIT")
+            except TransactionScopeError as error:
+                if error.action != "commit" or error.transaction_depth != 1:
+                    raise RuntimeError("Installed-wheel scope error metadata is incorrect") from error
+            else:
+                raise RuntimeError("Installed-wheel managed scope accepted manual COMMIT")
             try:
                 reopened.execute("SELECT * FROM records")
             except DatabaseLockError:

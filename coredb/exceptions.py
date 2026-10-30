@@ -169,6 +169,24 @@ class DatabaseOwnershipError(RuntimeError):
         )
 
 
+class TransactionScopeError(RuntimeError):
+    """Raised when transaction control would escape a managed scope."""
+
+    def __init__(self, action: str, transaction_depth: int):
+        self.action = action
+        self.transaction_depth = transaction_depth
+        detail = (
+            "Managed transaction layer changed before context exit"
+            if action == "exit"
+            else f"Manual {action.upper()} is not allowed inside a managed scope"
+        )
+        super().__init__(
+            f"{detail} at transaction depth {transaction_depth}. "
+            "Use nested transaction() contexts and resolve remaining work "
+            "after the scope exits."
+        )
+
+
 class ActiveTransactionError(RuntimeError):
     """Raised when lifecycle completion would abandon an active transaction."""
 

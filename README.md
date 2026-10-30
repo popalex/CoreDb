@@ -217,7 +217,11 @@ with db.transaction():
 `Database.transaction()` commits on normal exit and rolls back its scope on any
 exception, including `BaseException` subclasses. If the final outer commit
 itself fails, the unpublished transaction stays active so the caller can retry
-`commit_transaction()` or explicitly call `rollback_transaction()`.
+`commit_transaction()` or call `rollback_transaction()` after the context exits.
+
+Manual SQL or direct transaction controls inside a managed scope raise
+`TransactionScopeError` before changing state. Use nested `transaction()`
+contexts for savepoints; balanced manual controls remain available outside them.
 
 See the [transaction contract](TRANSACTIONS.md) for nested savepoints, DDL,
 commit outcomes, read-only limitations, and the current isolation boundary.
