@@ -362,6 +362,15 @@ class TransactionManager:
     # =========================================================================
     
     def get_current_state(self) -> dict:
+        """Return a detached snapshot of the visible transactional state."""
+        state = self._get_current_state()
+        materialized = {
+            key: dict(value.items()) if key in ('tables', 'indexes') else value
+            for key, value in state.items()
+        }
+        return copy.deepcopy(materialized)
+
+    def _get_current_state(self) -> dict:
         """
         Get the current working state (transaction or storage).
         
@@ -377,7 +386,7 @@ class TransactionManager:
         if self.transaction_stack:
             return self._create_lazy_state_proxy()
         else:
-            return self.storage.get_state()
+            return self.storage._get_state()
     
     def _create_lazy_state_proxy(self) -> dict:
         """

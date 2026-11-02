@@ -73,6 +73,30 @@ bound determines the result even when the other bound is unknown. For example,
 comparison. This also changes matching UPDATE and DELETE operations. Public
 signatures and the payload format stay unchanged; no migration is needed.
 
+## Unreleased detached state inspection
+
+`StorageEngine.get_state()`, `TransactionManager.get_current_state()`, and
+executor `get_current_state()` methods now return detached plain dictionaries.
+Their nested rows, schema metadata, indexes, catalogs, and migration history
+where present are copies. Editing a snapshot changes only that copy; it does
+not write, change transaction state, or invalidate query plans. A retained
+snapshot stays usable after commit, rollback, or close and does not follow
+later database changes.
+
+Storage inspection describes the loaded storage generation. Transaction and
+executor inspection describe the visible transaction layer, including pending
+data and DDL. Existing field shapes remain unchanged; active transaction views
+contain tables, indexes, index names, and primary keys. Inspection does not
+refresh another handle's writes or add a new locking guarantee.
+
+This changes low-level aliasing and lazy-proxy identity. Use ordinary Database
+operations to make changes, rather than editing inspection results. Explicit
+inspection copies the visible state; internal execution keeps private live
+views and lazy copy-on-write. Raw component attributes and explicit low-level
+mutation helpers remain provisional and outside the transaction guarantee.
+Public SQL behavior and the payload format stay unchanged; no migration is
+needed.
+
 ## Supported environments
 
 | Component | Support level |

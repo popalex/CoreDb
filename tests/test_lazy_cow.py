@@ -70,7 +70,7 @@ class TestLazyProxyTypes:
     def test_transaction_state_uses_lazy_tables_dict(self, db):
         """During a transaction, tables should be a LazyTablesDict proxy."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         assert isinstance(state['tables'], LazyTablesDict)
         db.rollback_transaction()
@@ -78,14 +78,14 @@ class TestLazyProxyTypes:
     def test_transaction_state_uses_lazy_indexes_dict(self, db):
         """During a transaction, indexes should be a LazyIndexesDict proxy."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         assert isinstance(state['indexes'], LazyIndexesDict)
         db.rollback_transaction()
     
     def test_non_transaction_state_uses_plain_dicts(self, db):
         """Outside transactions, state should use plain dicts (no proxy overhead)."""
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         assert not isinstance(state['tables'], LazyTablesDict)
         assert not isinstance(state['indexes'], LazyIndexesDict)
@@ -94,7 +94,7 @@ class TestLazyProxyTypes:
     def test_proxy_supports_contains(self, db):
         """LazyTablesDict must support 'in' operator."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         assert 'users' in state['tables']
         assert 'orders' in state['tables']
@@ -104,7 +104,7 @@ class TestLazyProxyTypes:
     def test_proxy_supports_iteration(self, db):
         """LazyTablesDict must support iteration (keys)."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         table_names = set(state['tables'])
         assert table_names == {'users', 'orders', 'products'}
@@ -113,7 +113,7 @@ class TestLazyProxyTypes:
     def test_proxy_supports_len(self, db):
         """LazyTablesDict must support len()."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         assert len(state['tables']) == 3
         db.rollback_transaction()
@@ -121,7 +121,7 @@ class TestLazyProxyTypes:
     def test_proxy_supports_items(self, db):
         """LazyTablesDict must support .items()."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         items = dict(state['tables'].items())
         assert 'users' in items
@@ -132,7 +132,7 @@ class TestLazyProxyTypes:
     def test_proxy_supports_get_with_default(self, db):
         """LazyTablesDict.get() must return default for missing keys."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         assert state['tables'].get('nonexistent') is None
         assert state['tables'].get('nonexistent', 'default') == 'default'
@@ -152,7 +152,7 @@ class TestZeroCopyReads:
         storage_users = db.storage.tables['users']
         
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         proxy_users = state['tables']['users']
         assert proxy_users is storage_users, \
@@ -163,7 +163,7 @@ class TestZeroCopyReads:
     def test_select_does_not_modify_transaction_modified_tables(self, db):
         """Reading a table via proxy should NOT add it to modified_tables."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         _ = state['tables']['users']
         _ = state['tables']['orders']
@@ -242,7 +242,7 @@ class TestZeroCopyReads:
         assert storage_idx is not None
         
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         proxy_idx = state['indexes']['users']['name']
         assert proxy_idx is storage_idx, \
@@ -572,12 +572,12 @@ class TestDDLWithLazyCoW:
         current_txn = db.transactions.transaction_stack[-1]
         assert 'logs' in current_txn['modified_tables']
         
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'logs' in state['tables']
         
         db.rollback_transaction()
         
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'logs' not in state['tables']
     
     def test_drop_table_in_transaction(self, db):
@@ -586,7 +586,7 @@ class TestDDLWithLazyCoW:
         
         db.execute("DROP TABLE products")
         
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'products' not in state['tables']
         
         # Storage should still have it
@@ -594,7 +594,7 @@ class TestDDLWithLazyCoW:
         
         db.rollback_transaction()
         
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'products' in state['tables']
     
     def test_drop_table_commit_removes_from_storage(self, db):
@@ -635,7 +635,7 @@ class TestIndexOperationsLazyCoW:
         
         db.execute("CREATE INDEX idx_name ON users (name)")
         
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'users' in state['indexes']
         assert 'name' in state['indexes']['users']
         
@@ -670,7 +670,7 @@ class TestIndexOperationsLazyCoW:
         db.drop_index("idx_name")
         
         # Should not be visible via proxy
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         if 'users' in state.get('indexes', {}):
             assert 'name' not in state['indexes']['users']
         
@@ -920,7 +920,7 @@ class TestWriteProtectionGuards:
     def test_tables_proxy_blocks_setitem(self, db):
         """LazyTablesDict should raise RuntimeError on __setitem__."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="Cannot write to LazyTablesDict"):
             state['tables']['new_table'] = {'columns': [], 'rows': []}
@@ -930,7 +930,7 @@ class TestWriteProtectionGuards:
     def test_tables_proxy_blocks_delitem(self, db):
         """LazyTablesDict should raise RuntimeError on __delitem__."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="Cannot delete from LazyTablesDict"):
             del state['tables']['users']
@@ -940,7 +940,7 @@ class TestWriteProtectionGuards:
     def test_tables_proxy_blocks_pop(self, db):
         """LazyTablesDict should raise RuntimeError on pop()."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="Cannot pop from LazyTablesDict"):
             state['tables'].pop('users')
@@ -950,7 +950,7 @@ class TestWriteProtectionGuards:
     def test_indexes_proxy_blocks_setitem(self, db):
         """LazyIndexesDict should raise RuntimeError on __setitem__."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="Cannot write to LazyIndexesDict"):
             state['indexes']['users'] = {'name': {}}
@@ -962,7 +962,7 @@ class TestWriteProtectionGuards:
         db.execute("CREATE INDEX idx_name ON users (name)")
         
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="Cannot delete from LazyIndexesDict"):
             del state['indexes']['users']
@@ -974,7 +974,7 @@ class TestWriteProtectionGuards:
         db.execute("CREATE INDEX idx_name ON users (name)")
         
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="Cannot pop from LazyIndexesDict"):
             state['indexes'].pop('users')
@@ -984,7 +984,7 @@ class TestWriteProtectionGuards:
     def test_error_message_includes_table_name(self, db):
         """Error message should include the table name for debugging."""
         db.begin_transaction()
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         
         with pytest.raises(RuntimeError, match="my_table"):
             state['tables']['my_table'] = {}
@@ -997,12 +997,12 @@ class TestWriteProtectionGuards:
         
         # add_table goes through TransactionManager directly — should work
         db.execute("CREATE TABLE logs (id INT, msg TEXT)")
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'logs' in state['tables']
         
         # remove_table goes through TransactionManager directly — should work
         db.execute("DROP TABLE logs")
-        state = db.transactions.get_current_state()
+        state = db.transactions._get_current_state()
         assert 'logs' not in state['tables']
         
         # get_table_for_write — should work

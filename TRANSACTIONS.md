@@ -14,6 +14,15 @@ refresh loads another handle's committed generation; use ordinary writes or an
 explicit transaction instead. See [supported environments](COMPATIBILITY.md#supported-environments)
 and [commit outcomes](COMPATIBILITY.md#commit-outcomes) for durability limits.
 
+Low-level `get_state()` and `get_current_state()` inspection methods return
+detached snapshots. Editing nested rows, schema metadata, or index buckets in a
+snapshot cannot modify the database or a pending transaction. Storage
+inspection shows loaded storage state; transaction and executor inspection show
+the current visible layer. These copies remain usable after their transaction
+ends. They do not refresh other handles' writes. Raw component attributes and
+explicit low-level mutation helpers remain outside this contract. See the
+[inspection compatibility notes](COMPATIBILITY.md#unreleased-detached-state-inspection).
+
 ## Transaction controls
 
 Without an explicit transaction, each modifying statement is an autocommit

@@ -237,25 +237,25 @@ class Database:
     @_database_operation
     def tables(self) -> List[str]:
         """Get list of all table names."""
-        current_state = self.transactions.get_current_state()
+        current_state = self.transactions._get_current_state()
         return list(current_state['tables'].keys())
     
     @_database_operation
     def indexes(self, table_name: str) -> List[str]:
         """Get list of indexes for a specific table."""
-        current_state = self.transactions.get_current_state()
+        current_state = self.transactions._get_current_state()
         return list(current_state.get('indexes', {}).get(table_name, {}).keys())
     
     @_database_operation
     def index_names(self) -> List[str]:
         """Get list of all index names."""
-        current_state = self.transactions.get_current_state()
+        current_state = self.transactions._get_current_state()
         return list(current_state.get('index_names', {}).keys())
     
     @_database_operation
     def primary_key(self, table_name: str) -> Optional[str]:
         """Get primary key column for a specific table."""
-        current_state = self.transactions.get_current_state()
+        current_state = self.transactions._get_current_state()
         return current_state.get('primary_keys', {}).get(table_name)
     
     # Main execution interface
@@ -304,7 +304,7 @@ class Database:
                 plan = self.query_cache.get(query)
                 if plan is None:
                     # Generate new plan
-                    schema_state = self.transactions.get_current_state()
+                    schema_state = self.transactions._get_current_state()
                     plan = self.query_planner.plan(unbound, schema_state)
                     self.query_cache.put(query, plan)
                     logger.debug(
@@ -583,7 +583,7 @@ class Database:
     def create_primary_key(self, table_name: str, column_name: str):
         """Create a primary key on a table column."""
         with self.transactions.statement_transaction():
-            current_state = self.transactions.get_current_state()
+            current_state = self.transactions._get_current_state()
             self.index_manager.create_primary_key(table_name, column_name, current_state)
         self.query_cache.invalidate_all()
     
@@ -597,7 +597,7 @@ class Database:
     ) -> CreateIndexResult:
         """Create an index on a table column."""
         resolved_name = index_name or f"{table_name}_{column_name}_idx"
-        current_state = self.transactions.get_current_state()
+        current_state = self.transactions._get_current_state()
         existing_definition = self.index_manager.get_index_definition(
             resolved_name,
             current_state,
@@ -614,7 +614,7 @@ class Database:
             )
 
         with self.transactions.statement_transaction():
-            current_state = self.transactions.get_current_state()
+            current_state = self.transactions._get_current_state()
             result = self.index_manager.create_index(
                 table_name, column_name, current_state, resolved_name
             )
@@ -694,7 +694,7 @@ class Database:
         expected_table_name: Optional[str] = None,
         if_exists: bool = False,
     ) -> DropIndexResult:
-        current_state = self.transactions.get_current_state()
+        current_state = self.transactions._get_current_state()
         if (
             if_exists
             and self.index_manager.get_index_definition(
@@ -705,7 +705,7 @@ class Database:
             return DropIndexResult(index_name=index_name, dropped=False)
 
         with self.transactions.statement_transaction():
-            current_state = self.transactions.get_current_state()
+            current_state = self.transactions._get_current_state()
             result = self.index_manager.drop_index(
                 index_name,
                 current_state,
@@ -750,7 +750,7 @@ class Database:
             }
         
         # Generate plan
-        schema_state = self.transactions.get_current_state()
+        schema_state = self.transactions._get_current_state()
         plan = self.query_planner.plan(inner_query, schema_state)
         
         return self._plan_to_dict(plan, explain_query.sql)

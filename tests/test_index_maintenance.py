@@ -336,10 +336,10 @@ class TestIncrementalIndexUpdates:
         db.execute("INSERT INTO logs VALUES " + ", ".join(values))
         
         # Delete a single row
-        level_index_before = db.storage.get_state()['indexes']['logs']['level']
+        level_index_before = db.storage._get_state()['indexes']['logs']['level']
         db.execute("DELETE FROM logs WHERE id=50")
         
-        state = db.storage.get_state()
+        state = db.storage._get_state()
         
         # Verify index still has both levels
         assert 'INFO' in state['indexes']['logs']['level']
@@ -362,11 +362,11 @@ class TestIncrementalIndexUpdates:
         db.execute("INSERT INTO products VALUES (2, 20, 'tools')")
         db.execute("INSERT INTO products VALUES (4, 40, 'hardware')")
 
-        price_index_before = db.storage.get_state()['indexes']['products']['price']
+        price_index_before = db.storage._get_state()['indexes']['products']['price']
 
         db.execute("INSERT INTO products VALUES (3, 30, 'garden')")
 
-        state = db.storage.get_state()
+        state = db.storage._get_state()
         rows = state['tables']['products']['rows']
 
         assert state['indexes']['products']['price'] is price_index_before
@@ -384,11 +384,11 @@ class TestIncrementalIndexUpdates:
         db.execute("INSERT INTO users VALUES (2, 30, 'B')")
         db.execute("INSERT INTO users VALUES (3, 40, 'C')")
 
-        age_index_before = db.storage.get_state()['indexes']['users']['age']
+        age_index_before = db.storage._get_state()['indexes']['users']['age']
 
         db.execute("UPDATE users SET id=4 WHERE age=20")
 
-        state = db.storage.get_state()
+        state = db.storage._get_state()
         rows = state['tables']['users']['rows']
 
         assert state['indexes']['users']['age'] is age_index_before

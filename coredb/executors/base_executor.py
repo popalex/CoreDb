@@ -28,17 +28,13 @@ class BaseExecutor(ABC):
         self.transactions = transaction_manager
     
     def get_current_state(self) -> dict:
-        """
-        Get the current working state (transaction or storage).
-        
-        During transactions, tables/indexes are lazy proxies that return
-        read-only references. Use get_table_for_write() for mutations.
-        
-        Returns:
-            Dictionary containing current tables, indexes, index_names, and primary_keys
-        """
+        """Return a detached snapshot of the executor's visible state."""
         return self.transactions.get_current_state()
-    
+
+    def _get_current_state(self) -> dict:
+        """Get live state; writes must use copy-on-write accessors."""
+        return self.transactions._get_current_state()
+
     def get_table_for_write(self, table_name: str) -> dict:
         """
         Get a table deep-copied for mutation (INSERT/UPDATE/DELETE).

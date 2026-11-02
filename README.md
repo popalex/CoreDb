@@ -427,6 +427,22 @@ When checksums are enabled, database files use this format:
 
 **Backward Compatibility**: Databases without checksums (old format) continue to load normally. They are automatically upgraded to the new format on the next save operation when `enable_checksums=True`.
 
+### State inspection
+
+Low-level `db.storage.get_state()` and `db.transactions.get_current_state()`
+return detached plain dictionaries. Their nested rows, schema metadata, index
+buckets, and catalogs belong to the returned copy. Editing them does not change
+the database. A transaction snapshot includes pending changes and remains
+usable after commit, rollback, or close; storage inspection shows loaded storage
+state. Snapshots do not refresh other handles' writes.
+
+Explicit inspection copies the visible state. Prefer queries and ordinary
+metadata methods such as `tables()` and `index_names()` when you need only a
+small part of it. Engine execution retains private live views and lazy
+copy-on-write. Raw component attributes and explicit low-level mutation helpers
+remain outside the transaction guarantee. See the
+[compatibility notes](COMPATIBILITY.md#unreleased-detached-state-inspection).
+
 ### Concurrent access
 
 Public database operations acquire an exclusive file lock and refresh the latest

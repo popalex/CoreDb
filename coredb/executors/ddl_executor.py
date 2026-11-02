@@ -38,7 +38,7 @@ class DDLExecutor(BaseExecutor):
         if_not_exists: bool = False,
     ) -> CreateTableResult:
         """Create a table atomically."""
-        if table in self.get_current_state()['tables']:
+        if table in self._get_current_state()['tables']:
             if if_not_exists:
                 return CreateTableResult(
                     table_name=table,
@@ -64,7 +64,7 @@ class DDLExecutor(BaseExecutor):
         """
         logger.debug(f"Creating table {table} with columns {columns}")
 
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         if table in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} already exists")
@@ -89,7 +89,7 @@ class DDLExecutor(BaseExecutor):
         self.transactions.add_table(table, table_schema)
         
         # Refresh current state to get the new table
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         # Initialize primary keys
         for col, _, isPK, _, _ in columns:
@@ -112,7 +112,7 @@ class DDLExecutor(BaseExecutor):
         if_exists: bool = False,
     ) -> DropTableResult:
         """Drop a table atomically."""
-        if table not in self.get_current_state()['tables']:
+        if table not in self._get_current_state()['tables']:
             if if_exists:
                 return DropTableResult(table_name=table, dropped=False)
             raise InvalidSQLStatementError(f"Table {table} does not exist")
@@ -131,7 +131,7 @@ class DDLExecutor(BaseExecutor):
         """
         logger.debug(f"Dropping table {table}")
 
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
