@@ -112,6 +112,29 @@ python -W error::SyntaxWarning -m pytest --numprocesses=2 --durations=20
 
 The Linux test and coverage jobs run serially.
 
+The [transaction state machine](tests/test_transaction_state_machine.py) compares
+generated SQL and transaction histories with an independent in-memory model.
+Its default budget is 30 examples of up to 35 steps. Hypothesis shrinks failures
+to shorter histories and prints replay information. To replay a seeded run:
+
+```sh
+python -m pytest tests/test_transaction_state_machine.py --hypothesis-seed=20261102
+```
+
+For a larger local run, raise the example and step budgets:
+
+```sh
+COREDB_STATEFUL_EXAMPLES=150 COREDB_STATEFUL_STEPS=60 python -m pytest tests/test_transaction_state_machine.py --hypothesis-seed=20261102
+```
+
+Set those environment variables with your shell's syntax on Windows. Keep the
+same dependency versions and budgets when replaying. For an unseeded failure,
+paste Hypothesis's printed `@reproduce_failure` decorator above the local
+`machine()` factory in the test and add its import temporarily. Database files
+and Hypothesis artifacts stay under `tmp_path`; the example database is disabled.
+See the [Hypothesis stateful testing guide](https://hypothesis.readthedocs.io/en/latest/stateful.html)
+for generation and shrinking behavior.
+
 Changes to packaging should also build and inspect release artifacts:
 
 ```sh

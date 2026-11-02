@@ -125,7 +125,7 @@ result classes can be imported directly from `coredb` for type narrowing.
 ### Medium Priority - Testing
 - [ ] **Test Coverage Expansion**: Add tests for edge cases (empty tables, NULL in indexes, concurrent transactions, large datasets).
 - [ ] **Performance Benchmarks**: Integrate benchmark tests into test suite with performance regression detection.
-- [ ] **Property-Based Testing**: Use hypothesis library for automated edge case discovery.
+- [X] **Property-Based Testing**: Hypothesis transaction histories compare CRUD, DDL, constraints, indexes, nested scopes, and reopen cycles with an independent model. See [testing and replay](CONTRIBUTING.md#testing-expectations).
 
 ### Future - Advanced Features
 
