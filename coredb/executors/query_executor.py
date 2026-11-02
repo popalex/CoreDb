@@ -6,11 +6,11 @@ Supports query plan execution for optimized performance.
 """
 
 import logging
-import re
 from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from ..exceptions import InvalidSQLStatementError, QueryResourceLimitError
 from ..sql_diagnostics import sql_fingerprint
+from ..sql_predicate_parser import SQLPredicateParser
 from ..result import QueryResult
 from .base_executor import BaseExecutor
 
@@ -486,44 +486,18 @@ class QueryExecutor(BaseExecutor):
         Returns:
             List of matching rows if index was used, None otherwise
         """
-        # Only handle simple equality: column = value (no AND/OR)
-        where_upper = where.upper()
-        if ' AND ' in where_upper or ' OR ' in where_upper or ' NOT ' in where_upper:
+        predicate = SQLPredicateParser().parse(where)
+        if predicate['op'] != '=':
             return None
-        
-        # Match patterns like: column = 'value' or column = value or column='value'
-        # Be careful not to match <=, >=, !=, <>
-        match = re.match(
-            r"^\s*(\w+)\s*=\s*(.+?)\s*$",
-            where,
-            re.IGNORECASE
-        )
-        
-        if not match:
-            return None
-        
-        column = match.group(1)
-        value_str = match.group(2).strip()
-        
-        # Check if we have an index on this column
+        column = predicate['left']
         indexes = current_state.get('indexes', {})
         if table not in indexes or column not in indexes[table]:
             return None
-        
-        # Parse the value (strip quotes if present)
-        if (value_str.startswith("'") and value_str.endswith("'")) or \
-           (value_str.startswith('"') and value_str.endswith('"')):
-            lookup_value = value_str[1:-1]
-        else:
-            # Try to convert to number if it looks like one
-            try:
-                if '.' in value_str:
-                    lookup_value = float(value_str)
-                else:
-                    lookup_value = int(value_str)
-            except ValueError:
-                lookup_value = value_str
-        
+
+        lookup_value = predicate['right']
+        if lookup_value is None:
+            return []
+
         # Get column type and cast the lookup value
         column_meta = self.type_system.get_column_metadata(table, column, current_state)
         if column_meta:

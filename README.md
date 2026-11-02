@@ -262,6 +262,13 @@ evaluates the complete `WHERE` expression over those candidates so residual
 conditions preserve the same result semantics as a full scan. Bound parameter
 values are looked up per execution and are not retained in cached plans.
 
+Direct `db.select(..., where=...)` uses the shared token parser for indexed
+equality values, including NULL, booleans, and escaped strings. Qualified
+predicates use the named table's column and type. `BETWEEN` has the same
+three-valued result as its two inclusive comparisons joined by AND. See the
+[compatibility notes](COMPATIBILITY.md#unreleased-where-consistency-fixes) for
+corrected query results and their UPDATE/DELETE effects.
+
 Predicates without a supported equality access path, including ranges and `OR`,
 continue to use a full scan. `EXPLAIN` reports `index_lookup` only for the
 supported shapes.

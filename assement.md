@@ -108,16 +108,18 @@ and this status does not imply that the project is production-ready.
 | Coarse serializable isolation from ACID Phase 2 | Implemented for the public API with locking enabled | `ef337e5`, `806ad82` | One exclusive lease covers refresh, validation, execution, and publication; outer transactions retain it through completion, nested savepoints reuse it, generation fingerprints detect restored revision reuse, and 36 new isolation/lifecycle cases cover concurrent histories, cancellation, fork, failure, and abandonment |
 | Managed transaction scope ownership from ACID Phase 1 | Done | `ccc8786` | Public manual controls inside managed contexts raise `TransactionScopeError` before mutation; identity/depth exit checks protect parent layers, and 35 cases cover nested controls, lock preservation, manual parents, BaseException cleanup, and resolution after failed final commits |
 | Generated consistency histories from ACID Phase 5 | Done for a bounded single-handle model | `54496df` | Hypothesis mixes CRUD, DDL, constraints, indexes, manual/managed savepoints, and reopen cycles against an independent catalog/row model; public metadata, indexed predicates, and exact committed-file preservation are checked after generated operations |
+| Differential query properties from section 15 | Done for a bounded SQL subset | `1e7e5b4` | Independent predicate and JOIN models compare literal/bound SQL, direct selection, caches, indexes, NULLs, duplicates, and six JOIN variants; generated failures led to qualified value/type ownership, tokenized direct index keys, and three-valued BETWEEN fixes with persisted UPDATE/DELETE regressions |
 
-Latest post-remediation verification: **1568 tests passed, 1 platform-specific
-test skipped, with 89.82% line coverage across 5,109 statements, 4,589 covered**.
+Latest post-remediation verification: **1585 tests passed, 1 platform-specific
+test skipped, with 91.17% line coverage across 5,106 statements, 4,655 covered**.
 Ruff passes for `coredb`, `tests`, and `scripts`. Wheel and source distribution
-builds and the installed-wheel persistence, isolation, and managed-scope smoke
-checks pass. Generated histories also pass larger fixed-seed budgets of 150
-examples by 60 steps and 200 by 70 steps, plus a focused two-worker artifact
-isolation run. A process-only lost-insert mutation was detected and shrunk to a
-short history; no mutation was left in the source. Independent Astra review
-found no actionable findings. The
+builds and the installed-wheel persistence, isolation, managed-scope, and query
+smoke checks pass. Generated query tests pass a larger fixed-seed budget of 150
+examples per generated case, and 19 focused two-worker checks pass. Transaction
+histories previously passed larger budgets of 150 examples by 60 steps and 200
+by 70 steps; a process-only lost-insert mutation was detected and shrunk.
+Astra caught an unordered-bound edge case in the first BETWEEN fix. After
+correction and NaN regressions, re-review found no further findings. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -552,15 +554,19 @@ Coverage quality is weaker than the count suggests:
 - **High:** Concurrency tests assert that the final file is parseable, not that all committed writes survive.
 - **High:** No disk-full, rename failure, serialization failure, or commit-outcome injection.
 - **High:** No statement-atomicity or multi-row UNIQUE-update test.
-- **High:** No differential JOIN tests across strategies, NULLs, empty inputs, and `SELECT *`.
+- Differential JOIN tests now cover all four algorithms, both hash-build and
+  index sides, NULLs, duplicate multiplicity, empty inputs, `SELECT *`, and
+  qualified projection and filtering against an independent pairwise model.
 - **High:** Auto-recovery end-to-end tests are skipped.
 - **Medium:** Tests use fixed project-root filenames and leave `.lock` files; they are not safe for parallel execution or interrupted runs.
 - **Medium:** Duplicate function names silently remove tests in `tests/test_database.py:75` and `tests/test_transactions.py:79`.
 - **Medium:** The suite emitted a `SyntaxWarning` from a malformed tuple assertion.
 - **Medium:** Windows locking is skipped and CI runs only Ubuntu.
 - **Medium:** Generated transaction histories now cover a bounded CRUD, DDL,
-  constraint, index, savepoint, and reopen model. Property-based parser tests and
-  a persistent performance regression suite remain open.
+  constraint, index, savepoint, and reopen model. Generated predicate tests also
+  cover precedence, quoting, binding, NULL logic, and cache/index variants.
+  Broader malformed-grammar generation and a persistent performance regression
+  suite remain open.
 
 Recommended balance:
 
@@ -876,7 +882,9 @@ new levels should be explicit API choices with documented anomalies.
 2. Multiprocess committed-write preservation and concurrent UNIQUE/PK races.
 3. Fault injection at serialization, backup, fsync, replace, and commit publication.
 4. Batch/UPDATE statement atomicity and complete post-update constraint validation.
-5. Differential JOIN/cache/parser property tests covering NULLs, empty tables, literals, and every execution strategy.
+5. Bounded differential JOIN/cache/parser properties are now implemented in
+   `1e7e5b4`, including NULLs, empty tables, literals, binding, and every JOIN
+   strategy. Broader grammar generation remains open.
 
 ## Production-readiness score
 
