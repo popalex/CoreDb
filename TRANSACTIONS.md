@@ -216,6 +216,17 @@ inspect internal transaction state.
 platform and concurrency boundaries. The contract tests preserve logical
 read-only behavior without requiring revision increments or stale reads.
 
+[Generated transaction histories](tests/test_transaction_state_machine.py)
+compare every step with an independent catalog and row model. They mix CRUD,
+table and index DDL, primary-key promotion, NULL and uniqueness constraints,
+manual and managed nested scopes, rejected controls, and close/reopen cycles.
+Checks cover public metadata, indexed query results, and committed state after
+reopening. Opaque file-byte comparisons also check that failed statements,
+guarded DDL no-ops, pending transactions, and rollbacks do not publish changes.
+The bounded single-handle model complements the concurrency and failure tests;
+it does not simulate crashes or power loss. See
+[Contributing](CONTRIBUTING.md#testing-expectations) for budgets and replay.
+
 [Multiprocess isolation tests](tests/test_serializable_isolation.py) cover
 read-modify-write histories, write skew, uniqueness races, nested exclusion,
 stable predicate reads, schema refresh, revision reuse after backup restore,

@@ -107,11 +107,17 @@ and this status does not imply that the project is production-ready.
 | Executable transaction specification from ACID Phase 0 | Done for the current contract | `75568fc` | A standalone transaction contract and 46 public API cases cover mixed data/schema commits, unnamed savepoints, statement failures, read-only logical state, primary-key promotion, I/O retry/rollback, uncertain outcomes, and real lock contention without inspecting internal state |
 | Coarse serializable isolation from ACID Phase 2 | Implemented for the public API with locking enabled | `ef337e5`, `806ad82` | One exclusive lease covers refresh, validation, execution, and publication; outer transactions retain it through completion, nested savepoints reuse it, generation fingerprints detect restored revision reuse, and 36 new isolation/lifecycle cases cover concurrent histories, cancellation, fork, failure, and abandonment |
 | Managed transaction scope ownership from ACID Phase 1 | Done | `ccc8786` | Public manual controls inside managed contexts raise `TransactionScopeError` before mutation; identity/depth exit checks protect parent layers, and 35 cases cover nested controls, lock preservation, manual parents, BaseException cleanup, and resolution after failed final commits |
+| Generated consistency histories from ACID Phase 5 | Done for a bounded single-handle model | `54496df` | Hypothesis mixes CRUD, DDL, constraints, indexes, manual/managed savepoints, and reopen cycles against an independent catalog/row model; public metadata, indexed predicates, and exact committed-file preservation are checked after generated operations |
 
-Latest post-remediation verification: **1567 tests passed, 1 platform-specific
-test skipped, with 89.76% line coverage across 5,109 statements, 4,586 covered**.
-Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
-the installed-wheel persistence, isolation, and managed-scope smoke checks pass. The
+Latest post-remediation verification: **1568 tests passed, 1 platform-specific
+test skipped, with 89.82% line coverage across 5,109 statements, 4,589 covered**.
+Ruff passes for `coredb`, `tests`, and `scripts`. Wheel and source distribution
+builds and the installed-wheel persistence, isolation, and managed-scope smoke
+checks pass. Generated histories also pass larger fixed-seed budgets of 150
+examples by 60 steps and 200 by 70 steps, plus a focused two-worker artifact
+isolation run. A process-only lost-insert mutation was detected and shrunk to a
+short history; no mutation was left in the source. Independent Astra review
+found no actionable findings. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -552,7 +558,9 @@ Coverage quality is weaker than the count suggests:
 - **Medium:** Duplicate function names silently remove tests in `tests/test_database.py:75` and `tests/test_transactions.py:79`.
 - **Medium:** The suite emitted a `SyntaxWarning` from a malformed tuple assertion.
 - **Medium:** Windows locking is skipped and CI runs only Ubuntu.
-- **Medium:** No property-based parser/transaction tests or persistent performance regression suite.
+- **Medium:** Generated transaction histories now cover a bounded CRUD, DDL,
+  constraint, index, savepoint, and reopen model. Property-based parser tests and
+  a persistent performance regression suite remain open.
 
 Recommended balance:
 
@@ -769,7 +777,11 @@ Required acceptance tests:
   restart, observe exactly the old or new complete state—never a mixture.
 - **Consistency:** use property-based state-machine tests over CRUD, DDL,
   constraints, indexes, nested savepoints, and reopen cycles. Validate every
-  committed state against a simple reference model.
+  committed state against a simple reference model. The generated transaction
+  test now checks this bounded model after every step and on reopen. It also
+  checks indexed predicates and exact file preservation for failed statements,
+  guarded DDL no-ops, pending scopes, and rollbacks. The default budget is 30
+  histories of up to 35 steps, with configurable larger runs and replay.
 - **Isolation:** record concurrent multiprocess histories and verify
   serializability/linearizability. Cover dirty reads, non-repeatable reads,
   phantoms, lost updates, write skew, uniqueness races, timeouts, and process
