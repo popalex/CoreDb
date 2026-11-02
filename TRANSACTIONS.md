@@ -52,11 +52,25 @@ remaining depth after the operation. A failure raises an exception rather than
 returning `success=False`. Committing or rolling back without an active layer
 raises `InvalidSQLStatementError`.
 
-Choose managed scopes or balanced manual controls for a transaction. Do not
-issue manual `BEGIN`, `COMMIT`, or `ROLLBACK` inside `Database.transaction()`.
-The context manager does not identify which layer a manual operation removed;
-mixing the controls can complete a parent or leave work pending. Nest another
-`with db.transaction():` block when using managed scopes.
+Manual `BEGIN`, `COMMIT`, and `ROLLBACK` inside `Database.transaction()` raise
+the public `TransactionScopeError` before changing any layer. The same guard
+applies to SQL and direct methods. The exception exposes `action` and
+`transaction_depth`. Catching it inside the scope leaves staged work and its
+lock intact; letting it escape rolls back that scope normally.
+
+Use another `with db.transaction():` block to nest managed scopes. A managed
+scope inside an existing manual transaction also works: its success merges
+into the manual parent, which still needs an explicit commit or rollback after
+the managed scope exits. A failed final outer commit releases the managed
+scope's control guard, so manual retry or rollback remains available outside
+the context while the unpublished transaction and lock stay active.
+
+Each context records its own layer identity and depth. If low-level component
+calls replace or add layers unexpectedly, normal exit raises
+`TransactionScopeError` with `action="exit"` instead of committing a different
+layer. Cleanup discards only layers owned by that scope; any remaining layers
+must be resolved explicitly. Direct component mutation remains outside the
+public transaction contract.
 
 ## Atomicity and visibility
 

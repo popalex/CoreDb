@@ -44,6 +44,17 @@ serving the old loaded view. Low-level staging with `save=False`, direct state
 mutation, and locking-disabled access remain outside the isolation guarantee.
 See the [transaction contract](TRANSACTIONS.md) for the full scope and costs.
 
+## Unreleased managed-scope validation
+
+Manual SQL and direct `BEGIN`, `COMMIT`, or `ROLLBACK` controls inside
+`Database.transaction()` now raise the exported `TransactionScopeError` before
+changing state. This enforces a restriction that was already documented as
+unsupported and prevents a context from completing the wrong transaction layer.
+The exception exposes the attempted action and active depth. Nested managed
+contexts, managed scopes inside manual parents, and manual resolution after a
+failed final commit remain supported. Public method signatures and the payload
+format do not change, and no migration is needed.
+
 ## Supported environments
 
 | Component | Support level |

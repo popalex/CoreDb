@@ -106,11 +106,12 @@ and this status does not imply that the project is production-ready.
 | General recovery process exit from ACID Phases 3/5 | Done for process exit | `d92c999` | Automatic/manual restore of missing or corrupt files and open-time recovery exit during corrupt-file preservation, temporary-file creation/copy/sync/validation, replacement, directory-sync return, and acknowledgement; fresh processes verify complete generations, skipped truncated backups, retained artifacts, idempotent recovery, and subsequent writes |
 | Executable transaction specification from ACID Phase 0 | Done for the current contract | `75568fc` | A standalone transaction contract and 46 public API cases cover mixed data/schema commits, unnamed savepoints, statement failures, read-only logical state, primary-key promotion, I/O retry/rollback, uncertain outcomes, and real lock contention without inspecting internal state |
 | Coarse serializable isolation from ACID Phase 2 | Implemented for the public API with locking enabled | `ef337e5`, `806ad82` | One exclusive lease covers refresh, validation, execution, and publication; outer transactions retain it through completion, nested savepoints reuse it, generation fingerprints detect restored revision reuse, and 36 new isolation/lifecycle cases cover concurrent histories, cancellation, fork, failure, and abandonment |
+| Managed transaction scope ownership from ACID Phase 1 | Done | `ccc8786` | Public manual controls inside managed contexts raise `TransactionScopeError` before mutation; identity/depth exit checks protect parent layers, and 35 cases cover nested controls, lock preservation, manual parents, BaseException cleanup, and resolution after failed final commits |
 
-Latest post-remediation verification: **1532 tests passed, 1 platform-specific
-test skipped, with 89.74% line coverage across 5,070 statements, 4,550 covered**.
+Latest post-remediation verification: **1567 tests passed, 1 platform-specific
+test skipped, with 89.76% line coverage across 5,109 statements, 4,586 covered**.
 Ruff passes for `coredb` and `tests`. Wheel and source distribution builds and
-the installed-wheel persistence/isolation smoke test pass. The
+the installed-wheel persistence, isolation, and managed-scope smoke checks pass. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -607,7 +608,7 @@ substitute for any ACID property.
 
 | Property | Current foundation | Work still required before claiming it |
 |---|---|---|
-| Atomicity | Modifying statements build candidate state; outer commits persist before publishing; failures before replacement remain rollbackable; uncertain saves disable the handle | Route every DDL/DML path through one unit of work, define nested/savepoint semantics, and prove failure behavior at every mutation and persistence boundary |
+| Atomicity | Modifying statements build candidate state; outer commits persist before publishing; managed contexts own their layer and reject escaping controls; failures before replacement remain rollbackable; uncertain saves disable the handle | Route every DDL/DML path through one unit of work and prove failure behavior at every mutation and persistence boundary |
 | Consistency | Types, primary keys, UNIQUE/NOT NULL constraints, and rebuilt indexes are validated in several execution paths | Centralize whole-candidate validation, strictly validate/version loaded state, make migrations transactional, and eliminate direct mutable-state escape hatches |
 | Isolation | Public operations refresh under an exclusive lease; outer transactions retain it through completion; nested scopes reuse it; modeled multiprocess histories cover lost updates, write skew, uniqueness races, and predicate stability | Extend OS/filesystem stress and history coverage before the full ACID release claim; direct mutable internals and unlocked access remain outside this guarantee |
 | Durability | Commit fsyncs a same-directory temporary file and atomically replaces the database; POSIX directory-sync failure raises a typed uncertain outcome and disables the handle | Add transaction IDs, broader crash and power-loss testing, and filesystem/OS durability guarantees; Windows still lacks directory sync |
@@ -659,6 +660,13 @@ mutating SQL and direct Python operation:
 
 Nested transactions should initially be documented savepoints, not independent
 durable transactions. Only the outer transaction may publish a commit.
+
+Managed context ownership is enforced in `ccc8786`. Public manual controls are
+rejected before changing a managed scope, and context exit validates the exact
+layer it created. Guard cleanup remains separate from transaction completion,
+so an outer commit failure still permits manual retry or rollback after the
+context exits. This closes the scope-control gap without completing the broader
+unit-of-work and private-state changes above.
 
 ### Phase 2 — enforce serializable isolation
 

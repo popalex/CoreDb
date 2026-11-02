@@ -89,11 +89,11 @@ def test_nested_context_failure_is_an_unnamed_savepoint(db: Database) -> None:
     ]
 
 
-def test_body_failure_unwinds_additional_nested_layers(db: Database) -> None:
+def test_body_failure_unwinds_additional_component_layers(db: Database) -> None:
     with pytest.raises(RuntimeError, match="outer failure"):
         with db.transaction():
             db.execute("INSERT INTO records VALUES (1, 'outer')")
-            db.begin_transaction()
+            db.transactions.begin_transaction()
             db.execute("INSERT INTO records VALUES (2, 'manual inner')")
             raise RuntimeError("outer failure")
 

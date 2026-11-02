@@ -17,7 +17,8 @@ from coredb.config import (
     CoreDbConfig,
     DEFAULT_CONFIG,
 )
-from coredb.exceptions import ActiveTransactionError, InvalidSQLStatementError
+from coredb.exceptions import (ActiveTransactionError, InvalidSQLStatementError,
+                               TransactionScopeError)
 from coredb.executors import DDLExecutor, DMLExecutor, QueryExecutor
 from coredb.indexes import IndexManager
 from coredb.query_cache import QueryPlanCache
@@ -191,6 +192,7 @@ class Database:
         self.storage.load()
         
         self.transactions = TransactionManager(self.storage)
+        self._managed_scopes = []
         self.index_manager = IndexManager(self.storage, self.transactions)
         self.type_system = TypeSystem()
         self.constraint_validator = ConstraintValidator(self.type_system)
@@ -377,10 +379,10 @@ class Database:
                 )
             
             elif isinstance(parsed, BeginTransactionQuery):
-                result = self.transactions.begin_transaction()
+                result = self.begin_transaction()
             
             elif isinstance(parsed, CommitTransactionQuery):
-                result = self.transactions.commit_transaction()
+                result = self.commit_transaction()
             
             elif isinstance(parsed, RollbackTransactionQuery):
                 result = self.rollback_transaction()
@@ -455,14 +457,17 @@ class Database:
     @_database_operation
     def begin_transaction(self) -> TransactionResult:
         """Start a new transaction."""
+        self._assert_manual_control("begin")
         return self.transactions.begin_transaction()
     
     def commit_transaction(self) -> TransactionResult:
         """Commit the current transaction."""
+        self._assert_manual_control("commit")
         return self.transactions.commit_transaction()
     
     def rollback_transaction(self) -> TransactionResult:
         """Rollback the current transaction."""
+        self._assert_manual_control("rollback")
         result = self.transactions.rollback_transaction()
         self.query_cache.clear(reset_stats=False)
         return result
@@ -504,27 +509,59 @@ class Database:
         finally:
             transactions.abandon()
 
+    def _assert_manual_control(self, action: str) -> None:
+        self.transactions.assert_owner()
+        if self._managed_scopes:
+            raise TransactionScopeError(action, self.transactions.transaction_depth())
+
+    @_database_operation
+    def _begin_managed_scope(self):
+        self.transactions.begin_transaction()
+        scope = self.transactions.transaction_stack[-1]
+        try:
+            self._managed_scopes.append(scope)
+        except BaseException:
+            self.transactions.rollback_transaction()
+            raise
+        return scope
+
+    def _rollback_managed_scope(self, scope, starting_depth: int) -> None:
+        stack = self.transactions.transaction_stack
+        if len(stack) > starting_depth and stack[starting_depth] is scope:
+            while self.transactions.transaction_depth() > starting_depth:
+                self.transactions.rollback_transaction()
+        self.query_cache.clear(reset_stats=False)
+
     @contextmanager
     def transaction(self) -> Iterator["Database"]:
-        """Commit on normal exit and roll back this scope on body failure.
+        """Commit this managed layer or roll it back on body failure.
 
-        Failure before file replacement leaves the outer transaction active
-        for retry or rollback. An uncertain outcome after replacement ends the
-        transaction and requires a new handle to inspect persisted state.
-        Nested scopes use the existing unnamed-savepoint semantics.
+        Manual transaction controls are rejected inside managed scopes.
+        Failure before file replacement leaves the outer transaction available
+        for manual retry or rollback after the context exits.
         """
         self.transactions.assert_owner()
         starting_depth = self.transactions.transaction_depth()
-        self.begin_transaction()
+        scope = self._begin_managed_scope()
         try:
-            yield self
-        except BaseException:
-            while self.transactions.transaction_depth() > starting_depth:
-                self.rollback_transaction()
-            raise
-        else:
-            self.commit_transaction()
-    
+            try:
+                yield self
+            except BaseException:
+                self._rollback_managed_scope(scope, starting_depth)
+                raise
+            else:
+                stack = self.transactions.transaction_stack
+                if len(stack) != starting_depth + 1 or stack[starting_depth] is not scope:
+                    error = TransactionScopeError("exit", len(stack))
+                    self._rollback_managed_scope(scope, starting_depth)
+                    raise error
+                self.transactions.commit_transaction()
+        finally:
+            for index in range(len(self._managed_scopes) - 1, -1, -1):
+                if self._managed_scopes[index] is scope:
+                    del self._managed_scopes[index]
+                    break
+
     @_database_operation
     def create_table(
         self,
