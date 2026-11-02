@@ -135,6 +135,22 @@ and Hypothesis artifacts stay under `tmp_path`; the example database is disabled
 See the [Hypothesis stateful testing guide](https://hypothesis.readthedocs.io/en/latest/stateful.html)
 for generation and shrinking behavior.
 
+The [predicate](tests/test_predicate_properties.py) and
+[JOIN](tests/test_join_properties.py) property tests use separate Python models.
+They check literal and bound predicates, SQL and direct selection, disabled and
+warm plan caches, indexed and scanned rows, and every JOIN algorithm. Each
+generated case runs 30 examples by default, plus fixed boundary regressions.
+To raise that budget and replay the run:
+
+```sh
+COREDB_QUERY_EXAMPLES=150 python -m pytest tests/test_predicate_properties.py tests/test_join_properties.py --hypothesis-seed=20261102
+```
+
+These tests also keep Hypothesis artifacts under `tmp_path` with the example
+database disabled. Their printed replay decorator belongs above the inner
+`check()` function. The generated models cover a bounded SQL subset; they do
+not establish compatibility with a full SQL implementation.
+
 Changes to packaging should also build and inspect release artifacts:
 
 ```sh

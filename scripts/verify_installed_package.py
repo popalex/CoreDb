@@ -76,6 +76,20 @@ def main() -> None:
                 raise RuntimeError("Installed-wheel transaction did not exclude reads")
         if reopened.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,), (3,)]:
             raise RuntimeError("Installed-wheel transaction publication failed")
+        database.execute("CREATE INDEX idx_value ON records (value)")
+        database.execute("INSERT INTO records VALUES (?, ?)", (4, "x'y"))
+        if database.select("records", ["id"], where="value='x''y'") != [(4,)]:
+            raise RuntimeError("Installed-wheel direct index predicate parsing failed")
+        if database.execute("SELECT id FROM records WHERE NOT (id BETWEEN NULL AND 2)") != [(3,), (4,)]:
+            raise RuntimeError("Installed-wheel NULL-bound BETWEEN filtering failed")
+        database.execute("CREATE TABLE related (id int, value int)")
+        database.execute("INSERT INTO related VALUES (4, 7)")
+        if database.execute(
+            "SELECT records.value, related.value FROM records "
+            "INNER JOIN related ON records.id=related.id "
+            "WHERE records.value='x''y' AND related.value=7"
+        ) != [("x'y", 7)]:
+            raise RuntimeError("Installed-wheel qualified JOIN filtering failed")
         database.close()
         reopened.close()
 

@@ -55,6 +55,24 @@ contexts, managed scopes inside manual parents, and manual resolution after a
 failed final commit remain supported. Public method signatures and the payload
 format do not change, and no migration is needed.
 
+## Unreleased WHERE consistency fixes
+
+Qualified predicates now read both the value and its type from the named table.
+This changes JOIN results that previously used a same-named column from the
+main table, including filters on NULL-padded outer rows. Qualified single-table
+filters remain supported.
+
+Direct `Database.select(..., where=...)` index lookups now use the shared token
+parser. SQL NULL, booleans, quoted strings, and doubled quotes have the same
+meaning as in SQL execution. Malformed or trailing predicate input is rejected
+instead of being treated as an index key.
+
+`BETWEEN` now combines its inclusive bounds with three-valued AND. A false
+bound determines the result even when the other bound is unknown. For example,
+`NOT (number BETWEEN NULL AND 1)` selects number 2, just like its expanded
+comparison. This also changes matching UPDATE and DELETE operations. Public
+signatures and the payload format stay unchanged; no migration is needed.
+
 ## Supported environments
 
 | Component | Support level |

@@ -448,21 +448,23 @@ class WhereClauseEvaluator:
         column = expr['left']
         value = expr.get('right')
         
-        # Handle table-qualified column names
-        column_name = column.split('.')[-1] if '.' in column else column
-        
-        # Get the actual row value
-        # Try both prefixed and non-prefixed versions
-        prefixed_column = f"{self.table}.{column_name}"
-        if prefixed_column in row:
-            row_value = row[prefixed_column]
-        elif column in row:
-            row_value = row[column]
-        elif column_name in row:
-            row_value = row[column_name]
+        if '.' in column:
+            owner, column_name = column.rsplit('.', 1)
+            if column in row:
+                row_value = row[column]
+            elif owner == self.table and column_name in row:
+                row_value = row[column_name]
+            else:
+                return False
         else:
-            # Column not found
-            return False
+            owner, column_name = self.table, column
+            prefixed_column = f"{owner}.{column_name}"
+            if prefixed_column in row:
+                row_value = row[prefixed_column]
+            elif column_name in row:
+                row_value = row[column_name]
+            else:
+                return False
 
         if op == 'IS NULL':
             return row_value is None
@@ -471,7 +473,7 @@ class WhereClauseEvaluator:
         
         # Get column metadata for type casting
         try:
-            col_metadata = self._get_column_metadata(self.table, column_name)
+            col_metadata = self._get_column_metadata(owner, column_name)
             col_type = col_metadata['type']
         except Exception:
             # If we can't get metadata, proceed without type casting
@@ -699,24 +701,17 @@ class WhereClauseEvaluator:
     
     def _compare_between(self, row_value: Any, low: Any, high: Any, col_type: Optional[str], column_name: str) -> Optional[bool]:
         """Compare if row value is between low and high (inclusive)."""
-        # NULL is not between anything
-        if (
-            row_value is None
-            or self._raw_value(low) is None
-            or self._raw_value(high) is None
-        ):
+        lower = self._compare_equal(row_value, low, col_type, column_name)
+        if lower is not True:
+            lower = self._compare_greater_than(row_value, low, col_type, column_name)
+        upper = self._compare_equal(row_value, high, col_type, column_name)
+        if upper is not True:
+            upper = self._compare_less_than(row_value, high, col_type, column_name)
+        if lower is False or upper is False:
+            return False
+        if lower is None or upper is None:
             return None
-        
-        # Cast and compare
-        if col_type:
-            try:
-                typed_low = self._cast_value(low, col_type, column_name)
-                typed_high = self._cast_value(high, col_type, column_name)
-                return typed_low <= row_value <= typed_high
-            except Exception:
-                pass
-        
-        return self._raw_value(low) <= row_value <= self._raw_value(high)
+        return True
 
     @staticmethod
     def _raw_value(value: Any) -> Any:
