@@ -439,9 +439,14 @@ state. Snapshots do not refresh other handles' writes.
 Explicit inspection copies the visible state. Prefer queries and ordinary
 metadata methods such as `tables()` and `index_names()` when you need only a
 small part of it. Engine execution retains private live views and lazy
-copy-on-write. Raw component attributes and explicit low-level mutation helpers
-remain outside the transaction guarantee. See the
-[compatibility notes](COMPATIBILITY.md#unreleased-detached-state-inspection).
+copy-on-write.
+
+The storage collection attributes `tables`, `indexes`, `index_names`,
+`primary_keys`, and `migration_history` also return detached copies. They are
+getter-only properties; reassignment raises `AttributeError`. Other raw
+component state and explicit low-level mutation helpers remain outside the
+transaction guarantee. See the
+[compatibility notes](COMPATIBILITY.md#unreleased-storage-collection-boundary).
 
 ### Concurrent access
 

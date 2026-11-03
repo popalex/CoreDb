@@ -151,10 +151,10 @@ class DDLExecutor(BaseExecutor):
                         current_txn['modified_index_names'][idx_name] = None
             else:
                 # Remove index names pointing to this table
-                for idx_name, (tbl, _col) in list(self.storage.index_names.items()):
+                for idx_name, (tbl, _col) in list(self.storage._index_names.items()):
                     if tbl == table:
-                        del self.storage.index_names[idx_name]
-                del self.storage.indexes[table]
+                        del self.storage._index_names[idx_name]
+                del self.storage._indexes[table]
         
         # Remove primary key if exists
         if table in current_state.get('primary_keys', {}):
@@ -162,6 +162,6 @@ class DDLExecutor(BaseExecutor):
                 current_txn = self.transactions.transaction_stack[-1]
                 current_txn['modified_primary_keys'][table] = None
             else:
-                del self.storage.primary_keys[table]
+                del self.storage._primary_keys[table]
 
         return DropTableResult(table_name=table)

@@ -98,7 +98,7 @@ def test_unusable_index_candidates_fall_back_to_a_full_scan(
     indexed_db,
     monkeypatch,
 ) -> None:
-    indexed_db.storage.indexes["records"]["category"]["even"] = [999]
+    indexed_db.storage._indexes["records"]["category"]["even"] = [999]
     observed_sizes = _observe_filter_input(indexed_db, monkeypatch)
 
     result = indexed_db.execute(

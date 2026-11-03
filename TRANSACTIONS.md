@@ -19,9 +19,11 @@ detached snapshots. Editing nested rows, schema metadata, or index buckets in a
 snapshot cannot modify the database or a pending transaction. Storage
 inspection shows loaded storage state; transaction and executor inspection show
 the current visible layer. These copies remain usable after their transaction
-ends. They do not refresh other handles' writes. Raw component attributes and
-explicit low-level mutation helpers remain outside this contract. See the
-[inspection compatibility notes](COMPATIBILITY.md#unreleased-detached-state-inspection).
+ends. They do not refresh other handles' writes. The five storage collection
+properties also return detached copies and reject reassignment. Other raw
+component state and explicit low-level mutation helpers remain outside this
+contract. See the
+[inspection compatibility notes](COMPATIBILITY.md#unreleased-storage-collection-boundary).
 
 ## Transaction controls
 

@@ -149,7 +149,7 @@ class TestZeroCopyReads:
     
     def test_select_returns_storage_reference(self, db):
         """SELECT during a transaction should return the SAME object as storage (no copy)."""
-        storage_users = db.storage.tables['users']
+        storage_users = db.storage._tables['users']
         
         db.begin_transaction()
         state = db.transactions._get_current_state()
@@ -238,7 +238,7 @@ class TestZeroCopyReads:
         """Index reads via proxy should return storage references."""
         db.execute("CREATE INDEX idx_name ON users (name)")
         
-        storage_idx = db.storage.indexes.get('users', {}).get('name')
+        storage_idx = db.storage._indexes.get('users', {}).get('name')
         assert storage_idx is not None
         
         db.begin_transaction()
@@ -337,7 +337,7 @@ class TestPerTableCopyOnWrite:
     
     def test_write_creates_independent_copy(self, db):
         """The writable copy must be independent from storage."""
-        storage_users_rows = db.storage.tables['users']['rows']
+        storage_users_rows = db.storage._tables['users']['rows']
         original_count = len(storage_users_rows)
         
         db.begin_transaction()
@@ -373,40 +373,40 @@ class TestCommitRollbackWithLazyCoW:
     
     def test_commit_applies_only_modified_tables(self, db):
         """Commit should apply only modified table data to storage."""
-        original_orders = copy.deepcopy(db.storage.tables['orders']['rows'])
+        original_orders = copy.deepcopy(db.storage._tables['orders']['rows'])
         
         db.begin_transaction()
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         db.commit_transaction()
         
         # Users should be updated
-        assert len(db.storage.tables['users']['rows']) == 4
+        assert len(db.storage._tables['users']['rows']) == 4
         # Orders should be unchanged
-        assert db.storage.tables['orders']['rows'] == original_orders
+        assert db.storage._tables['orders']['rows'] == original_orders
     
     def test_rollback_discards_modifications(self, db):
         """Rollback should discard all modifications, preserving original data."""
-        original_users = copy.deepcopy(db.storage.tables['users']['rows'])
+        original_users = copy.deepcopy(db.storage._tables['users']['rows'])
         
         db.begin_transaction()
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         db.execute("DELETE FROM orders WHERE id = 100")
         db.rollback_transaction()
         
-        assert db.storage.tables['users']['rows'] == original_users
-        assert len(db.storage.tables['orders']['rows']) == 3
+        assert db.storage._tables['users']['rows'] == original_users
+        assert len(db.storage._tables['orders']['rows']) == 3
     
     def test_rollback_does_not_affect_storage_references(self, db):
         """After rollback, storage references should be identical objects."""
-        storage_users_before = db.storage.tables['users']
-        storage_orders_before = db.storage.tables['orders']
+        storage_users_before = db.storage._tables['users']
+        storage_orders_before = db.storage._tables['orders']
         
         db.begin_transaction()
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         db.rollback_transaction()
         
-        assert db.storage.tables['users'] is storage_users_before
-        assert db.storage.tables['orders'] is storage_orders_before
+        assert db.storage._tables['users'] is storage_users_before
+        assert db.storage._tables['orders'] is storage_orders_before
     
     def test_select_after_insert_in_transaction_sees_new_data(self, db):
         """SELECT within same transaction should see uncommitted inserts."""
@@ -590,7 +590,7 @@ class TestDDLWithLazyCoW:
         assert 'products' not in state['tables']
         
         # Storage should still have it
-        assert 'products' in db.storage.tables
+        assert 'products' in db.storage._tables
         
         db.rollback_transaction()
         
@@ -603,7 +603,7 @@ class TestDDLWithLazyCoW:
         db.execute("DROP TABLE products")
         db.commit_transaction()
         
-        assert 'products' not in db.storage.tables
+        assert 'products' not in db.storage._tables
     
     def test_create_table_and_insert_in_transaction(self, db):
         """CREATE TABLE then INSERT in same transaction should work."""
@@ -645,8 +645,8 @@ class TestIndexOperationsLazyCoW:
         """Rolling back CREATE INDEX should remove the newly created index column."""
         # First check what indexes exist before transaction
         indexes_before = set()
-        if 'users' in db.storage.indexes:
-            indexes_before = set(db.storage.indexes['users'].keys())
+        if 'users' in db.storage._indexes:
+            indexes_before = set(db.storage._indexes['users'].keys())
         
         db.begin_transaction()
         db.execute("CREATE INDEX idx_name ON users (name)")
@@ -654,8 +654,8 @@ class TestIndexOperationsLazyCoW:
         
         # After rollback, 'name' should not appear as a new index
         indexes_after = set()
-        if 'users' in db.storage.indexes:
-            indexes_after = set(db.storage.indexes['users'].keys())
+        if 'users' in db.storage._indexes:
+            indexes_after = set(db.storage._indexes['users'].keys())
         
         assert indexes_after == indexes_before, \
             "Rollback should restore indexes to pre-transaction state"
@@ -664,7 +664,7 @@ class TestIndexOperationsLazyCoW:
         """DROP INDEX in transaction should mark index as deleted."""
         # Create index outside transaction
         db.execute("CREATE INDEX idx_name ON users (name)")
-        assert 'name' in db.storage.indexes.get('users', {})
+        assert 'name' in db.storage._indexes.get('users', {})
         
         db.begin_transaction()
         db.drop_index("idx_name")
@@ -675,12 +675,12 @@ class TestIndexOperationsLazyCoW:
             assert 'name' not in state['indexes']['users']
         
         # But storage should still have it
-        assert 'name' in db.storage.indexes.get('users', {})
+        assert 'name' in db.storage._indexes.get('users', {})
         
         db.rollback_transaction()
         
         # After rollback, index should be back
-        assert 'name' in db.storage.indexes.get('users', {})
+        assert 'name' in db.storage._indexes.get('users', {})
     
     def test_index_used_for_select_during_transaction(self, db):
         """Index lookup should work through lazy proxy during transactions."""
@@ -805,12 +805,12 @@ class TestTransactionStackCleanup:
     
     def test_empty_transaction_commit_noop(self, small_db):
         """Committing a transaction with no changes should be a no-op."""
-        original_data = copy.deepcopy(small_db.storage.tables['items']['rows'])
+        original_data = copy.deepcopy(small_db.storage._tables['items']['rows'])
         
         small_db.begin_transaction()
         small_db.commit_transaction()
         
-        assert small_db.storage.tables['items']['rows'] == original_data
+        assert small_db.storage._tables['items']['rows'] == original_data
     
     def test_no_transaction_errors(self, small_db):
         """Commit/rollback without transaction should raise."""
@@ -1014,7 +1014,7 @@ class TestWriteProtectionGuards:
     
     def test_create_primary_key_in_transaction_safe(self, db):
         """create_primary_key should use get_table_for_write, not corrupt storage."""
-        original_rows = copy.deepcopy(db.storage.tables['users']['rows'])
+        original_rows = copy.deepcopy(db.storage._tables['users']['rows'])
         
         db.begin_transaction()
         
@@ -1031,4 +1031,4 @@ class TestWriteProtectionGuards:
         db.rollback_transaction()
         
         # Storage users should be completely untouched
-        assert db.storage.tables['users']['rows'] == original_rows
+        assert db.storage._tables['users']['rows'] == original_rows

@@ -196,21 +196,21 @@ class TransactionManager:
         # Apply modified tables
         for table_name, table_data in txn_state.get('modified_tables', {}).items():
             if table_data.get('__deleted__', False):
-                self.storage.tables.pop(table_name, None)
+                self.storage._tables.pop(table_name, None)
             else:
-                existing_table = self.storage.tables.get(table_name)
+                existing_table = self.storage._tables.get(table_name)
                 if isinstance(existing_table, dict):
                     existing_table.clear()
                     existing_table.update(table_data)
                 else:
-                    self.storage.tables[table_name] = table_data
+                    self.storage._tables[table_name] = table_data
         
         # Apply modified indexes
         for table_name, table_indexes in txn_state.get('modified_indexes', {}).items():
             if not table_indexes:
-                self.storage.indexes.pop(table_name, None)
+                self.storage._indexes.pop(table_name, None)
             else:
-                existing_indexes = self.storage.indexes.setdefault(table_name, {})
+                existing_indexes = self.storage._indexes.setdefault(table_name, {})
                 for column_name in set(existing_indexes) - set(table_indexes):
                     existing_indexes.pop(column_name)
                 for column_name, index_data in table_indexes.items():
@@ -224,24 +224,24 @@ class TransactionManager:
         # Apply modified index names
         for index_name, index_info in txn_state.get('modified_index_names', {}).items():
             if index_info is None:
-                self.storage.index_names.pop(index_name, None)
+                self.storage._index_names.pop(index_name, None)
             else:
-                self.storage.index_names[index_name] = index_info
+                self.storage._index_names[index_name] = index_info
         
         # Apply modified primary keys
         for table_name, pk_column in txn_state.get('modified_primary_keys', {}).items():
             if pk_column is None:
-                self.storage.primary_keys.pop(table_name, None)
+                self.storage._primary_keys.pop(table_name, None)
             else:
-                self.storage.primary_keys[table_name] = pk_column
+                self.storage._primary_keys[table_name] = pk_column
 
     def _build_candidate_storage_state(self, txn_state: dict) -> dict:
         """Return the post-commit state without mutating live storage."""
         candidate = {
-            'tables': dict(self.storage.tables),
-            'indexes': copy.deepcopy(self.storage.indexes),
-            'index_names': dict(self.storage.index_names),
-            'primary_keys': dict(self.storage.primary_keys),
+            'tables': dict(self.storage._tables),
+            'indexes': copy.deepcopy(self.storage._indexes),
+            'index_names': dict(self.storage._index_names),
+            'primary_keys': dict(self.storage._primary_keys),
         }
 
         for table_name, table_data in txn_state.get('modified_tables', {}).items():
@@ -402,8 +402,8 @@ class TransactionManager:
         
         # Build merged view of index_names (small metadata — always merged eagerly)
         index_names_proxy = {}
-        if self.storage.index_names:
-            index_names_proxy.update(self.storage.index_names)
+        if self.storage._index_names:
+            index_names_proxy.update(self.storage._index_names)
         for txn in self.transaction_stack:
             for idx_name, idx_info in txn.get('modified_index_names', {}).items():
                 if idx_info is None:
@@ -413,8 +413,8 @@ class TransactionManager:
         
         # Build merged view of primary_keys (small metadata — always merged eagerly)
         primary_keys_proxy = {}
-        if self.storage.primary_keys:
-            primary_keys_proxy.update(self.storage.primary_keys)
+        if self.storage._primary_keys:
+            primary_keys_proxy.update(self.storage._primary_keys)
         for txn in self.transaction_stack:
             for table_name, pk_col in txn.get('modified_primary_keys', {}).items():
                 if pk_col is None:
@@ -451,9 +451,9 @@ class TransactionManager:
         self.assert_usable()
         if not self.transaction_stack:
             # Not in transaction — return storage table directly
-            if table_name not in self.storage.tables:
+            if table_name not in self.storage._tables:
                 raise InvalidSQLStatementError(f"Table {table_name} does not exist")
-            return self.storage.tables[table_name]
+            return self.storage._tables[table_name]
         
         current_txn = self.transaction_stack[-1]
         txn_index = len(self.transaction_stack) - 1
@@ -489,9 +489,9 @@ class TransactionManager:
         """
         self.assert_usable()
         if not self.transaction_stack:
-            if table_name not in self.storage.indexes:
-                self.storage.indexes[table_name] = {}
-            return self.storage.indexes[table_name]
+            if table_name not in self.storage._indexes:
+                self.storage._indexes[table_name] = {}
+            return self.storage._indexes[table_name]
         
         current_txn = self.transaction_stack[-1]
         txn_index = len(self.transaction_stack) - 1
@@ -536,7 +536,7 @@ class TransactionManager:
                 return txn['modified_tables'][table_name]
         
         # Fall through to storage
-        return self.storage.tables.get(table_name)
+        return self.storage._tables.get(table_name)
     
     def _find_indexes_in_parents(self, table_name: str, txn_index: int) -> Optional[dict]:
         """
@@ -555,7 +555,7 @@ class TransactionManager:
             if table_name in txn['modified_indexes']:
                 return txn['modified_indexes'][table_name]
         
-        return self.storage.indexes.get(table_name)
+        return self.storage._indexes.get(table_name)
     
     def is_in_transaction(self) -> bool:
         """
@@ -589,7 +589,7 @@ class TransactionManager:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_tables'][table_name] = table_schema
         else:
-            self.storage.tables[table_name] = table_schema
+            self.storage._tables[table_name] = table_schema
     
     def remove_table(self, table_name: str):
         """
@@ -603,8 +603,8 @@ class TransactionManager:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_tables'][table_name] = {'__deleted__': True}
         else:
-            if table_name in self.storage.tables:
-                del self.storage.tables[table_name]
+            if table_name in self.storage._tables:
+                del self.storage._tables[table_name]
     
     def add_index_to_table(self, table_name: str, column_name: str, index_data: dict):
         """
@@ -628,9 +628,9 @@ class TransactionManager:
                     current_txn['modified_indexes'][table_name] = {}
             current_txn['modified_indexes'][table_name][column_name] = index_data
         else:
-            if table_name not in self.storage.indexes:
-                self.storage.indexes[table_name] = {}
-            self.storage.indexes[table_name][column_name] = index_data
+            if table_name not in self.storage._indexes:
+                self.storage._indexes[table_name] = {}
+            self.storage._indexes[table_name][column_name] = index_data
     
     def add_index_name(self, index_name: str, table_name: str, column_name: str):
         """
@@ -646,7 +646,7 @@ class TransactionManager:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_index_names'][index_name] = (table_name, column_name)
         else:
-            self.storage.index_names[index_name] = (table_name, column_name)
+            self.storage._index_names[index_name] = (table_name, column_name)
     
     def add_primary_key(self, table_name: str, column_name: str):
         """
@@ -661,4 +661,4 @@ class TransactionManager:
             current_txn = self.transaction_stack[-1]
             current_txn['modified_primary_keys'][table_name] = column_name
         else:
-            self.storage.primary_keys[table_name] = column_name
+            self.storage._primary_keys[table_name] = column_name

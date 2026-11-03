@@ -296,10 +296,10 @@ class IndexManager:
         else:
             # Not in transaction — modify storage directly
             if physical_index_exists and not remaining_aliases:
-                del self.storage.indexes[table_name][column_name]
-                if not self.storage.indexes[table_name]:
-                    del self.storage.indexes[table_name]
-            del self.storage.index_names[index_name]
+                del self.storage._indexes[table_name][column_name]
+                if not self.storage._indexes[table_name]:
+                    del self.storage._indexes[table_name]
+            del self.storage._index_names[index_name]
         
         return DropIndexResult(index_name=index_name)
 

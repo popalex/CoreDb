@@ -106,7 +106,7 @@ def test_legacy_duplicate_aliases_drop_safely_across_reopen(tmp_path) -> None:
     original.execute("CREATE TABLE records (id int, note str)")
     original.execute("INSERT INTO records VALUES (1, 'one')")
     original.execute("CREATE INDEX first_note ON records (note)")
-    original.storage.index_names["legacy_note"] = ("records", "note")
+    original.storage._index_names["legacy_note"] = ("records", "note")
     original.storage.save()
 
     reopened = Database(str(path), enable_backups=False)
@@ -134,7 +134,7 @@ def test_legacy_duplicate_aliases_drop_safely_across_reopen(tmp_path) -> None:
 def test_legacy_alias_drop_obeys_transaction_rollback_and_commit(
     db: Database,
 ) -> None:
-    db.storage.index_names["legacy_note"] = ("records", "note")
+    db.storage._index_names["legacy_note"] = ("records", "note")
 
     db.begin_transaction()
     db.drop_index("first_note")
@@ -154,8 +154,8 @@ def test_legacy_alias_drop_obeys_transaction_rollback_and_commit(
 
 
 def test_drop_repairs_a_dangling_legacy_catalog_name(db: Database) -> None:
-    del db.storage.indexes["records"]["note"]
-    del db.storage.indexes["records"]
+    del db.storage._indexes["records"]["note"]
+    del db.storage._indexes["records"]
 
     db.drop_index("first_note")
 
