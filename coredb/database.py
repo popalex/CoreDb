@@ -196,7 +196,7 @@ class Database:
         self.index_manager = IndexManager(self.storage, self.transactions)
         self.type_system = TypeSystem()
         self.constraint_validator = ConstraintValidator(self.type_system)
-        self.schema_validator = SchemaValidator(self.transactions.get_current_state)
+        self.schema_validator = SchemaValidator(self.transactions._get_current_state)
         
         # SQL Parser
         self.parser = SQLParser()
