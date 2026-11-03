@@ -93,7 +93,7 @@ class QueryExecutor(BaseExecutor):
         logger.debug(f"Selecting columns {columns} from table {table} "
                     f"(plan={'provided' if plan else 'none'})")
 
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")

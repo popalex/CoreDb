@@ -8,6 +8,7 @@ Includes checksum verification and automatic backup/recovery.
 
 from datetime import datetime, timezone
 from contextlib import contextmanager
+import copy
 import hashlib
 import logging
 import os
@@ -422,7 +423,7 @@ class StorageEngine:
                 logger.warning("Backup retention cleanup failed: %s", e)
         
         # Serialize to MessagePack
-        source = state if state is not None else self.get_state()
+        source = state if state is not None else self._get_state()
         data = {
             PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
             SCHEMA_VERSION_FIELD: self.schema_version,
@@ -553,7 +554,7 @@ class StorageEngine:
             )
             try:
                 migration_state = {
-                    **self.get_state(),
+                    **self._get_state(),
                     "migration_history": migration_history,
                 }
                 self._save_to_file(migration_state, create_backup=False)
@@ -610,6 +611,10 @@ class StorageEngine:
             os.close(directory_fd)
 
     def get_state(self) -> dict:
+        """Return a detached snapshot of loaded storage state."""
+        return copy.deepcopy(self._get_state())
+
+    def _get_state(self) -> dict:
         """
         Get current database state as a dictionary.
         

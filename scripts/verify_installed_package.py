@@ -76,6 +76,15 @@ def main() -> None:
                 raise RuntimeError("Installed-wheel transaction did not exclude reads")
         if reopened.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,), (3,)]:
             raise RuntimeError("Installed-wheel transaction publication failed")
+        snapshot = database.storage.get_state()
+        snapshot["tables"]["records"]["rows"][0]["value"] = "snapshot-only"
+        if database.execute("SELECT value FROM records WHERE id=1") != [("installed wheel",)]:
+            raise RuntimeError("Installed-wheel storage inspection leaked live rows")
+        with database.transaction():
+            retained = database.transactions.get_current_state()
+        retained["tables"]["records"]["rows"].clear()
+        if database.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,), (3,)]:
+            raise RuntimeError("Installed-wheel transaction inspection leaked live rows")
         database.execute("CREATE INDEX idx_value ON records (value)")
         database.execute("INSERT INTO records VALUES (?, ?)", (4, "x'y"))
         if database.select("records", ["id"], where="value='x''y'") != [(4,)]:

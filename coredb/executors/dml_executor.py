@@ -95,7 +95,7 @@ class DMLExecutor(BaseExecutor):
         with self.transactions.statement_transaction():
             for value in values:
                 self._insert_row(table, columns, value, save=False)
-            self.constraint_validator.validate_table(table, self.get_current_state())
+            self.constraint_validator.validate_table(table, self._get_current_state())
         
         return InsertResult(rows_affected=len(values))
     
@@ -109,7 +109,7 @@ class DMLExecutor(BaseExecutor):
             return self._insert_row(table, columns, row_values, save=False)
         with self.transactions.statement_transaction():
             self._insert_row(table, columns, row_values, save=False)
-            self.constraint_validator.validate_table(table, self.get_current_state())
+            self.constraint_validator.validate_table(table, self._get_current_state())
 
     def _insert_row(self, table: str, columns: List = None,
                     values: Optional[List] = None, save: bool = True):
@@ -123,7 +123,7 @@ class DMLExecutor(BaseExecutor):
             save: Whether to persist changes to disk
         """
         values = [] if values is None else values
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
@@ -235,7 +235,7 @@ class DMLExecutor(BaseExecutor):
         if self.log_values:
             logger.debug("Update values: %s", set_clause)
         
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
@@ -356,7 +356,7 @@ class DMLExecutor(BaseExecutor):
                         new_row_index,
                     )
 
-        self.constraint_validator.validate_table(table, self.get_current_state())
+        self.constraint_validator.validate_table(table, self._get_current_state())
         
         return UpdateResult(rows_affected=rows_actually_changed, rows_matched=len(target_rows))
     
@@ -387,7 +387,7 @@ class DMLExecutor(BaseExecutor):
             sql_fingerprint(where_clause or ""),
         )
 
-        current_state = self.get_current_state()
+        current_state = self._get_current_state()
 
         if table not in current_state['tables']:
             raise InvalidSQLStatementError(f"Table {table} does not exist")
