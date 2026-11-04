@@ -3,4 +3,4 @@ hypothesis==6.170.14
 pytest==9.1.1
 pytest-xdist==3.8.0
 ruff==0.17.2
-msgpack==1.2.3
+msgpack==1.2.4
