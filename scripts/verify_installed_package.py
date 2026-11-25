@@ -85,6 +85,16 @@ def main() -> None:
         retained["tables"]["records"]["rows"].clear()
         if database.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,), (3,)]:
             raise RuntimeError("Installed-wheel transaction inspection leaked live rows")
+        collection = database.storage.tables
+        collection["records"]["rows"].clear()
+        if database.execute("SELECT id FROM records ORDER BY id") != [(1,), (2,), (3,)]:
+            raise RuntimeError("Installed-wheel collection property leaked live rows")
+        try:
+            database.storage.tables = {}
+        except AttributeError:
+            pass
+        else:
+            raise RuntimeError("Installed-wheel collection property allowed assignment")
         database.execute("CREATE INDEX idx_value ON records (value)")
         database.execute("INSERT INTO records VALUES (?, ?)", (4, "x'y"))
         if database.select("records", ["id"], where="value='x''y'") != [(4,)]:

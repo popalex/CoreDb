@@ -121,7 +121,7 @@ class LazyTablesDict(dict):
     def _all_table_names(self) -> set:
         """Get all visible table names (merging all layers)."""
         # Start with storage tables
-        names = set(self._txn_manager.storage.tables.keys())
+        names = set(self._txn_manager.storage._tables.keys())
         
         # Apply each transaction layer up to and including this one
         for i in range(self._txn_index + 1):
@@ -216,8 +216,8 @@ class LazyIndexesDict(dict):
     
     def _all_index_table_names(self) -> set:
         names = set()
-        if self._txn_manager.storage.indexes:
-            names.update(self._txn_manager.storage.indexes.keys())
+        if self._txn_manager.storage._indexes:
+            names.update(self._txn_manager.storage._indexes.keys())
         
         for i in range(self._txn_index + 1):
             layer = self._txn_manager.transaction_stack[i]
