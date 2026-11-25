@@ -111,17 +111,19 @@ and this status does not imply that the project is production-ready.
 | Differential query properties from section 15 | Done for a bounded SQL subset | `1e7e5b4` | Independent predicate and JOIN models compare literal/bound SQL, direct selection, caches, indexes, NULLs, duplicates, and six JOIN variants; generated failures led to qualified value/type ownership, tokenized direct index keys, and three-valued BETWEEN fixes with persisted UPDATE/DELETE regressions |
 | Detached inspection from section 4 and ACID Phase 1 | Done for inspection getters | `ae42f6f` | Storage, transaction, and executor getters return detached plain snapshots; 26 cases cover nested data/schema/index/catalog edits, migration history, transaction visibility, retained lifetime, no COW entries, and private live execution paths; raw attributes and explicit low-level mutators remain outside the guarantee |
 | Storage collection boundary from section 4 and ACID Phase 1 | Done for five collection attributes | `35f6b79`, `44e9168` | Owner-checked getter-only collection copies isolate nested edits; set_state copies caller input before adoption; schema validation uses the private live callback; 28 new cases cover aliasing, assignment, ownership, uncertain outcomes, copy failures, and internal paths |
+| Transaction stack boundary from section 4 and ACID Phase 1 | Done for stack inspection | `33633af` | Getter-only detached frame lists isolate inspection edits from pending data, scope ownership, and exclusion; private stack access preserves lazy reads, managed identity, retry/failure cleanup, and finalization; 20 cases cover nested edits, retained snapshots, copy failures, guards, lifecycle, and lock retention |
 
-Latest post-remediation verification: **1639 tests passed, 1 platform-specific
-test skipped, with 91.47% line coverage across 5,136 statements, 4,698 covered**.
+Latest post-remediation verification: **1659 tests passed, 1 platform-specific
+test skipped, with 91.48% line coverage across 5,140 statements, 4,702 covered**.
 Ruff passes for `coredb`, `tests`, and `scripts`. Wheel and source distribution
 builds and the installed-wheel persistence, isolation, managed-scope, query,
-snapshot, and storage-property smoke checks pass. The focused two-worker
-boundary/lazy-COW/locking/transaction-model/artifact run passes 126 cases with
-one platform skip. Restoring live-alias properties in a separate process makes
-all five selected edit-isolation cases fail as expected. Astra review found no
-findings and independently passed 138 focused tests plus legacy migration,
-save, and reopen with public collection getters disabled. The
+snapshot, storage-property, and stack smoke checks pass. The focused two-worker
+stack/managed-scope/lazy-COW/lifecycle/transaction-model/artifact run passes 136
+cases. Restoring live-alias stack inspection in a separate process makes five
+selected edit-isolation cases fail as expected. Astra review found no remaining
+findings and independently passed all 20 new cases plus nested scope, peer
+exclusion, and fork ownership probes. Sync-failure fixtures now verify the
+intended OSError instead of an accidental callback TypeError. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -375,9 +377,10 @@ There is no domain/business layer, caching service, background-job subsystem, or
 ## 4. Public API and abstraction design
 
 - **Medium, remaining:** Inspection getters and the five storage collection
-  properties now return detached snapshots in `ae42f6f` and `44e9168`.
-  Transaction stacks, scalar metadata, component replacement, and explicit
-  low-level mutation helpers still expose ways around normal operation paths.
+  properties now return detached snapshots in `ae42f6f` and `44e9168`;
+  transaction stack inspection is detached in `33633af`. Scalar metadata,
+  component replacement, and explicit low-level mutation helpers still expose
+  ways around normal operation paths.
   Further component privatization and a narrow administrative API remain open.
 - **Medium:** SQL and direct APIs behave differently. Direct `create_table()`/`create_index()` do not consistently invalidate plans; `insert_row()` returns `None`, while `insert()` returns `InsertResult`; several direct methods have weak `List`/`Dict` types.
 - **Medium:** `Database.execute()` returns `Any`, making compatibility and static checking difficult. Use overloads where practical or a documented result union.
@@ -695,8 +698,10 @@ scope. Engine execution uses private live accessors to preserve lazy reads and
 copy-on-write. The five storage collections also use detached getter-only
 properties in `44e9168`, and `set_state()` owns a copy of supplied collections.
 The schema validator callback uses private live access in `35f6b79` to avoid
-unnecessary inspection copies. Other raw component state, explicit low-level
-mutators, and unit-of-work consolidation remain open.
+unnecessary inspection copies. Transaction stack inspection is detached in
+`33633af`, with private stack access for scope identity, lazy views, and
+abandonment. Other raw component state, explicit low-level mutators, and
+unit-of-work consolidation remain open.
 
 ### Phase 2 — enforce serializable isolation
 
