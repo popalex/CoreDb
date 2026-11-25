@@ -169,12 +169,14 @@ def test_collection_reads_reject_cross_thread_access_before_returning_data(db, n
 
 
 def _make_uncertain(db, monkeypatch):
-    def fail_sync():
+    def fail_sync(directory):
         raise OSError("directory sync failed")
 
     monkeypatch.setattr(db.storage, "_fsync_directory", fail_sync)
-    with pytest.raises(IndeterminateCommitError):
+    with pytest.raises(IndeterminateCommitError) as caught:
         db.execute("INSERT INTO records VALUES (3, 'c', 7)")
+    assert isinstance(caught.value.__cause__, OSError)
+    assert str(caught.value.__cause__) == "directory sync failed"
 
 
 @pytest.mark.parametrize("name", COLLECTIONS)
