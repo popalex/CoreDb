@@ -448,6 +448,14 @@ component state and explicit low-level mutation helpers remain outside the
 transaction guarantee. See the
 [compatibility notes](COMPATIBILITY.md#unreleased-storage-collection-boundary).
 
+`db.transactions.transaction_stack` returns a detached list of pending
+savepoint frames. Editing it cannot change transaction depth, pending data, or
+the held lock. The property rejects reassignment. Use
+`db.transactions.transaction_depth()` or `db.transactions.is_in_transaction()`
+for lifecycle checks, and `db.transactions.get_current_state()` for the merged
+visible state. See the
+[stack compatibility notes](COMPATIBILITY.md#unreleased-transaction-stack-inspection).
+
 ### Concurrent access
 
 Public database operations acquire an exclusive file lock and refresh the latest

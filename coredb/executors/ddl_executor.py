@@ -142,7 +142,7 @@ class DDLExecutor(BaseExecutor):
         # Remove associated indexes and their names
         if table in current_state['indexes']:
             if self.transactions.is_in_transaction():
-                current_txn = self.transactions.transaction_stack[-1]
+                current_txn = self.transactions._transaction_stack[-1]
                 # Mark indexes as deleted
                 current_txn['modified_indexes'][table] = {}
                 # Mark associated index names as deleted
@@ -159,7 +159,7 @@ class DDLExecutor(BaseExecutor):
         # Remove primary key if exists
         if table in current_state.get('primary_keys', {}):
             if self.transactions.is_in_transaction():
-                current_txn = self.transactions.transaction_stack[-1]
+                current_txn = self.transactions._transaction_stack[-1]
                 current_txn['modified_primary_keys'][table] = None
             else:
                 del self.storage._primary_keys[table]
