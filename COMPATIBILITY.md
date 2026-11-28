@@ -146,6 +146,33 @@ Other component state and explicit low-level mutation helpers remain outside
 the transaction guarantee. SQL transaction APIs and the payload format stay
 unchanged, with no migration needed.
 
+## Unreleased storage metadata boundary
+
+`StorageEngine.revision` and `schema_version` are now getter-only integer
+properties. Assignment and deletion raise `AttributeError`, and reads require
+the owning thread and process. Engine publication, migration, and transaction
+cleanup use private metadata fields.
+
+The owning context can still read these diagnostics after an uncertain commit.
+They describe loaded memory without refreshing the file. A directory-sync
+failure can leave the previous revision loaded. A later publication or lock
+release failure can leave the incremented revision. Use the exception's
+previous and attempted revisions and reopen to inspect persisted state before
+deciding how to proceed.
+
+`set_state()` validates the effective revision and schema version before
+adopting any copied state. Revisions require an exact nonnegative integer.
+Schema versions pass the existing compatibility gate. Malformed metadata raises
+`CorruptionError`, and an unsupported future schema raises
+`UnsupportedDatabaseSchemaVersionError`. These failures preserve all loaded
+fields and file bytes. Omitted metadata retains its loaded value. The helper
+remains low-level staging without full candidate validation or persistence.
+
+This changes provisional scalar assignment, cross-context reads, and invalid
+staging behavior. SQL APIs and the payload format stay unchanged. No migration
+is needed. Component replacement and explicit low-level mutation helpers remain
+outside the transaction guarantee.
+
 ## Supported environments
 
 | Component | Support level |

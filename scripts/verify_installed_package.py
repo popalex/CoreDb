@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 import coredb
 from coredb import Database, DatabaseLockError, TransactionScopeError
+from coredb.exceptions import CorruptionError
 
 
 def main() -> None:
@@ -42,6 +43,26 @@ def main() -> None:
     with TemporaryDirectory() as directory:
         database_path = Path(directory) / "installed-wheel.db"
         database = Database(str(database_path), enable_backups=False, lock_timeout=0)
+        for name in ("revision", "schema_version"):
+            value = getattr(database.storage, name)
+            if type(value) is not int:
+                raise RuntimeError("Installed-wheel metadata is not an integer")
+            try:
+                setattr(database.storage, name, value)
+            except AttributeError:
+                pass
+            else:
+                raise RuntimeError("Installed-wheel metadata allowed assignment")
+        original = database.storage.get_state()
+        invalid = {**original, "tables": {"unexpected": {}}, "revision": -1}
+        try:
+            database.storage.set_state(invalid)
+        except CorruptionError:
+            pass
+        else:
+            raise RuntimeError("Installed-wheel staging accepted invalid revision")
+        if database.storage.get_state() != original:
+            raise RuntimeError("Installed-wheel staging adopted state before validation")
         database.execute(
             "CREATE TABLE records (id int PRIMARY KEY, value str)"
         )
