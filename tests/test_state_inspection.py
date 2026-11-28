@@ -53,7 +53,7 @@ def db(tmp_path):
         database.execute("CREATE INDEX idx_required ON records (required)")
         database.execute("INSERT INTO records VALUES (1, 'a', 'yes'), (2, 'b', 'no')")
     yield database
-    while database.transactions.transaction_stack:
+    while database.transactions.is_in_transaction():
         database.rollback_transaction()
     database.close()
 
@@ -194,7 +194,7 @@ def test_inspection_does_not_materialize_copy_on_write_entries(db):
     before = path.read_bytes()
     for getter in GETTERS:
         _assert_plain_tree(_inspect(db, getter))
-    for layer in db.transactions.transaction_stack:
+    for layer in db.transactions._transaction_stack:
         assert layer["modified_tables"] == {}
         assert layer["modified_indexes"] == {}
     assert path.read_bytes() == before

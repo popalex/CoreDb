@@ -110,16 +110,20 @@ and this status does not imply that the project is production-ready.
 | Generated consistency histories from ACID Phase 5 | Done for a bounded single-handle model | `54496df` | Hypothesis mixes CRUD, DDL, constraints, indexes, manual/managed savepoints, and reopen cycles against an independent catalog/row model; public metadata, indexed predicates, and exact committed-file preservation are checked after generated operations |
 | Differential query properties from section 15 | Done for a bounded SQL subset | `1e7e5b4` | Independent predicate and JOIN models compare literal/bound SQL, direct selection, caches, indexes, NULLs, duplicates, and six JOIN variants; generated failures led to qualified value/type ownership, tokenized direct index keys, and three-valued BETWEEN fixes with persisted UPDATE/DELETE regressions |
 | Detached inspection from section 4 and ACID Phase 1 | Done for inspection getters | `ae42f6f` | Storage, transaction, and executor getters return detached plain snapshots; 26 cases cover nested data/schema/index/catalog edits, migration history, transaction visibility, retained lifetime, no COW entries, and private live execution paths; raw attributes and explicit low-level mutators remain outside the guarantee |
+| Storage collection boundary from section 4 and ACID Phase 1 | Done for five collection attributes | `35f6b79`, `44e9168` | Owner-checked getter-only collection copies isolate nested edits; set_state copies caller input before adoption; schema validation uses the private live callback; 28 new cases cover aliasing, assignment, ownership, uncertain outcomes, copy failures, and internal paths |
+| Transaction stack boundary from section 4 and ACID Phase 1 | Done for stack inspection | `33633af` | Getter-only detached frame lists isolate inspection edits from pending data, scope ownership, and exclusion; private stack access preserves lazy reads, managed identity, retry/failure cleanup, and finalization; 20 cases cover nested edits, retained snapshots, copy failures, guards, lifecycle, and lock retention |
 
-Latest post-remediation verification: **1611 tests passed, 1 platform-specific
-test skipped, with 91.44% line coverage across 5,115 statements, 4,677 covered**.
+Latest post-remediation verification: **1659 tests passed, 1 platform-specific
+test skipped, with 91.48% line coverage across 5,140 statements, 4,702 covered**.
 Ruff passes for `coredb`, `tests`, and `scripts`. Wheel and source distribution
 builds and the installed-wheel persistence, isolation, managed-scope, query,
-and snapshot smoke checks pass. The focused two-worker snapshot/lazy-COW/
-transaction-model/artifact run passes 94 cases. Restoring the old live-alias
-getters in a separate process makes all 10 selected mutation-isolation cases
-fail as expected. Astra review found no actionable findings and independently
-passed 140 focused tests. The
+snapshot, storage-property, and stack smoke checks pass. The focused two-worker
+stack/managed-scope/lazy-COW/lifecycle/transaction-model/artifact run passes 136
+cases. Restoring live-alias stack inspection in a separate process makes five
+selected edit-isolation cases fail as expected. Astra review found no remaining
+findings and independently passed all 20 new cases plus nested scope, peer
+exclusion, and fork ownership probes. Sync-failure fixtures now verify the
+intended OSError instead of an accidental callback TypeError. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -372,11 +376,12 @@ There is no domain/business layer, caching service, background-job subsystem, or
 
 ## 4. Public API and abstraction design
 
-- **Medium, remaining:** Inspection getters now return detached snapshots in
-  `ae42f6f`. Raw `db.storage`/`db.transactions` attributes and explicit low-level
-  mutation helpers can still bypass constraints, transaction ownership, cache
-  invalidation, and persistence. Component privatization and a narrow
-  administrative API remain open.
+- **Medium, remaining:** Inspection getters and the five storage collection
+  properties now return detached snapshots in `ae42f6f` and `44e9168`;
+  transaction stack inspection is detached in `33633af`. Scalar metadata,
+  component replacement, and explicit low-level mutation helpers still expose
+  ways around normal operation paths.
+  Further component privatization and a narrow administrative API remain open.
 - **Medium:** SQL and direct APIs behave differently. Direct `create_table()`/`create_index()` do not consistently invalidate plans; `insert_row()` returns `None`, while `insert()` returns `InsertResult`; several direct methods have weak `List`/`Dict` types.
 - **Medium:** `Database.execute()` returns `Any`, making compatibility and static checking difficult. Use overloads where practical or a documented result union.
 - **Low, confirmed:** `insert_row(..., values=[])` uses a mutable default in both `coredb/database.py:383` and `coredb/executors/dml_executor.py:101`. Change it to `None`.
@@ -690,8 +695,13 @@ Public inspection is detached in `ae42f6f`. Storage, transaction, and executor
 getters copy their visible state into plain dictionaries, so editing inspection
 results cannot mutate live state or retain a lazy proxy tied to a completed
 scope. Engine execution uses private live accessors to preserve lazy reads and
-copy-on-write. This closes getter aliasing; raw component attributes, explicit
-low-level mutators, and unit-of-work consolidation remain open.
+copy-on-write. The five storage collections also use detached getter-only
+properties in `44e9168`, and `set_state()` owns a copy of supplied collections.
+The schema validator callback uses private live access in `35f6b79` to avoid
+unnecessary inspection copies. Transaction stack inspection is detached in
+`33633af`, with private stack access for scope identity, lazy views, and
+abandonment. Other raw component state, explicit low-level mutators, and
+unit-of-work consolidation remain open.
 
 ### Phase 2 — enforce serializable isolation
 
