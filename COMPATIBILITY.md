@@ -97,6 +97,55 @@ mutation helpers remain provisional and outside the transaction guarantee.
 Public SQL behavior and the payload format stay unchanged; no migration is
 needed.
 
+## Unreleased storage collection boundary
+
+`StorageEngine.tables`, `indexes`, `index_names`, `primary_keys`, and
+`migration_history` now expose detached collection copies through getter-only
+properties. Nested edits affect only the returned copy. Assigning or deleting
+one of these attributes raises `AttributeError`. Reads now enforce the storage
+handle's ownership and uncertain-outcome checks before returning data.
+
+These properties describe loaded storage state, including its committed base
+while an ordinary transaction is pending. Retained collections do not follow
+later writes. Each read copies that collection, without refreshing the file or
+adding a locking guarantee. Normal engine execution uses private live fields;
+schema validation also binds the private state getter rather than copying an
+inspection snapshot on every query.
+
+The explicit low-level `set_state()` helper now copies supplied state before
+adoption, so later edits to the input cannot alter loaded storage. It remains
+an unsupported staging helper for application writes: it neither validates a
+complete candidate nor persists or provides Database transaction semantics.
+Use ordinary Database operations for application changes.
+
+This changes low-level aliasing, assignment, and cross-context reads. Other raw
+component state and explicit mutation helpers remain provisional. SQL APIs and
+the payload format stay unchanged, and no migration is needed.
+
+## Unreleased transaction stack inspection
+
+`TransactionManager.transaction_stack` now returns a detached plain list of
+savepoint frames through a getter-only property. Editing the list, its frames,
+or nested pending data and metadata changes only that copy. Assignment and
+deletion raise `AttributeError`. Reads check handle ownership and reject an
+uncertain storage generation before copying.
+
+Frames describe pending modifications at the instant of inspection. Use
+`get_current_state()` for the merged visible database state. Retained frame
+snapshots remain usable after commit, rollback, or close and do not follow later
+changes. Inspection does not start or finish a scope, release its lock, or
+refresh another handle's writes.
+
+Engine control, lazy views, managed scope identity checks, and abandonment use
+the private stack. Ordinary BEGIN and reads retain lazy copy-on-write behavior.
+Use `transaction_depth()` or `is_in_transaction()` for lifecycle checks. Their
+ownership checks and availability after an uncertain commit are unchanged.
+
+This changes provisional stack aliasing, assignment, and cross-context access.
+Other component state and explicit low-level mutation helpers remain outside
+the transaction guarantee. SQL transaction APIs and the payload format stay
+unchanged, with no migration needed.
+
 ## Supported environments
 
 | Component | Support level |

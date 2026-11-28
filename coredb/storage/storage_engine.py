@@ -110,11 +110,11 @@ class StorageEngine:
         self._observed_fingerprint = None
         
         # Initialize state
-        self.tables = {}
-        self.indexes = {}
-        self.index_names = {}
-        self.primary_keys = {}
-        self.migration_history = []
+        self._tables = {}
+        self._indexes = {}
+        self._index_names = {}
+        self._primary_keys = {}
+        self._migration_history = []
         self.schema_version = CURRENT_SCHEMA_VERSION
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
@@ -269,11 +269,11 @@ class StorageEngine:
     
     def _initialize_empty_state(self):
         """Initialize empty database state."""
-        self.tables = {}
-        self.indexes = {}
-        self.index_names = {}
-        self.primary_keys = {}
-        self.migration_history = []
+        self._tables = {}
+        self._indexes = {}
+        self._index_names = {}
+        self._primary_keys = {}
+        self._migration_history = []
         self.schema_version = CURRENT_SCHEMA_VERSION
         self.revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
@@ -342,13 +342,13 @@ class StorageEngine:
                 self.filename,
                 max_total_rows=self.max_total_rows,
             )
-            self.tables = state.get('tables', {})
-            self.index_names = state.get('index_names', {})
-            self.primary_keys = state.get('primary_keys', {})
-            self.migration_history = state['migration_history']
+            self._tables = state.get('tables', {})
+            self._index_names = state.get('index_names', {})
+            self._primary_keys = state.get('primary_keys', {})
+            self._migration_history = state['migration_history']
             self.schema_version = state[SCHEMA_VERSION_FIELD]
             self.revision = self._validate_revision(state.get('revision', 0))
-            self.indexes = self._rebuild_indexes(state.get('indexes', {}))
+            self._indexes = self._rebuild_indexes(state.get('indexes', {}))
             self._loaded_payload_version = loaded_version
             self._loaded_fingerprint = hashlib.sha256(file_content).digest()
             logger.debug(f"Database loaded from {self.filename}")
@@ -436,7 +436,7 @@ class StorageEngine:
             'index_names': source.get('index_names', {}),
             'primary_keys': source.get('primary_keys', {}),
             'migration_history': source.get(
-                'migration_history', self.migration_history
+                'migration_history', self._migration_history
             ),
             'revision': next_revision,
         }
@@ -525,7 +525,7 @@ class StorageEngine:
             with open(backup, "rb") as backup_file:
                 rollback_sha256 = hashlib.sha256(backup_file.read()).hexdigest()
             migration_history = [
-                *self.migration_history,
+                *self._migration_history,
                 {
                     "migration_id": uuid.uuid4().hex,
                     "source_version": persisted_version,
@@ -540,10 +540,10 @@ class StorageEngine:
             expected = {
                 PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
                 SCHEMA_VERSION_FIELD: CURRENT_SCHEMA_VERSION,
-                "tables": self.tables,
+                "tables": self._tables,
                 "indexes": {},
-                "index_names": self.index_names,
-                "primary_keys": self.primary_keys,
+                "index_names": self._index_names,
+                "primary_keys": self._primary_keys,
                 "migration_history": migration_history,
                 "revision": original_revision + 1,
             }
@@ -564,7 +564,7 @@ class StorageEngine:
                         "Migrated database did not reopen with the expected state",
                         file_path=self.filename,
                     )
-                self.migration_history = migration_history
+                self._migration_history = migration_history
             except IndeterminateCommitError:
                 # The new generation may be committed. Preserve it and its backup.
                 raise
@@ -610,6 +610,36 @@ class StorageEngine:
         finally:
             os.close(directory_fd)
 
+    @property
+    def tables(self) -> dict:
+        """Return a detached copy of loaded tables."""
+        self.assert_usable()
+        return copy.deepcopy(self._tables)
+
+    @property
+    def indexes(self) -> dict:
+        """Return a detached copy of loaded indexes."""
+        self.assert_usable()
+        return copy.deepcopy(self._indexes)
+
+    @property
+    def index_names(self) -> dict:
+        """Return a detached copy of loaded index names."""
+        self.assert_usable()
+        return copy.deepcopy(self._index_names)
+
+    @property
+    def primary_keys(self) -> dict:
+        """Return a detached copy of loaded primary keys."""
+        self.assert_usable()
+        return copy.deepcopy(self._primary_keys)
+
+    @property
+    def migration_history(self) -> list:
+        """Return a detached copy of loaded migration history."""
+        self.assert_usable()
+        return copy.deepcopy(self._migration_history)
+
     def get_state(self) -> dict:
         """Return a detached snapshot of loaded storage state."""
         return copy.deepcopy(self._get_state())
@@ -623,29 +653,33 @@ class StorageEngine:
         """
         self.assert_usable()
         return {
-            'tables': self.tables,
-            'indexes': self.indexes,
-            'index_names': self.index_names,
-            'primary_keys': self.primary_keys,
-            'migration_history': self.migration_history,
+            'tables': self._tables,
+            'indexes': self._indexes,
+            'index_names': self._index_names,
+            'primary_keys': self._primary_keys,
+            'migration_history': self._migration_history,
             'schema_version': self.schema_version,
             'revision': self.revision,
         }
     
     def set_state(self, state: dict):
         """
-        Set database state from a dictionary.
+        Adopt an independent copy of loaded state without writing a file.
+
+        This low-level helper does not validate a full candidate or provide
+        Database transaction semantics.
         
         Args:
             state: Dictionary containing tables, indexes, index_names, and primary_keys
         """
         self.assert_usable()
-        self.tables = state.get('tables', {})
-        self.indexes = state.get('indexes', {})
-        self.index_names = state.get('index_names', {})
-        self.primary_keys = state.get('primary_keys', {})
-        self.migration_history = state.get(
-            'migration_history', self.migration_history
+        state = copy.deepcopy(state)
+        self._tables = state.get('tables', {})
+        self._indexes = state.get('indexes', {})
+        self._index_names = state.get('index_names', {})
+        self._primary_keys = state.get('primary_keys', {})
+        self._migration_history = state.get(
+            'migration_history', self._migration_history
         )
         self.schema_version = state.get(
             SCHEMA_VERSION_FIELD, self.schema_version
@@ -719,11 +753,11 @@ class StorageEngine:
         decoded index data so they remain readable; the next schema operation
         can register definitions and future saves will omit derived contents.
         """
-        if not self.index_names:
+        if not self._index_names:
             return legacy_indexes
 
         rebuilt = {}
-        for index_name, index_info in self.index_names.items():
+        for index_name, index_info in self._index_names.items():
             if not isinstance(index_info, (list, tuple)) or len(index_info) != 2:
                 raise CorruptionError(
                     f"Invalid index definition for {index_name}: {index_info!r}",
@@ -731,7 +765,7 @@ class StorageEngine:
                 )
 
             table_name, column_name = index_info
-            table = self.tables.get(table_name)
+            table = self._tables.get(table_name)
             if table is None:
                 raise CorruptionError(
                     f"Index {index_name} references missing table {table_name}",

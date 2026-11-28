@@ -118,7 +118,7 @@ def test_failed_save_validation_leaves_file_and_revision_unchanged(tmp_path) -> 
     db.execute("CREATE TABLE records (id int PRIMARY KEY)")
     original_bytes = path.read_bytes()
     original_revision = db.storage.revision
-    db.storage.tables["records"]["rows"].append({"id": "wrong type"})
+    db.storage._tables["records"]["rows"].append({"id": "wrong type"})
 
     with pytest.raises(CorruptionError, match="value type"):
         db.storage.save()
@@ -135,9 +135,9 @@ def test_failed_load_validation_does_not_partially_publish_state(tmp_path) -> No
     path.write_bytes(ChecksumManager().add_checksum_header(payload))
     engine = StorageEngine(str(path), enable_backups=False, auto_recover=False)
     sentinel = {"sentinel": {"columns": [], "rows": []}}
-    engine.tables = sentinel
+    engine._tables = sentinel
 
     with pytest.raises(CorruptionError, match="value type"):
         engine.load()
 
-    assert engine.tables is sentinel
+    assert engine._tables is sentinel

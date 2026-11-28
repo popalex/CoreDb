@@ -83,14 +83,14 @@ def test_total_row_limit_rejects_load_without_partial_publication(tmp_path) -> N
         max_total_rows=1,
     )
     sentinel = {"sentinel": {"columns": [], "rows": []}}
-    engine.tables = sentinel
+    engine._tables = sentinel
 
     with pytest.raises(DatabaseResourceLimitError) as exc_info:
         engine.load()
 
     assert exc_info.value.resource == "total row count"
     assert exc_info.value.actual == 2
-    assert engine.tables is sentinel
+    assert engine._tables is sentinel
 
 
 def test_recovery_candidate_uses_same_row_limit(tmp_path) -> None:
