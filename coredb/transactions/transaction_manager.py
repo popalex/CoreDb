@@ -156,7 +156,7 @@ class TransactionManager:
             # Outermost transaction — persist a candidate state before
             # publishing it or removing the transaction layer.
             candidate_state = self._build_candidate_storage_state(current_state)
-            previous_revision = self.storage.revision
+            previous_revision = self.storage._revision
             published = False
             try:
                 self.storage.save_state(candidate_state)
@@ -170,12 +170,12 @@ class TransactionManager:
             except BaseException as exc:
                 if published:
                     self.storage._indeterminate_commit = (
-                        previous_revision, self.storage.revision
+                        previous_revision, self.storage._revision
                     )
                     self._transaction_stack.clear()
                     self._release_outer_lease()
                     raise IndeterminateCommitError(
-                        self.storage.filename, previous_revision, self.storage.revision
+                        self.storage.filename, previous_revision, self.storage._revision
                     ) from exc
                 raise
             self._transaction_stack.pop()

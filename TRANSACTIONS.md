@@ -163,6 +163,9 @@ locking enabled normally serialize instead of producing revision conflicts.
 
 After `IndeterminateCommitError`, do not retry on the affected handle. Queries,
 mutations, and new transactions are rejected. `close()` remains available.
+The owning context can read the getter-only storage `revision` and
+`schema_version` for diagnostics. These loaded values can precede the attempted
+generation or reflect a later publication stage. They do not refresh the file.
 Open a new handle and inspect persisted state before deciding what to do next.
 The exception's `previous_revision` and `attempted_revision` identify generations,
 not unique transaction IDs. Reopening cannot prove survival across power loss.

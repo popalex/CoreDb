@@ -115,8 +115,8 @@ class StorageEngine:
         self._index_names = {}
         self._primary_keys = {}
         self._migration_history = []
-        self.schema_version = CURRENT_SCHEMA_VERSION
-        self.revision = 0
+        self._schema_version = CURRENT_SCHEMA_VERSION
+        self._revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
         
         # Initialize corruption detection managers
@@ -207,7 +207,7 @@ class StorageEngine:
         if self._file_lock is None or self._file_lock.mode != "exclusive":
             raise RuntimeError("Refreshing requires an exclusive database lock")
         try:
-            changed = self._read_persisted_revision() != self.revision
+            changed = self._read_persisted_revision() != self._revision
             changed = changed or self._observed_fingerprint != self._loaded_fingerprint
         except CorruptionError:
             changed = True
@@ -274,8 +274,8 @@ class StorageEngine:
         self._index_names = {}
         self._primary_keys = {}
         self._migration_history = []
-        self.schema_version = CURRENT_SCHEMA_VERSION
-        self.revision = 0
+        self._schema_version = CURRENT_SCHEMA_VERSION
+        self._revision = 0
         self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
         self._loaded_fingerprint = None
     
@@ -346,8 +346,8 @@ class StorageEngine:
             self._index_names = state.get('index_names', {})
             self._primary_keys = state.get('primary_keys', {})
             self._migration_history = state['migration_history']
-            self.schema_version = state[SCHEMA_VERSION_FIELD]
-            self.revision = self._validate_revision(state.get('revision', 0))
+            self._schema_version = state[SCHEMA_VERSION_FIELD]
+            self._revision = self._validate_revision(state.get('revision', 0))
             self._indexes = self._rebuild_indexes(state.get('indexes', {}))
             self._loaded_payload_version = loaded_version
             self._loaded_fingerprint = hashlib.sha256(file_content).digest()
@@ -399,13 +399,13 @@ class StorageEngine:
         This prevents partial writes from corrupting the database.
         """
         persisted_revision = self._read_persisted_revision()
-        if persisted_revision != self.revision:
+        if persisted_revision != self._revision:
             raise ConcurrentWriteError(
                 self.filename,
-                expected_revision=self.revision,
+                expected_revision=self._revision,
                 actual_revision=persisted_revision,
             )
-        previous_revision = self.revision
+        previous_revision = self._revision
         next_revision = previous_revision + 1
 
         # Create backup before save if enabled
@@ -426,7 +426,7 @@ class StorageEngine:
         source = state if state is not None else self._get_state()
         data = {
             PAYLOAD_VERSION_FIELD: CURRENT_PAYLOAD_VERSION,
-            SCHEMA_VERSION_FIELD: self.schema_version,
+            SCHEMA_VERSION_FIELD: self._schema_version,
             'tables': source.get('tables', {}),
             # Index contents are derived from rows and index_names.  Persisting
             # them duplicated data, coupled the format to row positions, and
@@ -486,7 +486,7 @@ class StorageEngine:
                 self._lease_publication = (previous_revision, next_revision)
 
             self._fsync_directory(dir_path)
-            self.revision = next_revision
+            self._revision = next_revision
             self._loaded_payload_version = CURRENT_PAYLOAD_VERSION
             self._loaded_fingerprint = hashlib.sha256(file_content).digest()
 
@@ -513,15 +513,15 @@ class StorageEngine:
                 self._load_from_file()
                 return
             persisted_revision = self._read_persisted_revision()
-            if persisted_revision != self.revision:
+            if persisted_revision != self._revision:
                 raise ConcurrentWriteError(
                     self.filename,
-                    expected_revision=self.revision,
+                    expected_revision=self._revision,
                     actual_revision=persisted_revision,
                 )
             backup = self.backup_manager.create_backup(self.filename)
             self.recovery_manager.validate_database_file(backup)
-            original_revision = self.revision
+            original_revision = self._revision
             with open(backup, "rb") as backup_file:
                 rollback_sha256 = hashlib.sha256(backup_file.read()).hexdigest()
             migration_history = [
@@ -575,7 +575,7 @@ class StorageEngine:
                         self.filename,
                         use_locking=False,
                     )
-                    self.revision = original_revision
+                    self._revision = original_revision
                     self._loaded_payload_version = persisted_version
                 except Exception as restore_error:
                     raise RecoveryError(
@@ -609,6 +609,18 @@ class StorageEngine:
             os.fsync(directory_fd)
         finally:
             os.close(directory_fd)
+
+    @property
+    def revision(self) -> int:
+        """Return the loaded revision for diagnostics in the owning context."""
+        self.assert_owner()
+        return self._revision
+
+    @property
+    def schema_version(self) -> int:
+        """Return the loaded schema version in the owning context."""
+        self.assert_owner()
+        return self._schema_version
 
     @property
     def tables(self) -> dict:
@@ -658,8 +670,8 @@ class StorageEngine:
             'index_names': self._index_names,
             'primary_keys': self._primary_keys,
             'migration_history': self._migration_history,
-            'schema_version': self.schema_version,
-            'revision': self.revision,
+            'schema_version': self._schema_version,
+            'revision': self._revision,
         }
     
     def set_state(self, state: dict):
@@ -674,6 +686,11 @@ class StorageEngine:
         """
         self.assert_usable()
         state = copy.deepcopy(state)
+        revision = self._validate_revision(state.get('revision', self._revision))
+        schema_version = validate_schema_version(
+            {SCHEMA_VERSION_FIELD: state.get(SCHEMA_VERSION_FIELD, self._schema_version)},
+            self.filename,
+        )
         self._tables = state.get('tables', {})
         self._indexes = state.get('indexes', {})
         self._index_names = state.get('index_names', {})
@@ -681,11 +698,8 @@ class StorageEngine:
         self._migration_history = state.get(
             'migration_history', self._migration_history
         )
-        self.schema_version = state.get(
-            SCHEMA_VERSION_FIELD, self.schema_version
-        )
-        if 'revision' in state:
-            self.revision = self._validate_revision(state['revision'])
+        self._schema_version = schema_version
+        self._revision = revision
 
     def _read_persisted_revision(self) -> int:
         """Read the current on-disk revision while the caller owns the write lock."""

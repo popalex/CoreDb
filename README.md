@@ -456,6 +456,13 @@ for lifecycle checks, and `db.transactions.get_current_state()` for the merged
 visible state. See the
 [stack compatibility notes](COMPATIBILITY.md#unreleased-transaction-stack-inspection).
 
+Storage `revision` and `schema_version` are getter-only diagnostics. The
+owning context can read them after an uncertain commit, but loaded values do
+not establish its outcome. Reopen to inspect persisted state. Low-level
+`set_state()` now checks revision and schema metadata before adopting any
+state. See the
+[metadata compatibility notes](COMPATIBILITY.md#unreleased-storage-metadata-boundary).
+
 ### Concurrent access
 
 Public database operations acquire an exclusive file lock and refresh the latest
