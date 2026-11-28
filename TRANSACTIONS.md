@@ -25,6 +25,14 @@ component state and explicit low-level mutation helpers remain outside this
 contract. See the
 [inspection compatibility notes](COMPATIBILITY.md#unreleased-storage-collection-boundary).
 
+`TransactionManager.transaction_stack` also returns a detached list of pending
+savepoint frames and rejects assignment or deletion. Editing that list or its
+nested modifications cannot complete a scope or release its lock. These frames
+contain pending modifications. Use `get_current_state()` for the merged visible
+state, and `transaction_depth()` or
+`is_in_transaction()` for lifecycle checks. See the
+[stack compatibility notes](COMPATIBILITY.md#unreleased-transaction-stack-inspection).
+
 ## Transaction controls
 
 Without an explicit transaction, each modifying statement is an autocommit

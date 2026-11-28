@@ -169,7 +169,7 @@ class TestZeroCopyReads:
         _ = state['tables']['orders']
         _ = state['tables']['products']
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert len(current_txn['modified_tables']) == 0, \
             "Reading tables should not add them to modified_tables"
         
@@ -182,7 +182,7 @@ class TestZeroCopyReads:
         result = db.execute("SELECT * FROM users")
         assert len(result) == 3
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert len(current_txn['modified_tables']) == 0, \
             "SELECT query should trigger zero table copies"
         assert len(current_txn['modified_indexes']) == 0, \
@@ -197,7 +197,7 @@ class TestZeroCopyReads:
         result = db.execute("SELECT * FROM users WHERE name = 'Alice'")
         assert len(result) == 1
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert len(current_txn['modified_tables']) == 0
         
         db.rollback_transaction()
@@ -212,7 +212,7 @@ class TestZeroCopyReads:
         )
         assert len(result) > 0
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert len(current_txn['modified_tables']) == 0, \
             "JOIN query should trigger zero table copies"
         
@@ -228,7 +228,7 @@ class TestZeroCopyReads:
         db.execute("SELECT * FROM users WHERE id = 1")
         db.execute("SELECT * FROM orders WHERE amount > 50")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert len(current_txn['modified_tables']) == 0
         assert len(current_txn['modified_indexes']) == 0
         
@@ -264,7 +264,7 @@ class TestPerTableCopyOnWrite:
         
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert 'users' in current_txn['modified_tables'], \
             "INSERT should copy the target table"
         assert 'orders' not in current_txn['modified_tables'], \
@@ -280,7 +280,7 @@ class TestPerTableCopyOnWrite:
         
         db.execute("UPDATE users SET name = 'Alicia' WHERE id = 1")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert 'users' in current_txn['modified_tables']
         assert 'orders' not in current_txn['modified_tables']
         assert 'products' not in current_txn['modified_tables']
@@ -293,7 +293,7 @@ class TestPerTableCopyOnWrite:
         
         db.execute("DELETE FROM orders WHERE id = 100")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert 'orders' in current_txn['modified_tables']
         assert 'users' not in current_txn['modified_tables']
         assert 'products' not in current_txn['modified_tables']
@@ -307,7 +307,7 @@ class TestPerTableCopyOnWrite:
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         db.execute("INSERT INTO orders (id, user_id, amount) VALUES (103, 4, 75.00)")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert 'users' in current_txn['modified_tables']
         assert 'orders' in current_txn['modified_tables']
         assert 'products' not in current_txn['modified_tables'], \
@@ -321,7 +321,7 @@ class TestPerTableCopyOnWrite:
         
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         first_copy = current_txn['modified_tables']['users']
         
         db.execute("INSERT INTO users (id, name, email) VALUES (5, 'Eve', 'eve@test.com')")
@@ -356,7 +356,7 @@ class TestPerTableCopyOnWrite:
         # products has no indexes
         db.execute("INSERT INTO products (name, price) VALUES ('Doohickey', 5.99)")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         # products shouldn't have any index copies since it has no indexes
         if 'products' in current_txn['modified_indexes']:
             assert current_txn['modified_indexes']['products'] == {}
@@ -482,13 +482,13 @@ class TestNestedTransactionsLazyCoW:
         db.begin_transaction()  # Outer
         db.execute("INSERT INTO users (id, name, email) VALUES (4, 'Diana', 'diana@test.com')")
         
-        outer_txn = db.transactions.transaction_stack[-1]
+        outer_txn = db.transactions._transaction_stack[-1]
         outer_users = outer_txn['modified_tables']['users']
         
         db.begin_transaction()  # Inner
         db.execute("INSERT INTO users (id, name, email) VALUES (5, 'Eve', 'eve@test.com')")
         
-        inner_txn = db.transactions.transaction_stack[-1]
+        inner_txn = db.transactions._transaction_stack[-1]
         inner_users = inner_txn['modified_tables']['users']
         
         # Inner should have its own copy with both new rows
@@ -546,8 +546,8 @@ class TestNestedTransactionsLazyCoW:
         db.begin_transaction()  # Inner
         db.execute("INSERT INTO orders (id, user_id, amount) VALUES (103, 4, 75.00)")
         
-        outer_txn = db.transactions.transaction_stack[0]
-        inner_txn = db.transactions.transaction_stack[1]
+        outer_txn = db.transactions._transaction_stack[0]
+        inner_txn = db.transactions._transaction_stack[1]
         
         assert 'products' not in outer_txn['modified_tables']
         assert 'products' not in inner_txn['modified_tables']
@@ -569,7 +569,7 @@ class TestDDLWithLazyCoW:
         
         db.execute("CREATE TABLE logs (id INT PRIMARY KEY, msg TEXT)")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert 'logs' in current_txn['modified_tables']
         
         state = db.transactions._get_current_state()
@@ -774,10 +774,10 @@ class TestTransactionStackCleanup:
     
     def test_begin_increases_depth(self, small_db):
         small_db.begin_transaction()
-        assert len(small_db.transactions.transaction_stack) == 1
+        assert len(small_db.transactions._transaction_stack) == 1
         
         small_db.begin_transaction()
-        assert len(small_db.transactions.transaction_stack) == 2
+        assert len(small_db.transactions._transaction_stack) == 2
         
         small_db.rollback_transaction()
         small_db.rollback_transaction()
@@ -785,23 +785,23 @@ class TestTransactionStackCleanup:
     def test_commit_decreases_depth(self, small_db):
         small_db.begin_transaction()
         small_db.begin_transaction()
-        assert len(small_db.transactions.transaction_stack) == 2
+        assert len(small_db.transactions._transaction_stack) == 2
         
         small_db.commit_transaction()
-        assert len(small_db.transactions.transaction_stack) == 1
+        assert len(small_db.transactions._transaction_stack) == 1
         
         small_db.commit_transaction()
-        assert len(small_db.transactions.transaction_stack) == 0
+        assert len(small_db.transactions._transaction_stack) == 0
     
     def test_rollback_decreases_depth(self, small_db):
         small_db.begin_transaction()
         small_db.begin_transaction()
         
         small_db.rollback_transaction()
-        assert len(small_db.transactions.transaction_stack) == 1
+        assert len(small_db.transactions._transaction_stack) == 1
         
         small_db.rollback_transaction()
-        assert len(small_db.transactions.transaction_stack) == 0
+        assert len(small_db.transactions._transaction_stack) == 0
     
     def test_empty_transaction_commit_noop(self, small_db):
         """Committing a transaction with no changes should be a no-op."""
@@ -855,7 +855,7 @@ class TestEndToEndCorrectness:
         assert len(result) == 2
         
         # Only users and orders should be in modified_tables
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert 'users' in current_txn['modified_tables']
         assert 'orders' in current_txn['modified_tables']
         assert 'products' not in current_txn['modified_tables']
@@ -876,7 +876,7 @@ class TestEndToEndCorrectness:
             db.execute("SELECT * FROM orders")
             db.execute("SELECT * FROM products")
         
-        current_txn = db.transactions.transaction_stack[-1]
+        current_txn = db.transactions._transaction_stack[-1]
         assert len(current_txn['modified_tables']) == 0
         assert len(current_txn['modified_indexes']) == 0
         

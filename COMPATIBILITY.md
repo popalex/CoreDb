@@ -122,6 +122,30 @@ This changes low-level aliasing, assignment, and cross-context reads. Other raw
 component state and explicit mutation helpers remain provisional. SQL APIs and
 the payload format stay unchanged, and no migration is needed.
 
+## Unreleased transaction stack inspection
+
+`TransactionManager.transaction_stack` now returns a detached plain list of
+savepoint frames through a getter-only property. Editing the list, its frames,
+or nested pending data and metadata changes only that copy. Assignment and
+deletion raise `AttributeError`. Reads check handle ownership and reject an
+uncertain storage generation before copying.
+
+Frames describe pending modifications at the instant of inspection. Use
+`get_current_state()` for the merged visible database state. Retained frame
+snapshots remain usable after commit, rollback, or close and do not follow later
+changes. Inspection does not start or finish a scope, release its lock, or
+refresh another handle's writes.
+
+Engine control, lazy views, managed scope identity checks, and abandonment use
+the private stack. Ordinary BEGIN and reads retain lazy copy-on-write behavior.
+Use `transaction_depth()` or `is_in_transaction()` for lifecycle checks. Their
+ownership checks and availability after an uncertain commit are unchanged.
+
+This changes provisional stack aliasing, assignment, and cross-context access.
+Other component state and explicit low-level mutation helpers remain outside
+the transaction guarantee. SQL transaction APIs and the payload format stay
+unchanged, with no migration needed.
+
 ## Supported environments
 
 | Component | Support level |

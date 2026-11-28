@@ -46,11 +46,17 @@ class TransactionManager:
             storage_engine: StorageEngine instance
         """
         self.storage = storage_engine
-        self.transaction_stack = []  # Stack for nested transactions
+        self._transaction_stack = []  # Stack for nested transactions
         self._owner_pid = os.getpid()
         self._owner_thread_id = threading.get_ident()
         self._operation_depth = 0
         self._has_outer_lease = False
+
+    @property
+    def transaction_stack(self) -> list:
+        """Return a detached inspection copy of the current savepoint frames."""
+        self.assert_usable()
+        return copy.deepcopy(self._transaction_stack)
 
     def assert_owner(self) -> None:
         """Reject use from a thread or process that did not create this manager."""
@@ -74,7 +80,7 @@ class TransactionManager:
     def operation(self) -> Iterator[bool]:
         """Keep refresh, validation, execution, and publication under one lease."""
         self.assert_usable()
-        if self.transaction_stack or self._operation_depth:
+        if self._transaction_stack or self._operation_depth:
             yield False
             return
         with self.storage._locked():
@@ -92,7 +98,7 @@ class TransactionManager:
 
     def abandon(self) -> None:
         """Discard unpublished layers and release their lease during finalization."""
-        self.transaction_stack.clear()
+        self._transaction_stack.clear()
         self._release_outer_lease()
 
     def begin_transaction(self) -> TransactionResult:
@@ -105,7 +111,7 @@ class TransactionManager:
         """
         self.assert_usable()
         logger.debug("Starting a new transaction (true lazy copy-on-write)")
-        starting_depth = len(self.transaction_stack)
+        starting_depth = len(self._transaction_stack)
         if not starting_depth:
             self.storage._acquire_file_lock()
             self._has_outer_lease = True
@@ -119,12 +125,12 @@ class TransactionManager:
                 'modified_index_names': {},
                 'modified_primary_keys': {},
             }
-            self.transaction_stack.append(transaction_state)
-            depth = len(self.transaction_stack)
+            self._transaction_stack.append(transaction_state)
+            depth = len(self._transaction_stack)
             logger.debug(f"Transaction stack depth: {depth}")
             return TransactionResult(action='begin', success=True, transaction_depth=depth)
         except BaseException:
-            del self.transaction_stack[starting_depth:]
+            del self._transaction_stack[starting_depth:]
             if not starting_depth:
                 self._release_outer_lease()
             raise
@@ -141,12 +147,12 @@ class TransactionManager:
             InvalidSQLStatementError: If no transaction is in progress
         """
         self.assert_usable()
-        if not self.transaction_stack:
+        if not self._transaction_stack:
             raise InvalidSQLStatementError("No transaction in progress")
 
-        current_state = self.transaction_stack[-1]
+        current_state = self._transaction_stack[-1]
 
-        if len(self.transaction_stack) == 1:
+        if len(self._transaction_stack) == 1:
             # Outermost transaction — persist a candidate state before
             # publishing it or removing the transaction layer.
             candidate_state = self._build_candidate_storage_state(current_state)
@@ -158,7 +164,7 @@ class TransactionManager:
                 self._apply_modifications_to_storage(current_state)
             except IndeterminateCommitError:
                 # This layer cannot safely be retried or reported as rolled back.
-                self.transaction_stack.clear()
+                self._transaction_stack.clear()
                 self._release_outer_lease()
                 raise
             except BaseException as exc:
@@ -166,23 +172,23 @@ class TransactionManager:
                     self.storage._indeterminate_commit = (
                         previous_revision, self.storage.revision
                     )
-                    self.transaction_stack.clear()
+                    self._transaction_stack.clear()
                     self._release_outer_lease()
                     raise IndeterminateCommitError(
                         self.storage.filename, previous_revision, self.storage.revision
                     ) from exc
                 raise
-            self.transaction_stack.pop()
+            self._transaction_stack.pop()
             self._release_outer_lease()
             logger.debug("Outermost transaction committed and saved to disk")
         else:
             # Nested transaction — merge modifications into parent
-            parent_state = self.transaction_stack[-2]
+            parent_state = self._transaction_stack[-2]
             self._merge_modifications(current_state, parent_state)
-            self.transaction_stack.pop()
+            self._transaction_stack.pop()
             logger.debug("Nested transaction committed and merged into parent")
         
-        depth = len(self.transaction_stack)
+        depth = len(self._transaction_stack)
         return TransactionResult(action='commit', success=True, transaction_depth=depth)
     
     def _apply_modifications_to_storage(self, txn_state: dict):
@@ -323,12 +329,12 @@ class TransactionManager:
             InvalidSQLStatementError: If no transaction is in progress
         """
         self.assert_owner()
-        if not self.transaction_stack:
+        if not self._transaction_stack:
             raise InvalidSQLStatementError("No transaction in progress")
         
         # Simply discard the topmost transaction state (and all its modifications)
-        self.transaction_stack.pop()
-        depth = len(self.transaction_stack)
+        self._transaction_stack.pop()
+        depth = len(self._transaction_stack)
         if not depth:
             self._release_outer_lease()
         logger.debug(f"Transaction rolled back, stack depth: {depth}")
@@ -339,7 +345,7 @@ class TransactionManager:
     def statement_transaction(self) -> Iterator[None]:
         """Provide statement atomicity using an internal transaction layer."""
         self.assert_usable()
-        starting_depth = len(self.transaction_stack)
+        starting_depth = len(self._transaction_stack)
         self.begin_transaction()
         try:
             yield
@@ -353,7 +359,7 @@ class TransactionManager:
             # Prepublication failure leaves the explicit transaction retryable.
             # Discard an implicit statement's unpublished layer instead.
             # An uncertain commit has already cleared its transaction layers.
-            if len(self.transaction_stack) > starting_depth:
+            if len(self._transaction_stack) > starting_depth:
                 self.rollback_transaction()
             raise
 
@@ -383,7 +389,7 @@ class TransactionManager:
             Dictionary containing current tables, indexes, index_names, and primary_keys
         """
         self.assert_usable()
-        if self.transaction_stack:
+        if self._transaction_stack:
             return self._create_lazy_state_proxy()
         else:
             return self.storage._get_state()
@@ -398,13 +404,13 @@ class TransactionManager:
         Returns:
             State dictionary with lazy proxies
         """
-        txn_index = len(self.transaction_stack) - 1
+        txn_index = len(self._transaction_stack) - 1
         
         # Build merged view of index_names (small metadata — always merged eagerly)
         index_names_proxy = {}
         if self.storage._index_names:
             index_names_proxy.update(self.storage._index_names)
-        for txn in self.transaction_stack:
+        for txn in self._transaction_stack:
             for idx_name, idx_info in txn.get('modified_index_names', {}).items():
                 if idx_info is None:
                     index_names_proxy.pop(idx_name, None)
@@ -415,7 +421,7 @@ class TransactionManager:
         primary_keys_proxy = {}
         if self.storage._primary_keys:
             primary_keys_proxy.update(self.storage._primary_keys)
-        for txn in self.transaction_stack:
+        for txn in self._transaction_stack:
             for table_name, pk_col in txn.get('modified_primary_keys', {}).items():
                 if pk_col is None:
                     primary_keys_proxy.pop(table_name, None)
@@ -449,14 +455,14 @@ class TransactionManager:
             InvalidSQLStatementError: If table doesn't exist
         """
         self.assert_usable()
-        if not self.transaction_stack:
+        if not self._transaction_stack:
             # Not in transaction — return storage table directly
             if table_name not in self.storage._tables:
                 raise InvalidSQLStatementError(f"Table {table_name} does not exist")
             return self.storage._tables[table_name]
         
-        current_txn = self.transaction_stack[-1]
-        txn_index = len(self.transaction_stack) - 1
+        current_txn = self._transaction_stack[-1]
+        txn_index = len(self._transaction_stack) - 1
         
         # Already copied in this transaction?
         if table_name in current_txn['modified_tables']:
@@ -488,13 +494,13 @@ class TransactionManager:
             Deep-copied indexes dict for this table (safe to mutate), or empty dict
         """
         self.assert_usable()
-        if not self.transaction_stack:
+        if not self._transaction_stack:
             if table_name not in self.storage._indexes:
                 self.storage._indexes[table_name] = {}
             return self.storage._indexes[table_name]
         
-        current_txn = self.transaction_stack[-1]
-        txn_index = len(self.transaction_stack) - 1
+        current_txn = self._transaction_stack[-1]
+        txn_index = len(self._transaction_stack) - 1
         
         # Already copied?
         if table_name in current_txn['modified_indexes']:
@@ -531,7 +537,7 @@ class TransactionManager:
         """
         # Search backwards through parent layers (below current)
         for i in range(txn_index - 1, -1, -1):
-            txn = self.transaction_stack[i]
+            txn = self._transaction_stack[i]
             if table_name in txn['modified_tables']:
                 return txn['modified_tables'][table_name]
         
@@ -551,7 +557,7 @@ class TransactionManager:
             Indexes dict reference, or None if not found
         """
         for i in range(txn_index - 1, -1, -1):
-            txn = self.transaction_stack[i]
+            txn = self._transaction_stack[i]
             if table_name in txn['modified_indexes']:
                 return txn['modified_indexes'][table_name]
         
@@ -565,12 +571,12 @@ class TransactionManager:
             True if in transaction, False otherwise
         """
         self.assert_owner()
-        return len(self.transaction_stack) > 0
+        return len(self._transaction_stack) > 0
 
     def transaction_depth(self) -> int:
         """Return the current nested transaction depth for lifecycle helpers."""
         self.assert_owner()
-        return len(self.transaction_stack)
+        return len(self._transaction_stack)
     
     # =========================================================================
     # DDL Helpers (CREATE/DROP TABLE, indexes, primary keys)
@@ -585,8 +591,8 @@ class TransactionManager:
             table_schema: Table schema dictionary
         """
         self.assert_usable()
-        if self.transaction_stack:
-            current_txn = self.transaction_stack[-1]
+        if self._transaction_stack:
+            current_txn = self._transaction_stack[-1]
             current_txn['modified_tables'][table_name] = table_schema
         else:
             self.storage._tables[table_name] = table_schema
@@ -599,8 +605,8 @@ class TransactionManager:
             table_name: Name of the table
         """
         self.assert_usable()
-        if self.transaction_stack:
-            current_txn = self.transaction_stack[-1]
+        if self._transaction_stack:
+            current_txn = self._transaction_stack[-1]
             current_txn['modified_tables'][table_name] = {'__deleted__': True}
         else:
             if table_name in self.storage._tables:
@@ -616,11 +622,11 @@ class TransactionManager:
             index_data: Index data dictionary
         """
         self.assert_usable()
-        if self.transaction_stack:
-            current_txn = self.transaction_stack[-1]
+        if self._transaction_stack:
+            current_txn = self._transaction_stack[-1]
             if table_name not in current_txn['modified_indexes']:
                 # Need to copy existing indexes first if they exist
-                txn_index = len(self.transaction_stack) - 1
+                txn_index = len(self._transaction_stack) - 1
                 source = self._find_indexes_in_parents(table_name, txn_index)
                 if source:
                     current_txn['modified_indexes'][table_name] = copy.deepcopy(source)
@@ -642,8 +648,8 @@ class TransactionManager:
             column_name: Name of the column
         """
         self.assert_usable()
-        if self.transaction_stack:
-            current_txn = self.transaction_stack[-1]
+        if self._transaction_stack:
+            current_txn = self._transaction_stack[-1]
             current_txn['modified_index_names'][index_name] = (table_name, column_name)
         else:
             self.storage._index_names[index_name] = (table_name, column_name)
@@ -657,8 +663,8 @@ class TransactionManager:
             column_name: Name of the primary key column
         """
         self.assert_usable()
-        if self.transaction_stack:
-            current_txn = self.transaction_stack[-1]
+        if self._transaction_stack:
+            current_txn = self._transaction_stack[-1]
             current_txn['modified_primary_keys'][table_name] = column_name
         else:
             self.storage._primary_keys[table_name] = column_name

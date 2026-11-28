@@ -490,7 +490,7 @@ class Database:
         """Warn when finalization would silently discard a transaction."""
         try:
             transaction_depth = len(
-                getattr(transactions, "transaction_stack", ())
+                getattr(transactions, "_transaction_stack", ())
             )
             if transaction_depth:
                 import warnings
@@ -517,7 +517,7 @@ class Database:
     @_database_operation
     def _begin_managed_scope(self):
         self.transactions.begin_transaction()
-        scope = self.transactions.transaction_stack[-1]
+        scope = self.transactions._transaction_stack[-1]
         try:
             self._managed_scopes.append(scope)
         except BaseException:
@@ -526,7 +526,7 @@ class Database:
         return scope
 
     def _rollback_managed_scope(self, scope, starting_depth: int) -> None:
-        stack = self.transactions.transaction_stack
+        stack = self.transactions._transaction_stack
         if len(stack) > starting_depth and stack[starting_depth] is scope:
             while self.transactions.transaction_depth() > starting_depth:
                 self.transactions.rollback_transaction()
@@ -550,7 +550,7 @@ class Database:
                 self._rollback_managed_scope(scope, starting_depth)
                 raise
             else:
-                stack = self.transactions.transaction_stack
+                stack = self.transactions._transaction_stack
                 if len(stack) != starting_depth + 1 or stack[starting_depth] is not scope:
                     error = TransactionScopeError("exit", len(stack))
                     self._rollback_managed_scope(scope, starting_depth)

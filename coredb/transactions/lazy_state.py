@@ -30,7 +30,7 @@ class LazyTablesDict(dict):
         
         Args:
             transaction_manager: The TransactionManager instance
-            transaction_index: Index into transaction_stack for this transaction
+            transaction_index: Index into the private stack for this transaction
         """
         super().__init__()
         self._txn_manager = transaction_manager
@@ -44,7 +44,7 @@ class LazyTablesDict(dict):
         returns the copy. Otherwise returns a read-only reference to the
         source (parent transaction or storage).
         """
-        txn = self._txn_manager.transaction_stack[self._txn_index]
+        txn = self._txn_manager._transaction_stack[self._txn_index]
         
         # Already copied for write in this transaction?
         if table_name in txn['modified_tables']:
@@ -62,7 +62,7 @@ class LazyTablesDict(dict):
         return data
     
     def __contains__(self, table_name: str) -> bool:
-        txn = self._txn_manager.transaction_stack[self._txn_index]
+        txn = self._txn_manager._transaction_stack[self._txn_index]
         
         # Check current transaction's modifications first
         if table_name in txn['modified_tables']:
@@ -125,7 +125,7 @@ class LazyTablesDict(dict):
         
         # Apply each transaction layer up to and including this one
         for i in range(self._txn_index + 1):
-            layer = self._txn_manager.transaction_stack[i]
+            layer = self._txn_manager._transaction_stack[i]
             for tname, tdata in layer['modified_tables'].items():
                 if tdata.get('__deleted__', False):
                     names.discard(tname)
@@ -148,7 +148,7 @@ class LazyIndexesDict(dict):
         self._txn_index = transaction_index
     
     def __getitem__(self, table_name: str) -> dict:
-        txn = self._txn_manager.transaction_stack[self._txn_index]
+        txn = self._txn_manager._transaction_stack[self._txn_index]
         
         if table_name in txn['modified_indexes']:
             data = txn['modified_indexes'][table_name]
@@ -162,7 +162,7 @@ class LazyIndexesDict(dict):
         return data
     
     def __contains__(self, table_name: str) -> bool:
-        txn = self._txn_manager.transaction_stack[self._txn_index]
+        txn = self._txn_manager._transaction_stack[self._txn_index]
         
         if table_name in txn['modified_indexes']:
             return bool(txn['modified_indexes'][table_name])
@@ -220,7 +220,7 @@ class LazyIndexesDict(dict):
             names.update(self._txn_manager.storage._indexes.keys())
         
         for i in range(self._txn_index + 1):
-            layer = self._txn_manager.transaction_stack[i]
+            layer = self._txn_manager._transaction_stack[i]
             for tname, tdata in layer['modified_indexes'].items():
                 if not tdata:  # empty dict = deleted
                     names.discard(tname)

@@ -61,6 +61,15 @@ def main() -> None:
             raise RuntimeError("Installed-wheel snapshot refresh failed")
         with database.transaction():
             database.execute("INSERT INTO records VALUES (?, ?)", (3, "isolated"))
+            inspected_stack = database.transactions.transaction_stack
+            inspected_stack[0]["modified_tables"]["records"]["rows"].clear()
+            inspected_stack.clear()
+            try:
+                database.transactions.transaction_stack = []
+            except AttributeError:
+                pass
+            else:
+                raise RuntimeError("Installed-wheel transaction stack allowed assignment")
             try:
                 database.execute("COMMIT")
             except TransactionScopeError as error:
