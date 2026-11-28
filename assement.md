@@ -112,18 +112,19 @@ and this status does not imply that the project is production-ready.
 | Detached inspection from section 4 and ACID Phase 1 | Done for inspection getters | `ae42f6f` | Storage, transaction, and executor getters return detached plain snapshots; 26 cases cover nested data/schema/index/catalog edits, migration history, transaction visibility, retained lifetime, no COW entries, and private live execution paths; raw attributes and explicit low-level mutators remain outside the guarantee |
 | Storage collection boundary from section 4 and ACID Phase 1 | Done for five collection attributes | `35f6b79`, `44e9168` | Owner-checked getter-only collection copies isolate nested edits; set_state copies caller input before adoption; schema validation uses the private live callback; 28 new cases cover aliasing, assignment, ownership, uncertain outcomes, copy failures, and internal paths |
 | Transaction stack boundary from section 4 and ACID Phase 1 | Done for stack inspection | `33633af` | Getter-only detached frame lists isolate inspection edits from pending data, scope ownership, and exclusion; private stack access preserves lazy reads, managed identity, retry/failure cleanup, and finalization; 20 cases cover nested edits, retained snapshots, copy failures, guards, lifecycle, and lock retention |
+| Storage metadata boundary from section 4 and ACID Phase 1 | Done for revision and schema version | `731cf94` | Getter-only owner-checked diagnostics preserve uncertain-outcome inspection; private metadata drives publication and migration; set_state validates effective versions before adoption; 24 cases cover malformed/future metadata, unchanged state, defaults, retry, uncertainty, refresh, migration, and private paths |
 
-Latest post-remediation verification: **1659 tests passed, 1 platform-specific
-test skipped, with 91.48% line coverage across 5,140 statements, 4,702 covered**.
+Latest post-remediation verification: **1683 tests passed, 1 platform-specific
+test skipped, with 91.51% line coverage across 5,149 statements, 4,712 covered**.
 Ruff passes for `coredb`, `tests`, and `scripts`. Wheel and source distribution
 builds and the installed-wheel persistence, isolation, managed-scope, query,
-snapshot, storage-property, and stack smoke checks pass. The focused two-worker
-stack/managed-scope/lazy-COW/lifecycle/transaction-model/artifact run passes 136
-cases. Restoring live-alias stack inspection in a separate process makes five
-selected edit-isolation cases fail as expected. Astra review found no remaining
-findings and independently passed all 20 new cases plus nested scope, peer
-exclusion, and fork ownership probes. Sync-failure fixtures now verify the
-intended OSError instead of an accidental callback TypeError. The
+snapshot, storage-property, stack, and metadata smoke checks pass. The focused
+two-worker metadata/storage-boundary/commit-outcome/migration/access-path/
+artifact run passes 87 cases. Astra review found no implementation or test
+findings, independently passed 24 new and 73 related cases, and built and
+installed a fresh wheel for the updated smoke checks. The combined main suite
+also passed with Ruff 0.17.6, Hypothesis 6.170.17, and coverage 7.17.4 before
+their dependency PRs merged. The
 auto-recovery integration tests now run. The quote-aware
 tokenizer, structural INSERT/UPDATE assignment binding, and shared tokenized
 WHERE parser and binding and the supported DML/DDL statement migrations are
@@ -378,9 +379,10 @@ There is no domain/business layer, caching service, background-job subsystem, or
 
 - **Medium, remaining:** Inspection getters and the five storage collection
   properties now return detached snapshots in `ae42f6f` and `44e9168`;
-  transaction stack inspection is detached in `33633af`. Scalar metadata,
-  component replacement, and explicit low-level mutation helpers still expose
-  ways around normal operation paths.
+  transaction stack inspection is detached in `33633af`. Revision and schema
+  version are getter-only diagnostics in `731cf94`, and invalid staged metadata
+  cannot partially replace loaded state. Component replacement and explicit
+  low-level mutation helpers still expose ways around normal operation paths.
   Further component privatization and a narrow administrative API remain open.
 - **Medium:** SQL and direct APIs behave differently. Direct `create_table()`/`create_index()` do not consistently invalidate plans; `insert_row()` returns `None`, while `insert()` returns `InsertResult`; several direct methods have weak `List`/`Dict` types.
 - **Medium:** `Database.execute()` returns `Any`, making compatibility and static checking difficult. Use overloads where practical or a documented result union.
@@ -700,8 +702,10 @@ properties in `44e9168`, and `set_state()` owns a copy of supplied collections.
 The schema validator callback uses private live access in `35f6b79` to avoid
 unnecessary inspection copies. Transaction stack inspection is detached in
 `33633af`, with private stack access for scope identity, lazy views, and
-abandonment. Other raw component state, explicit low-level mutators, and
-unit-of-work consolidation remain open.
+abandonment. Loaded revision and schema metadata use getter-only diagnostics in
+`731cf94`, and staged metadata is validated before any adoption. Other raw
+component state, explicit low-level mutators, and unit-of-work consolidation
+remain open.
 
 ### Phase 2 — enforce serializable isolation
 
