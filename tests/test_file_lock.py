@@ -281,7 +281,7 @@ class TestStorageEngineLocking:
         """Test StorageEngine with locking enabled."""
         engine = StorageEngine(temp_db_file, use_locking=True)
         
-        engine.tables = {'users': _table([('id', 'int'), ('name', 'str')])}
+        engine.set_state({"tables": {'users': _table([('id', 'int'), ('name', 'str')])}})
         engine.save()
         
         # Create a new engine and load
@@ -294,7 +294,7 @@ class TestStorageEngineLocking:
         """Test StorageEngine with locking disabled."""
         engine = StorageEngine(temp_db_file, use_locking=False)
         
-        engine.tables = {'products': _table([('id', 'int')])}
+        engine.set_state({"tables": {'products': _table([('id', 'int')])}})
         engine.save()
         
         # Verify file was saved
@@ -324,7 +324,7 @@ class TestStorageEngineLocking:
         """Only one writer may commit a shared snapshot revision."""
         # First, initialize the database file with valid data
         initial_engine = StorageEngine(temp_db_file, use_locking=True)
-        initial_engine.tables = {'data': _table([('value', 'int')], [{'value': -1}])}
+        initial_engine.set_state({"tables": {'data': _table([('value', 'int')], [{'value': -1}])}})
         initial_engine.save()
         
         results = []
@@ -336,7 +336,7 @@ class TestStorageEngineLocking:
             try:
                 engine = StorageEngine(temp_db_file, use_locking=True, lock_timeout=30)
                 engine.load()
-                engine.tables = {'data': _table([('value', 'int')], [{'value': value}])}
+                engine.set_state({"tables": {'data': _table([('value', 'int')], [{'value': value}])}})
                 writers_ready.wait(timeout=10)
                 engine.save()
                 with lock:
@@ -471,7 +471,7 @@ class TestAtomicWrite:
         """Test that no temp files are left after save."""
         
         engine = StorageEngine(temp_db_file, use_locking=True)
-        engine.tables = {'test': _table([('id', 'int')])}
+        engine.set_state({"tables": {'test': _table([('id', 'int')])}})
         engine.save()
         
         # Check no .tmp files exist in our specific temp directory
@@ -481,12 +481,12 @@ class TestAtomicWrite:
     def test_atomic_write_data_integrity(self, temp_db_file):
         """Test that data is written correctly with atomic write."""
         engine = StorageEngine(temp_db_file, use_locking=True)
-        engine.tables = {
+        engine.set_state({"tables": {
             'users': _table(
                 [('id', 'int'), ('name', 'str')],
                 [{'id': 1, 'name': 'Test'}],
             )
-        }
+        }})
         engine.save()
         
         # Reload and verify
@@ -501,7 +501,7 @@ class TestAtomicWrite:
         engine = StorageEngine(temp_db_file, use_locking=True)
         
         for i in range(10):
-            engine.tables = {'data': _table([('value', 'int')], [{'value': i}])}
+            engine.set_state({"tables": {'data': _table([('value', 'int')], [{'value': i}])}})
             engine.save()
         
         # Final load should get last value

@@ -279,7 +279,7 @@ class IndexManager:
         # Remove the index using transaction-aware operations
         if self.transactions and self.transactions.is_in_transaction():
             # Mark the index name as deleted in the transaction
-            current_txn = self.transactions.transaction_stack[-1]
+            current_txn = self.transactions._transaction_stack[-1]
             current_txn['modified_index_names'][index_name] = None
 
             if physical_index_exists and not remaining_aliases:
@@ -296,10 +296,10 @@ class IndexManager:
         else:
             # Not in transaction — modify storage directly
             if physical_index_exists and not remaining_aliases:
-                del self.storage.indexes[table_name][column_name]
-                if not self.storage.indexes[table_name]:
-                    del self.storage.indexes[table_name]
-            del self.storage.index_names[index_name]
+                del self.storage._indexes[table_name][column_name]
+                if not self.storage._indexes[table_name]:
+                    del self.storage._indexes[table_name]
+            del self.storage._index_names[index_name]
         
         return DropIndexResult(index_name=index_name)
 
