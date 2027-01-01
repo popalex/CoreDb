@@ -2,5 +2,5 @@ coverage==7.17.4
 hypothesis==6.179.0
 pytest==9.2.0
 pytest-xdist==3.9.0
-ruff==0.17.6
+ruff==0.17.8
 msgpack==1.2.4
